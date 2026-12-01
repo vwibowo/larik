@@ -57,3 +57,5 @@ Database operations use only profiles the user enabled for agent access in Deskt
 ## Building an adapter
 
 An agent skill or plugin needs to (1) invoke the CLI through its normal command permission system, (2) parse JSON, (3) keep exact pane IDs from `list` or `open`, and (4) present Desktop's consent prompt to the user without trying to answer it. The CLI handles the credential and socket. A sandbox may deny access to Desktop's user data or socket; use the harness's normal unsandboxed approval flow rather than bypassing it. `larik desktop control -h` lists operations, and each operation accepts `-h` for flags.
+
+For a coding agent that supports Agent Skills, open **Larik Desktop Settings › Agents**. Enter a unique name for that agent, choose **Copy skill**, and save the copied text as `SKILL.md` inside a `larik-desktop` folder in its skills directory. The Settings page names the Codex and Claude Code directories; other harnesses use their own Agent Skills directory. Start a new agent session so it discovers the skill.

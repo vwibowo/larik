@@ -31,3 +31,5 @@ Cleanup only removes hooks and skills with Larik ownership markers and the old `
 ## Settings
 
 Open Settings from the app menu or with ⌘, on macOS and Ctrl+, elsewhere. General controls appearance and window blur. Terminal, Browser, Files, and Database settings supply defaults for new panes. Restored pane choices take precedence. Browser privacy actions clear cookies or website data only after confirmation. Browser downloads use collision-free filenames and a per-pane folder. Settings and pane layouts are kept under the Larik Desktop user config directory.
+
+Settings › Agents explains where to save a `larik-desktop/SKILL.md` file for another coding agent. Enter a unique agent name and choose **Copy skill** to copy a ready-to-save template. The guide also covers restarting that agent and approving or revoking its Desktop grant. Larik's own skill is built in.

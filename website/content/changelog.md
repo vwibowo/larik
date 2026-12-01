@@ -5,6 +5,7 @@
 ### Added
 
 - A shared `larik desktop control` JSON interface for agent and script access to terminal, browser, Files, and agent-enabled Database panes, with revocable Desktop grants. Larik includes a bundled skill; other agents can use the public integration guide.
+- Desktop Settings now has an Agents guide with skill-directory examples and a copyable skill template for other coding agents.
 
 ## v0.37.1
 

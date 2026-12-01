@@ -386,7 +386,7 @@ From the command line, `larik -c --fork` or `larik --resume <id> --fork` continu
 
 `/db` in the TUI and `larik desktop open --database [dir]` open a Database pane in the running app. They fill a focused empty pane or split beside the focused pane. If the window is closed, start `larik desktop` first. `larik desktop cleanup-classic` reports obsolete classic hooks, skills, app launcher, and host. Use `--apply` to remove verified Larik-managed items; an active classic host also requires `--force-host`. Classic layouts, browser data, and connection files stay on disk. See [the Desktop guide](docs/desktop.md).
 
-`larik desktop control` is a JSON CLI for agents and scripts to use Desktop's terminal, browser, Files, and Database panes. Each agent integration gets a revocable grant in Desktop, and database profiles still need agent access enabled. Larik includes a `larik-desktop` skill; other agents can build their own adapter from [the shared control guide](docs/desktop-control.md).
+`larik desktop control` is a JSON CLI for agents and scripts to use Desktop's terminal, browser, Files, and Database panes. Each agent integration gets a revocable grant in Desktop, and database profiles still need agent access enabled. Larik includes a `larik-desktop` skill. For other coding agents, Settings › Agents shows installation steps and copies a skill template; see [the shared control guide](docs/desktop-control.md).
 
 ### Undo
 

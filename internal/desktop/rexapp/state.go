@@ -80,15 +80,16 @@ type Pane struct {
 
 // App is the state of Larik Desktop's window.
 type App struct {
-	win             *mygo.Window
-	settingsWin     *mygo.Window
-	settingsSection int
-	settingsSearch  string
-	settingsError   string
-	settingsNotice  string
-	client          *rex.Client
-	hello           rex.Hello
-	err             string
+	win               *mygo.Window
+	settingsWin       *mygo.Window
+	settingsSection   int
+	settingsSearch    string
+	settingsAgentName string
+	settingsError     string
+	settingsNotice    string
+	client            *rex.Client
+	hello             rex.Hello
+	err               string
 
 	tabs   []*Tab
 	active int
