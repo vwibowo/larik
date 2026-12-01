@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Install makes a launcher for larik desktop, for the Dock or the
+// Install makes a launcher for Larik Desktop, for the Dock or the
 // applications menu, that runs bin: an app bundle in ~/Applications on
 // macOS, a .desktop entry on Linux. It returns where it put it. The
 // launcher starts larik through the user's login shell, so the window
@@ -21,7 +21,7 @@ func Install(bin string) (string, error) {
 	}
 	switch runtime.GOOS {
 	case "darwin":
-		app := filepath.Join(home, "Applications", "Larik.app")
+		app := filepath.Join(home, "Applications", "Larik Desktop.app")
 		macOS := filepath.Join(app, "Contents", "MacOS")
 		resources := filepath.Join(app, "Contents", "Resources")
 		for _, d := range []string{macOS, resources} {
@@ -86,7 +86,7 @@ func Uninstall() ([]string, error) {
 	var paths []string
 	switch runtime.GOOS {
 	case "darwin":
-		paths = []string{filepath.Join(home, "Applications", "Larik.app")}
+		paths = []string{filepath.Join(home, "Applications", "Larik Desktop.app")}
 	case "linux":
 		data := os.Getenv("XDG_DATA_HOME")
 		if data == "" {
@@ -130,11 +130,11 @@ const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>Larik</string>
+	<string>Larik Desktop</string>
 	<key>CFBundleDisplayName</key>
-	<string>Larik</string>
+	<string>Larik Desktop</string>
 	<key>CFBundleIdentifier</key>
-	<string>dev.larik.desktop</string>
+	<string>dev.larik.desktop.panes</string>
 	<key>CFBundleExecutable</key>
 	<string>larik-desktop</string>
 	<key>CFBundleIconFile</key>
@@ -167,8 +167,8 @@ const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 func desktopEntry(launcher, icon string) string {
 	return "[Desktop Entry]\n" +
 		"Type=Application\n" +
-		"Name=Larik\n" +
-		"Comment=Every Larik session from every project\n" +
+		"Name=Larik Desktop\n" +
+		"Comment=Terminal, browser, files, and database panes\n" +
 		"Exec=\"" + launcher + "\"\n" +
 		"Icon=" + icon + "\n" +
 		"Terminal=false\n" +

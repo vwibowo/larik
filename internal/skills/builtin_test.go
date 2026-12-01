@@ -33,9 +33,21 @@ func TestBuiltinCommands(t *testing.T) {
 			t.Errorf("/%s wasn't rendered cleanly:\n%s", name, text[:300])
 		}
 	}
-	// Shipping commands doesn't add a skills section to the system prompt.
-	if idx := s.Index(); idx != "" {
-		t.Errorf("index should be empty with only built-ins: %s", idx)
+	// Only the Desktop skill is model-invocable; review commands remain explicit.
+	if idx := s.Index(); !strings.Contains(idx, "larik-desktop") || strings.Contains(idx, "- review:") {
+		t.Errorf("unexpected built-in skill index: %s", idx)
+	}
+}
+
+func TestBuiltinDesktopSkill(t *testing.T) {
+	s := Discover(nil)
+	sk, ok := s.Get("larik-desktop")
+	if !ok || !sk.Builtin || !sk.ModelInvocable || sk.Command {
+		t.Fatalf("Desktop skill not discoverable: %+v", sk)
+	}
+	_, body, err := s.Body("larik-desktop")
+	if err != nil || !strings.Contains(body, "larik desktop control") {
+		t.Fatalf("Desktop skill body: %v %q", err, body)
 	}
 }
 

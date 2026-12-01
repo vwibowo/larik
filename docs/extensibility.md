@@ -204,6 +204,4 @@ The read-only `lsp` tool offers definition, references, hover, symbols, workspac
 
 ### Browser
 
-Browser automation tools are registered only for Larik sessions running inside Larik Desktop. They use the Desktop window's visible native browser panes through `desktop_page_*` and are implemented in [desktoppage](../internal/desktoppage/) over Desktop's page-control API. Standalone CLI, TUI, headless and server sessions do not register browser automation tools or launch Chrome. Legacy `browser` configuration is ignored.
-
-Desktop page snapshots reuse the shared snapshot script and outline renderer in [pageoutline](../internal/pageoutline/). The page-control API uses Desktop's native webview and does not launch Chrome.
+The classic `desktop_page_*` browser automation tools and page-control API have been retired. Larik Desktop still has native browser panes, while CLI and TUI sessions do not register those Desktop tools.

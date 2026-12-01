@@ -1,6 +1,6 @@
 # Tools and permissions
 
-Browser automation tools are available only in Larik Desktop terminal tabs, where `desktop_page_*` operates on the visible native browser panes. Standalone CLI, TUI, headless and server sessions do not receive browser tools or launch Chrome. Existing `browser` settings are ignored.
+The classic `desktop_page_*` and `desktop_db_*` agent tools have been retired. Larik Desktop retains native Browser and Database panes; TUI `/db` opens a Database pane in the running window.
 
 ## The Tool interface
 
@@ -55,7 +55,6 @@ classDiagram
 | Tool | Package | Read-only | Notes |
 |---|---|---|---|
 | `read` | tools | yes | Line-numbered, up to 2000 lines or about 60 KB, cut on a line boundary with the offset to continue from; records the file's mtime and size; warms up the language server. Reading the same unchanged lines again in one context answers in a line (`unchanged since you last read these lines`); compaction, `/clear` and a restored session reset that, and reads made by `run_code` scripts or under the Claude Code CLI runtime always return the content |
-| `desktop_db_list`, `desktop_db_schema`, `desktop_db_rows`, `desktop_db_query` | desktopdb | yes | Available only in Desktop sessions, through an open Database pane whose selected SQLite, PostgreSQL, MySQL/MariaDB, or SQL Server connection has agent access enabled. Bounded read-only operations; no connection URL, DSN, or password in tool output. See [Databases](../README.md#databases) |
 | `write`, `edit` | tools | no | Confined to the project, with protected paths and symlinks rejected; refuse stale overwrites; require an undo snapshot; append LSP diagnostics |
 | `multi_edit` | tools | no | Several `edit`-style replacements in one file, applied in order, all or nothing; one permission prompt, one undo snapshot, one round of diagnostics. Treated like `edit` by rules and modes: `edit(...)` allow/deny rules also cover `multi_edit`, while explicit `multi_edit(...)` rules remain supported. Allowed by any agent definition that allows `edit` (or names `MultiEdit`) |
 | `bash` | tools | no | 120 s default, 600 s max; runs in the sandbox unless `"sandbox": false`; kills the whole process group on cancel. Runs with `NO_COLOR=1`, `PAGER=cat` and `GIT_PAGER=cat`; escape codes and `\r` progress redraws are stripped from the output, and at most 64 KB of each end of the output is held in memory. In a git repository the files a command changes are recorded for `/undo` by comparing `git status` before and after ([state](state-and-persistence.md#checkpoints-and-undo)); optional `checkpoint_paths` snapshots named files first, for ones git ignores |
@@ -64,7 +63,6 @@ classDiagram
 | `todo_write` | tools | yes | Replaces the model's task list; at most one item `in_progress`. The result tells the model only the progress and the item in progress, since it just sent the list. Stateless: the latest successful call in the transcript is the list, so the TUI, resume and `/todos` read it from there, and compaction carries open items into the summary. Not offered to subagents |
 | `memory` | memory | no | Saves, reads, lists and deletes notes kept across sessions; reads/listing and project changes are prompt-free, but user-scoped saves/replacements/deletes ask (including in plan/auto mode), unless explicitly allowed or in yolo; omitted delete scope means project only; see [state](state-and-persistence.md#memory). Not offered to subagents |
 | `web_fetch`, `web_search` | web | no (concurrency-safe) | Per-domain permission; see [security](security.md#web-tools) |
-| `desktop_page_navigate`, `desktop_page_snapshot`, `desktop_page_click`, `desktop_page_type`, `desktop_page_eval`, `desktop_page_screenshot` and related page tools | desktoppage | varies by operation | Available only in Desktop terminal tabs; navigation uses per-domain permission. Operates on the visible Desktop browser pane; see [Desktop](desktop.md) |
 | `lsp` | lsp | yes | definition, references, hover, symbols, diagnostics, code_actions (listing) |
 | `apply_code_action` | lsp | no | Applies a listed code action by title; `edit(...)` rules also cover it. Every destination in each workspace-edit batch is checked against explicit deny rules and the project boundary before that batch writes; files are snapshotted for `/undo`. Command-generated batches receive the same checks, but the full action is not an atomic transaction across batches. Not offered to worktree subagents |
 | `skill` | skills | yes | Loads a skill's full instructions |

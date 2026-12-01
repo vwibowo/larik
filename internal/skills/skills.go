@@ -310,6 +310,10 @@ func parse(path, dirName, scope string) (Skill, error) {
 	if err != nil {
 		return Skill{}, err
 	}
+	return parseSkillData(path, dirName, scope, data)
+}
+
+func parseSkillData(path, dirName, scope string, data []byte) (Skill, error) {
 	fm, _, err := split(data)
 	if err != nil {
 		return Skill{}, fmt.Errorf("%s: %v", path, err)

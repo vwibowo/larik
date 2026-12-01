@@ -1,0 +1,245 @@
+package rexapp
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo"
+
+	"larik/internal/desktop/rexapp/internal/rex"
+)
+
+type controlRequest struct {
+	Op      string `json:"op"`
+	Dir     string `json:"dir,omitempty"`
+	Agent   string `json:"agent,omitempty"`
+	Token   string `json:"token,omitempty"`
+	Kind    string `json:"kind,omitempty"`
+	Tab     int    `json:"tab,omitempty"`
+	Pane    int    `json:"pane,omitempty"`
+	URL     string `json:"url,omitempty"`
+	Ref     string `json:"ref,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Enter   bool   `json:"enter,omitempty"`
+	Profile string `json:"profile,omitempty"`
+	Schema  string `json:"schema,omitempty"`
+	Table   string `json:"table,omitempty"`
+	SQL     string `json:"sql,omitempty"`
+	Limit   int    `json:"limit,omitempty"`
+	Path    string `json:"path,omitempty"`
+}
+
+type controlResponse struct {
+	Error string `json:"error,omitempty"`
+	Token string `json:"token,omitempty"`
+	Data  any    `json:"data,omitempty"`
+}
+
+// ControlRequest and ControlResponse are the stable CLI-facing request and
+// response shapes. The socket remains an implementation detail.
+type ControlRequest = controlRequest
+type ControlResponse = controlResponse
+
+func controlPath() string {
+	if path := os.Getenv("LARIK_DESKTOP_CONTROL"); path != "" {
+		return path
+	}
+	return rex.ControlPath()
+}
+
+func existingDirectory(dir string) (string, error) {
+	if dir == "" {
+		var err error
+		dir, err = os.Getwd()
+		if err != nil {
+			return "", err
+		}
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	abs, err = filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("%s is not a directory", abs)
+	}
+	return abs, nil
+}
+
+// OpenDatabase asks the open Larik Desktop window to show a Database pane.
+func OpenDatabase(dir string) error {
+	abs, err := existingDirectory(dir)
+	if err != nil {
+		return err
+	}
+	conn, err := net.DialTimeout("unix", controlPath(), 500*time.Millisecond)
+	if err != nil {
+		return errors.New("Larik Desktop is not open; start it with `larik desktop`")
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	if err := json.NewEncoder(conn).Encode(controlRequest{Op: "open_database", Dir: abs}); err != nil {
+		return err
+	}
+	var response controlResponse
+	if err := json.NewDecoder(io.LimitReader(conn, 4096)).Decode(&response); err != nil {
+		return fmt.Errorf("Larik Desktop did not answer: %w", err)
+	}
+	if response.Error != "" {
+		return errors.New(response.Error)
+	}
+	return nil
+}
+
+// Control sends a structured agent request to the running Desktop window.
+func Control(request ControlRequest) (ControlResponse, error) {
+	conn, err := net.DialTimeout("unix", controlPath(), 500*time.Millisecond)
+	if err != nil {
+		return ControlResponse{}, errors.New("Larik Desktop is not open; start it with `larik desktop`")
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Minute))
+	if err := json.NewEncoder(conn).Encode(request); err != nil {
+		return ControlResponse{}, err
+	}
+	var response ControlResponse
+	if err := json.NewDecoder(io.LimitReader(conn, 2<<20)).Decode(&response); err != nil {
+		return ControlResponse{}, fmt.Errorf("Larik Desktop did not answer: %w", err)
+	}
+	if response.Error != "" {
+		return response, errors.New(response.Error)
+	}
+	return response, nil
+}
+
+func listenControl(path string, openDatabase func(string) error) (func(), error) {
+	return listenControlHandler(path, func(request controlRequest) controlResponse {
+		if request.Op != "open_database" {
+			return controlResponse{Error: "unknown desktop control request"}
+		}
+		dir, err := existingDirectory(request.Dir)
+		if err == nil {
+			err = openDatabase(dir)
+		}
+		if err != nil {
+			return controlResponse{Error: err.Error()}
+		}
+		return controlResponse{}
+	})
+}
+
+func listenControlHandler(path string, handle func(controlRequest) controlResponse) (func(), error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSocket == 0 {
+			return nil, fmt.Errorf("desktop control path is not a socket: %s", path)
+		}
+		conn, dialErr := net.DialTimeout("unix", path, 200*time.Millisecond)
+		if dialErr == nil {
+			conn.Close()
+			return nil, errors.New("another Larik Desktop window is already open")
+		}
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		listener.Close()
+		os.Remove(path)
+		return nil, err
+	}
+	var once sync.Once
+	closeListener := func() { once.Do(func() { listener.Close(); os.Remove(path) }) }
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				_ = conn.SetDeadline(time.Now().Add(5 * time.Minute))
+				var request controlRequest
+				response := controlResponse{}
+				if err := json.NewDecoder(io.LimitReader(conn, 1<<20)).Decode(&request); err != nil {
+					response.Error = "invalid desktop control request"
+				} else {
+					response = handle(request)
+				}
+				_ = json.NewEncoder(conn).Encode(response)
+			}()
+		}
+	}()
+	return closeListener, nil
+}
+
+func (a *App) openDatabaseControlled(dir string) error {
+	t := a.tab()
+	if t == nil {
+		t = a.newTab(dir)
+	}
+	if t.Focus == nil || !t.Focus.empty {
+		a.split(false)
+	}
+	if t.Focus == nil || !t.Focus.empty {
+		return errors.New("could not create a Database pane")
+	}
+	p := t.Focus
+	p.startDir, p.info.Dir = dir, dir
+	a.startDatabase(p)
+	if p.database == nil {
+		return errors.New("could not open the Database pane")
+	}
+	if a.win != nil {
+		a.win.Focus()
+	}
+	a.changed()
+	return nil
+}
+
+func (a *App) startControl(win *mygo.Window) func() {
+	closeListener, err := listenControlHandler(rex.ControlPath(), func(request controlRequest) controlResponse {
+		if request.Op == "browser.navigate" || request.Op == "browser.snapshot" || request.Op == "browser.click" || request.Op == "browser.type" {
+			return a.handleControlBrowser(request, win)
+		}
+		// Database queries and file reads may block; dispatch them outside the UI thread.
+		if request.Op == "database.profiles" || request.Op == "database.schema" || request.Op == "database.rows" || request.Op == "database.query" || request.Op == "files.list" || request.Op == "files.preview" {
+			return a.handleControlRead(request, win)
+		}
+		done := make(chan controlResponse, 1)
+		win.Update(func() { done <- a.handleControl(request) })
+		select {
+		case response := <-done:
+			return response
+		case <-time.After(5 * time.Minute):
+			return controlResponse{Error: "Larik Desktop window is not responding"}
+		}
+	})
+	if err != nil {
+		a.err = "Could not start desktop control: " + err.Error()
+		return func() {}
+	}
+	return closeListener
+}

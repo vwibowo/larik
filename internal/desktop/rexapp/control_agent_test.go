@@ -1,0 +1,131 @@
+package rexapp
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"larik/internal/desktop/rexapp/internal/database"
+)
+
+func TestAgentCredentialAndRevocation(t *testing.T) {
+	t.Setenv("LARIK_DESKTOP_DIR", t.TempDir())
+	if err := SaveAgentToken("other-agent", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := AgentToken("other-agent"); err != nil || got != "secret" {
+		t.Fatalf("saved credential: %q %v", got, err)
+	}
+	if info, err := os.Stat(agentTokenPath("other-agent")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("credential permissions: %v %v", info, err)
+	}
+	if err := writeGrants(map[string]string{"other-agent": tokenDigest("secret")}); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{}
+	for _, tc := range []struct {
+		token string
+		want  string
+	}{
+		{"secret", ""},
+		{"wrong", "missing or revoked"},
+		{"", "missing or revoked"},
+	} {
+		_, err := a.authorizeControl(controlRequest{Agent: "other-agent", Token: tc.token})
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Fatalf("token %q: %v", tc.token, err)
+		}
+	}
+	if err := revokeGrant("other-agent"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.authorizeControl(controlRequest{Agent: "other-agent", Token: "secret"}); err == nil || !strings.Contains(err.Error(), "revoked") {
+		t.Fatalf("revoked token: %v", err)
+	}
+	if err := RemoveAgentToken("other-agent"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := AgentToken("other-agent"); err != nil || got != "" {
+		t.Fatalf("removed credential: %q %v", got, err)
+	}
+}
+
+func TestControlPaneIDsStayStableAcrossFocus(t *testing.T) {
+	t.Setenv("LARIK_DESKTOP_DIR", t.TempDir())
+	prefs = defaultSettings()
+	a := &App{}
+	first := a.controlOpen(controlRequest{Op: "open", Kind: "files", Dir: t.TempDir()})
+	if first.Error != "" {
+		t.Fatal(first.Error)
+	}
+	p1 := first.Data.(controlledPane)
+	second := a.controlOpen(controlRequest{Op: "open", Kind: "empty", Tab: p1.Tab, Dir: t.TempDir()})
+	if second.Error != "" {
+		t.Fatal(second.Error)
+	}
+	p2 := second.Data.(controlledPane)
+	if p1.ID == p2.ID || p1.Tab != p2.Tab {
+		t.Fatalf("pane IDs: %+v %+v", p1, p2)
+	}
+	if result := a.runControl(controlRequest{Op: "focus", Pane: p1.ID}); result.Error != "" {
+		t.Fatal(result.Error)
+	}
+	if got := a.tab().Focus.ID; got != p1.ID {
+		t.Fatalf("focused %d, want %d", got, p1.ID)
+	}
+	if got, err := a.controlPane(p2.ID); err != nil || got.ID != p2.ID {
+		t.Fatalf("other pane moved: %v %v", got, err)
+	}
+	if result := a.runControl(controlRequest{Op: "close", Pane: p2.ID}); result.Error != "" {
+		t.Fatal(result.Error)
+	}
+	if _, err := a.controlPane(p2.ID); err == nil {
+		t.Fatal("closed pane remained addressable")
+	}
+}
+
+func TestControlFilesRootAndDatabaseBound(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := safeControlFilesPath(root, "escape/secret.txt"); err == nil {
+		t.Fatal("symlink escaped Files root")
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := safeControlFilesPath(root, "."); err != nil || got != resolvedRoot {
+		t.Fatalf("root: %q %v", got, err)
+	}
+	for _, tc := range []struct{ in, want int }{{0, database.DefaultRows}, {-1, database.DefaultRows}, {25, 25}, {database.MaxRows + 1, database.DefaultRows}} {
+		if got := boundedControlRows(tc.in); got != tc.want {
+			t.Errorf("limit %d: got %d, want %d", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestControlProfilesInitializeWithoutPane(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LARIK_DESKTOP_DIR", dir)
+	profile := map[string]database.ConnectionConfig{"smoke": {Driver: "sqlite", Path: filepath.Join(dir, "smoke.db"), AgentAccess: true}}
+	b, err := json.Marshal(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(databaseStorePath(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{}
+	a.ensureDatabaseStore()
+	if a.dbStore == nil || len(a.dbStore.Manager().List(true)) != 1 {
+		t.Fatal("agent profile listing needs a Database pane")
+	}
+}

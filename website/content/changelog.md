@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A shared `larik desktop control` JSON interface for agent and script access to terminal, browser, Files, and agent-enabled Database panes, with revocable Desktop grants. Larik includes a bundled skill; other agents can use the public integration guide.
+
 ## v0.37.1
 
 <p class="release-meta"><time datetime="2026-11-26">November 26, 2026</time></p>

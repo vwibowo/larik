@@ -3,7 +3,6 @@
 package integration
 
 import (
-	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,113 +13,10 @@ import (
 	"time"
 )
 
-//go:embed skills/*/SKILL.md
-var skillFiles embed.FS
-
-var skillNames = []string{"larik-desktop", "larik-desktop-browser"}
-
-const managedSkill = "<!-- Managed by Larik Desktop."
 const managedPlugin = "// Managed by Larik Desktop."
 
-// Agents returns the supported hook adapters in Settings order.
+// Agents returns the classic hook adapters that cleanup recognizes.
 func Agents() []string { return []string{"claude", "codex", "opencode", "gemini"} }
-
-func skillDir(home, name string) string   { return filepath.Join(home, ".agents", "skills", name) }
-func claudeLink(home, name string) string { return filepath.Join(home, ".claude", "skills", name) }
-
-// SkillsPath is the shared global skill location shown in Settings.
-func SkillsPath(home string) string { return filepath.Join(home, ".agents", "skills") }
-
-func SkillsInstalled(home string) bool {
-	for _, name := range skillNames {
-		data, err := os.ReadFile(filepath.Join(skillDir(home, name), "SKILL.md"))
-		if err != nil || !strings.Contains(string(data), managedSkill) {
-			return false
-		}
-		link, err := os.Readlink(claudeLink(home, name))
-		if err != nil || link != skillDir(home, name) {
-			return false
-		}
-	}
-	return true
-}
-
-// InstallSkills preflights every destination before writing any skill.
-func InstallSkills(home string) error {
-	for _, name := range skillNames {
-		dir := skillDir(home, name)
-		if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
-			return fmt.Errorf("%s already exists and is not a directory", dir)
-		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		path := filepath.Join(dir, "SKILL.md")
-		if err := regularOrAbsent(path); err != nil {
-			return err
-		}
-		if data, err := os.ReadFile(path); err == nil && !strings.Contains(string(data), managedSkill) {
-			return fmt.Errorf("%s already contains another skill", path)
-		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		link := claudeLink(home, name)
-		if _, err := os.Lstat(link); err == nil {
-			target, err := os.Readlink(link)
-			if err != nil || target != dir {
-				return fmt.Errorf("%s already exists and is not Larik's link", link)
-			}
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-	}
-	for _, name := range skillNames {
-		dir := skillDir(home, name)
-		data, _ := skillFiles.ReadFile("skills/" + name + "/SKILL.md")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		if err := writeAtomic(filepath.Join(dir, "SKILL.md"), data, 0o644); err != nil {
-			return err
-		}
-		link := claudeLink(home, name)
-		if _, err := os.Lstat(link); errors.Is(err, fs.ErrNotExist) {
-			if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-				return err
-			}
-			if err := os.Symlink(dir, link); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func RemoveSkills(home string) error {
-	for _, name := range skillNames {
-		if info, err := os.Lstat(skillDir(home, name)); err == nil && !info.IsDir() {
-			return fmt.Errorf("%s is not a directory", skillDir(home, name))
-		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		link := claudeLink(home, name)
-		if target, err := os.Readlink(link); err == nil && target == skillDir(home, name) {
-			if err := os.Remove(link); err != nil {
-				return err
-			}
-		}
-		path := filepath.Join(skillDir(home, name), "SKILL.md")
-		if err := regularOrAbsent(path); err != nil {
-			return err
-		}
-		if data, err := os.ReadFile(path); err == nil && strings.Contains(string(data), managedSkill) {
-			if err := os.Remove(path); err != nil {
-				return err
-			}
-			_ = os.Remove(skillDir(home, name)) // leave any other files in place
-		}
-	}
-	return nil
-}
 
 func HookPath(home, agent string) string {
 	switch agent {
@@ -172,47 +68,6 @@ func HookInstalled(home, agent string) (bool, error) {
 	return false, nil
 }
 
-func InstallHook(home, bin, agent string) error {
-	path := HookPath(home, agent)
-	if path == "" {
-		return fmt.Errorf("unknown agent %q", agent)
-	}
-	if err := regularOrAbsent(path); err != nil {
-		return err
-	}
-	if !filepath.IsAbs(bin) {
-		return errors.New("the Larik executable path must be absolute")
-	}
-	if agent == "opencode" {
-		if old, err := os.ReadFile(path); err == nil && !strings.HasPrefix(string(old), managedPlugin) {
-			return fmt.Errorf("%s already contains another plugin", path)
-		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return writeAtomic(path, []byte(openCodePlugin(bin)), 0o644)
-	}
-	data, err := readConfig(path)
-	if err != nil {
-		return err
-	}
-	root, hooks, err := parseConfig(data)
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	removeManaged(hooks, agent)
-	for _, event := range hookEvents(agent) {
-		command := shellQuote(bin) + " desktop hook " + agent + " " + event
-		handler := map[string]any{"type": "command", "command": command, "timeout": 5}
-		if agent == "gemini" {
-			handler["name"] = "larik-desktop-status"
-			handler["timeout"] = 5000 // Gemini measures hook timeouts in milliseconds.
-		}
-		group, _ := json.Marshal(map[string]any{"hooks": []any{handler}})
-		hooks[event] = append(hooks[event], group)
-	}
-	return saveConfig(path, data, root, hooks)
-}
-
 func RemoveHook(home, agent string) error {
 	path := HookPath(home, agent)
 	if path == "" {
@@ -251,33 +106,6 @@ func RemoveHook(home, agent string) error {
 	return saveConfig(path, data, root, hooks)
 }
 
-func hookEvents(agent string) []string {
-	switch agent {
-	case "claude":
-		return []string{"UserPromptSubmit", "PermissionRequest", "Notification", "PostToolUse", "Stop", "StopFailure"}
-	case "codex":
-		return []string{"UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt"}
-	case "gemini":
-		return []string{"BeforeAgent", "Notification", "AfterTool", "AfterAgent"}
-	}
-	return nil
-}
-
-func openCodePlugin(bin string) string {
-	quoted, _ := json.Marshal(bin)
-	return managedPlugin + "\nimport { spawn } from 'node:child_process'\n\nexport const LarikDesktopStatus = async ({ directory }) => ({\n  event: async ({ event }) => {\n    if (!process.env.LARIK_DESKTOP_TAB) return\n    const child = spawn(" + string(quoted) + ", ['desktop', 'hook', 'opencode', event.type], { stdio: ['pipe', 'ignore', 'ignore'] })\n    child.on('error', () => {})\n    child.stdin.on('error', () => {})\n    child.stdin.end(JSON.stringify({ ...event, cwd: directory }))\n  },\n})\n"
-}
-
-func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
-
-func readConfig(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return []byte("{}"), nil
-	}
-	return data, err
-}
-
 func parseConfig(data []byte) (map[string]json.RawMessage, map[string][]json.RawMessage, error) {
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(data, &root); err != nil || root == nil {
@@ -302,11 +130,24 @@ func hasManagedCommand(group json.RawMessage, agent string) bool {
 		return false
 	}
 	for _, hook := range g.Hooks {
-		if strings.Contains(hook.Command, " desktop hook "+agent+" ") {
+		if managedCommand(hook.Command, agent) {
 			return true
 		}
 	}
 	return false
+}
+
+// managedCommand recognizes the exact command shape written by the classic
+// installer: a quoted absolute Larik executable followed by desktop hook.
+func managedCommand(command, agent string) bool {
+	marker := " desktop hook " + agent + " "
+	at := strings.Index(command, marker)
+	if at < 0 {
+		return false
+	}
+	executable := command[:at]
+	event := command[at+len(marker):]
+	return strings.HasPrefix(executable, "'/") && strings.HasSuffix(executable, "'") && event != "" && !strings.ContainsAny(event, " \t\r\n")
 }
 
 // removeManaged removes only Larik's handlers, retaining unrelated handlers
@@ -336,7 +177,7 @@ func removeManaged(hooks map[string][]json.RawMessage, agent string) bool {
 					Command string `json:"command"`
 				}
 				_ = json.Unmarshal(command, &item)
-				if strings.Contains(item.Command, " desktop hook "+agent+" ") {
+				if managedCommand(item.Command, agent) {
 					changed = true
 				} else {
 					remaining = append(remaining, command)

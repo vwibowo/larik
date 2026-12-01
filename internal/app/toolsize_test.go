@@ -26,7 +26,7 @@ func TestToolDefinitionBudget(t *testing.T) {
 	}
 	defer a.Close()
 
-	const limit = 12500 // Desktop-specific tools appear only inside Desktop sessions.
+	const limit = 12500
 	total := 0
 	for _, sp := range tools.NewRegistry(a.tools...).Specs() {
 		if sp.Name == "lsp" || sp.Name == "apply_code_action" {
@@ -45,32 +45,19 @@ func TestToolDefinitionBudget(t *testing.T) {
 	}
 }
 
-func TestDatabaseToolsOnlyInDesktopSessions(t *testing.T) {
+func TestClassicDesktopToolsRemoved(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
-	check := func(want bool) {
-		t.Helper()
-		a, err := Setup(t.TempDir(), "test")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer a.Close()
-		count := 0
-		for _, spec := range tools.NewRegistry(a.tools...).Specs() {
-			if strings.HasPrefix(spec.Name, "desktop_db_") {
-				count++
-			}
-			if strings.HasPrefix(spec.Name, "db_") {
-				t.Fatalf("core database tool %q", spec.Name)
-			}
-		}
-		if want && count != 4 || !want && count != 0 {
-			t.Fatalf("Desktop=%v has %d Database tools", want, count)
+	t.Setenv(status.TabEnv, "legacy-tab")
+	a, err := Setup(t.TempDir(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	for _, spec := range tools.NewRegistry(a.tools...).Specs() {
+		if strings.HasPrefix(spec.Name, "desktop_") {
+			t.Fatalf("classic tool still registered: %s", spec.Name)
 		}
 	}
-	t.Setenv(status.TabEnv, "")
-	check(false)
-	t.Setenv(status.TabEnv, "pane-test")
-	check(true)
 }

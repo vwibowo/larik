@@ -108,8 +108,8 @@ func TestTool(t *testing.T) {
 func TestReload(t *testing.T) {
 	root := t.TempDir()
 	set := Discover([]Root{{Dir: root, Scope: "project"}})
-	if set.Index() != "" {
-		t.Fatal("no skills yet")
+	if strings.Contains(set.Index(), "notes:") {
+		t.Fatal("project skill loaded before it was created")
 	}
 	mk(t, root, "notes", "---\nname: notes\ndescription: Take notes\n---\nbody\n")
 	set.Reload()
