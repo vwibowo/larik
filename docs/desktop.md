@@ -2,6 +2,8 @@
 
 `larik desktop` opens the pane-based app built with MyGo. It offers terminal, browser, Files, and Database panes. Tabs, splits, pane settings, and focus are saved and restored. Terminal sessions run in a separate local server so they can continue when the window closes.
 
+On macOS, holding a character key in a terminal pane repeats that key. Input method composition remains available.
+
 ## Commands
 
 | Command | Action |

@@ -22,6 +22,7 @@ import (
 func Serve() error { return rex.Serve() }
 
 func Run() error {
+	mygo.App.DisablePressAndHold()
 	// The state of the sessions lives in the app's data directory, which
 	// the server it starts takes from LARIK_DESKTOP_DIR.
 	if os.Getenv("LARIK_DESKTOP_DIR") == "" {

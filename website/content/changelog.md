@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Holding a character key in a macOS Desktop terminal now repeats it instead of invoking the accent picker.
+
 ## v0.38.0
 
 <p class="release-meta"><time datetime="2026-12-02">December 2, 2026</time></p>
