@@ -1,11 +1,22 @@
 # Changelog
 
-## Unreleased
+## v0.38.0
+
+<p class="release-meta"><time datetime="2026-12-02">December 2, 2026</time></p>
 
 ### Added
 
 - A shared `larik desktop control` JSON interface for agent and script access to terminal, browser, Files, and agent-enabled Database panes, with revocable Desktop grants. Larik includes a bundled skill; other agents can use the public integration guide.
 - Desktop Settings now has an Agents guide with skill-directory examples and a copyable skill template for other coding agents.
+
+### Changed
+
+- Larik Desktop now uses a streamlined tab and pane app. Terminal sessions run in a local server and can survive closing the window; pane layouts and choices return when the app reopens.
+- The new Database pane imports missing connection names from the classic Desktop configuration on first launch, leaving the classic file in place. `larik desktop cleanup-classic` reports obsolete classic components and can remove verified Larik-managed items with `--apply`.
+
+### Compatibility
+
+- The classic Desktop app, its browser and database agent tools, and its host and remote-session workflows have been retired. Use `larik desktop control` for pane access. Classic layouts and browser data remain on disk; they are not imported into the new app.
 
 ## v0.37.1
 
