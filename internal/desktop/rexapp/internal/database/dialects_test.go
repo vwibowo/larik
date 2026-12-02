@@ -83,6 +83,25 @@ func TestFunctionDefinitionReturnsText(t *testing.T) {
 	}
 }
 
+func TestPostgresRowSortAndFilterUseBoundValue(t *testing.T) {
+	r := &dialectRecorder{}
+	sql.Register("larik-test-postgres-rows-options", dialectDriver{r})
+	t.Setenv("LARIK_TEST_POSTGRES_ROWS_URL", "postgres://reader:secret@localhost:5432/app")
+	m, err := New(map[string]ConnectionConfig{"pg": {Driver: "postgres", URLEnv: "LARIK_TEST_POSTGRES_ROWS_URL"}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.openPostgres = func(dsn string) (*sql.DB, error) { return sql.Open("larik-test-postgres-rows-options", dsn) }
+	_, err = m.RowsWithOptions(context.Background(), "pg", "app", "order]items", 2, 1, false, RowOptions{SortColumn: "id", Descending: true, FilterColumn: "id", FilterValue: "2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := r.calls[len(r.calls)-1]
+	if !strings.Contains(last.query, `WHERE "id" = $1 ORDER BY "id" DESC LIMIT 2 OFFSET 2`) || len(last.args) != 1 || last.args[0].Value != "2" {
+		t.Fatalf("Postgres sort and filter: %+v", last)
+	}
+}
+
 type dialectRows struct {
 	cols   []string
 	kinds  []string
@@ -133,8 +152,15 @@ func TestMySQLDialectAndReadOnly(t *testing.T) {
 		}
 	}
 	last := r.calls[len(r.calls)-1]
-	if !strings.Contains(last.query, "`app`.`order]items` LIMIT ? OFFSET ?") || len(last.args) != 2 || last.args[0].Value != int64(2) || last.args[1].Value != int64(3) {
+	if !strings.Contains(last.query, "`app`.`order]items` ORDER BY `id` LIMIT ? OFFSET ?") || len(last.args) != 2 || last.args[0].Value != int64(2) || last.args[1].Value != int64(3) {
 		t.Fatalf("MySQL paging: %+v", last)
+	}
+	if _, err := m.RowsWithOptions(context.Background(), "my", "app", "order]items", 3, 1, true, RowOptions{SortColumn: "id", Descending: true, FilterColumn: "id", FilterValue: "2"}); err != nil {
+		t.Fatal(err)
+	}
+	last = r.calls[len(r.calls)-1]
+	if !strings.Contains(last.query, "WHERE `id` = ? ORDER BY `id` DESC LIMIT ? OFFSET ?") || len(last.args) != 3 || last.args[0].Value != "2" || last.args[1].Value != int64(2) || last.args[2].Value != int64(3) {
+		t.Fatalf("MySQL sort and filter: %+v", last)
 	}
 	r.textMode = true
 	text, err := m.Query(context.Background(), "my", "SELECT name FROM items", 1, true)
@@ -215,8 +241,15 @@ func TestSQLServerDialectAndCredentials(t *testing.T) {
 		}
 	}
 	last := r.calls[len(r.calls)-1]
-	if !strings.Contains(last.query, "[app].[order]]items] ORDER BY (SELECT NULL) OFFSET @p1 ROWS FETCH NEXT @p2 ROWS ONLY") || len(last.args) != 2 || last.args[0].Value != int64(3) || last.args[1].Value != int64(2) {
+	if !strings.Contains(last.query, "[app].[order]]items] ORDER BY [id] OFFSET @p1 ROWS FETCH NEXT @p2 ROWS ONLY") || len(last.args) != 2 || last.args[0].Value != int64(3) || last.args[1].Value != int64(2) {
 		t.Fatalf("SQL Server paging: %+v", last)
+	}
+	if _, err := m.RowsWithOptions(context.Background(), "ms", "app", "order]items", 3, 1, true, RowOptions{SortColumn: "id", Descending: true, FilterColumn: "id", FilterValue: "2"}); err != nil {
+		t.Fatal(err)
+	}
+	last = r.calls[len(r.calls)-1]
+	if !strings.Contains(last.query, "WHERE [id] = @p1 ORDER BY [id] DESC OFFSET @p2 ROWS FETCH NEXT @p3 ROWS ONLY") || len(last.args) != 3 || last.args[0].Value != "2" || last.args[1].Value != int64(3) || last.args[2].Value != int64(2) {
+		t.Fatalf("SQL Server sort and filter: %+v", last)
 	}
 	r.fail = "driver failure: very_secret"
 	if _, err := m.Query(context.Background(), "ms", "SELECT 1", 1, true); err == nil || strings.Contains(err.Error(), "very_secret") {

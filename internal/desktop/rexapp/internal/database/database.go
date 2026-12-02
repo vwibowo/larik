@@ -78,6 +78,16 @@ type Result struct {
 	ValuesTruncated bool     `json:"-"`
 }
 
+// RowOptions controls table browsing. Column names are validated against the
+// schema before they are quoted into SQL; filter values are bound parameters.
+type RowOptions struct {
+	SortColumn   string
+	Descending   bool
+	FilterColumn string
+	FilterValue  string
+	FilterNull   bool
+}
+
 type Manager struct {
 	mu            sync.RWMutex
 	profiles      map[string]ConnectionConfig
@@ -1024,6 +1034,10 @@ func (m *Manager) FunctionDefinition(ctx context.Context, name, schema, function
 }
 
 func (m *Manager) Rows(ctx context.Context, name, schema, table string, offset, limit int, agent bool) (Result, error) {
+	return m.RowsWithOptions(ctx, name, schema, table, offset, limit, agent, RowOptions{})
+}
+
+func (m *Manager) RowsWithOptions(ctx context.Context, name, schema, table string, offset, limit int, agent bool, opts RowOptions) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	p, err := m.profile(name, agent)
@@ -1037,18 +1051,32 @@ func (m *Manager) Rows(ctx context.Context, name, schema, table string, offset, 
 	if err != nil {
 		return Result{}, err
 	}
-	found := false
+	var object *Table
 	for _, t := range tables {
 		if t.Schema == schema && t.Name == table {
 			if IsFunction(t.Type) {
 				return Result{}, errors.New("functions cannot be browsed as table rows")
 			}
-			found = true
+			object = &t
 			break
 		}
 	}
-	if !found {
+	if object == nil {
 		return Result{}, errors.New("table not found")
+	}
+	known := func(name string) bool {
+		for _, column := range object.Columns {
+			if column.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	if opts.SortColumn != "" && !known(opts.SortColumn) {
+		return Result{}, errors.New("sort column not found")
+	}
+	if opts.FilterColumn != "" && !known(opts.FilterColumn) || opts.FilterNull && opts.FilterColumn == "" {
+		return Result{}, errors.New("filter column not found")
 	}
 	if limit <= 0 {
 		limit = DefaultRows
@@ -1061,15 +1089,50 @@ func (m *Manager) Rows(ctx context.Context, name, schema, table string, offset, 
 		return Result{}, err
 	}
 	base := `SELECT * FROM ` + quoteFor(p.Driver, schema) + `.` + quoteFor(p.Driver, table)
-	statement := base + ` LIMIT ` + fmt.Sprint(limit+1) + ` OFFSET ` + fmt.Sprint(offset)
 	var args []any
+	if opts.FilterColumn != "" {
+		base += ` WHERE ` + quoteFor(p.Driver, opts.FilterColumn)
+		if opts.FilterNull {
+			base += ` IS NULL`
+		} else {
+			placeholder := "?"
+			switch p.Driver {
+			case "postgres":
+				placeholder = "$1"
+			case "sqlserver":
+				placeholder = "@p1"
+			}
+			base += ` = ` + placeholder
+			args = append(args, opts.FilterValue)
+		}
+	}
+	var order []string
+	if opts.SortColumn != "" {
+		column := quoteFor(p.Driver, opts.SortColumn)
+		if opts.Descending {
+			column += " DESC"
+		}
+		order = append(order, column)
+	}
+	for _, column := range object.Columns {
+		if column.PrimaryKey && column.Name != opts.SortColumn {
+			order = append(order, quoteFor(p.Driver, column.Name))
+		}
+	}
+	if len(order) > 0 {
+		base += ` ORDER BY ` + strings.Join(order, ", ")
+	}
+	statement := base + ` LIMIT ` + fmt.Sprint(limit+1) + ` OFFSET ` + fmt.Sprint(offset)
 	switch p.Driver {
 	case "mysql":
 		statement = base + ` LIMIT ? OFFSET ?`
-		args = []any{limit + 1, offset}
+		args = append(args, limit+1, offset)
 	case "sqlserver":
-		statement = base + ` ORDER BY (SELECT NULL) OFFSET @p1 ROWS FETCH NEXT @p2 ROWS ONLY`
-		args = []any{offset, limit + 1}
+		if len(order) == 0 {
+			base += ` ORDER BY (SELECT NULL)`
+		}
+		statement = base + fmt.Sprintf(` OFFSET @p%d ROWS FETCH NEXT @p%d ROWS ONLY`, len(args)+1, len(args)+2)
+		args = append(args, offset, limit+1)
 	}
 	result, err := bounded(ctx, conn, tx, statement, limit, args...)
 	if result.Truncated {

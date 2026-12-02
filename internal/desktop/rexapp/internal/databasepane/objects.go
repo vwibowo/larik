@@ -50,7 +50,6 @@ func Objects(c *ui.Context, theme *ui.Theme, d *State, onOpen func(database.Tabl
 				OnShortcut(0, ui.KeyEscape, func() { d.Search = "" })
 		})
 		ui.Row(c).Gap(8).Padding(7, 9).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Schema").FontSize(11).TextColor(theme.TextMuted)
 			ui.Select(c.Key("db-schema-filter"), &d.SchemaFilter, schemaOptions).Label("Filter by schema").Grow(1).MinWidth(0)
 		})
 		if search != "" {

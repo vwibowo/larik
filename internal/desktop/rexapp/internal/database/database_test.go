@@ -135,6 +135,44 @@ func TestSQLiteInspectionAndReadOnly(t *testing.T) {
 	}
 }
 
+func TestRowsWithOptionsSortFilterAndValidation(t *testing.T) {
+	m, path := fixture(t)
+	ctx := context.Background()
+	page, err := m.RowsWithOptions(ctx, "local", "main", "notes", 0, 1, true, RowOptions{SortColumn: "body", Descending: true})
+	if err != nil || len(page.Rows) != 1 || page.Rows[0][1] != "world" || page.NextOffset != 1 {
+		t.Fatalf("sorted first page: %#v %v", page, err)
+	}
+	page, err = m.RowsWithOptions(ctx, "local", "main", "notes", 1, 1, true, RowOptions{SortColumn: "body", Descending: true})
+	if err != nil || len(page.Rows) != 1 || page.Rows[0][1] != "hello" {
+		t.Fatalf("sorted second page: %#v %v", page, err)
+	}
+	page, err = m.RowsWithOptions(ctx, "local", "main", "notes", 0, 10, true, RowOptions{FilterColumn: "body", FilterValue: "hello"})
+	if err != nil || len(page.Rows) != 1 || page.Rows[0][1] != "hello" {
+		t.Fatalf("filtered page: %#v %v", page, err)
+	}
+	page, err = m.RowsWithOptions(ctx, "local", "main", "notes", 0, 10, true, RowOptions{FilterColumn: "body", FilterValue: "hello' OR 1=1--"})
+	if err != nil || len(page.Rows) != 0 {
+		t.Fatalf("filter value escaped SQL parameter: %#v %v", page, err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO notes(body) VALUES (NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	page, err = m.RowsWithOptions(ctx, "local", "main", "notes", 0, 10, true, RowOptions{FilterColumn: "body", FilterNull: true})
+	if err != nil || len(page.Rows) != 1 || page.Rows[0][1] != nil {
+		t.Fatalf("null filter: %#v %v", page, err)
+	}
+	for _, opts := range []RowOptions{{SortColumn: "body; DROP TABLE notes"}, {FilterColumn: "missing", FilterValue: "hello"}, {FilterNull: true}} {
+		if _, err := m.RowsWithOptions(ctx, "local", "main", "notes", 0, 10, true, opts); err == nil {
+			t.Fatalf("accepted invalid options: %+v", opts)
+		}
+	}
+}
+
 func TestAgentOptInAndMissingFile(t *testing.T) {
 	m, path := fixture(t)
 	if err := m.Replace(map[string]ConnectionConfig{"local": {Driver: "sqlite", Path: path}}); err != nil {

@@ -22,6 +22,10 @@ The TUI `/db` command uses the same Database pane action. It fills the focused e
 
 The separate `control` interface supports terminal, browser, Files, and Database panes after a revocable Desktop grant. Database access also requires per-profile agent access. See [Desktop control for agents](desktop-control.md) for the command contract and integration guide.
 
+In a Database pane, **Table data** gives the selected table priority by collapsing an empty SQL editor, including in restored panes. Use the **SQL editor** disclosure to show the resizable editor; **Query results** reveals it as well. Click a table column heading to sort all pages, or use **Filter rows** to match one column by value or `IS NULL`. Filtering and sorting return to the first page. Tables with a primary key use it to stabilize page order; without a key, rows may move between pages. The results **More** menu opens structure, fits columns, exports rows, and provides copy and row-detail actions.
+
+**Run query** executes the full read-only SQL draft (⌘↩ on macOS, Ctrl+Enter elsewhere). The SQL **More** menu can run or analyze selected SQL and lists up to 20 successful queries per connection in the current Desktop process. Selecting a recent query loads the editor without executing it; **Clear recent queries** erases that connection's list. Query loading and errors appear beside the editor. Recent queries are not saved in pane layouts.
+
 The old `--classic` mode, classic host and scripting commands, and `desktop_*` agent tools are retired. Existing installed hooks may still invoke `larik desktop hook`; this is a silent no-op until cleanup.
 
 ## Data migration and cleanup

@@ -1,10 +1,21 @@
 # Changelog
 
-## Unreleased
+## v0.39.0
+
+<p class="release-meta"><time datetime="2026-12-02">December 2, 2026</time></p>
+
+### Added
+
+- Database table data now has cross-page column sorting, a single-column equality or `IS NULL` filter, a More menu for table and row actions, and a clearable recent-query list for the current Desktop session.
+
+### Changed
+
+- Database panes collapse an empty SQL editor while browsing table data, including restored layouts. Results have clearer labels, a quieter action toolbar, larger grid text, visible pagination controls, and query feedback beside the editor.
 
 ### Fixed
 
 - Holding a character key in a macOS Desktop terminal now repeats it instead of invoking the accent picker.
+- Database browsing now uses primary-key order where available so paging has a stable default order.
 
 ## v0.38.0
 

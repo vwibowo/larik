@@ -42,6 +42,11 @@ type State struct {
 	Search                                         string
 	SchemaFilter                                   string
 	PageSize                                       int
+	Sort, LoadedSort                               ui.SortOrder
+	Filter                                         database.RowOptions
+	FilterColumn, FilterValue                      string
+	FilterNull, FilterOpen                         bool
+	History                                        map[string][]string
 	Results                                        [2]ResultView
 	ActiveResult, Region                           int
 	Loading                                        bool
@@ -54,6 +59,7 @@ type State struct {
 	DraftTrust                                     bool
 	TestingConnection                              bool
 	BrowserWidth, InspectorWidth, EditorHeight     float32
+	EditorCollapsed                                bool
 	LegacyEditorPercent                            float32
 	ShowBrowser, ShowDetails                       bool
 	Narrow, Compact                                bool
@@ -76,6 +82,7 @@ func NewState() *State {
 	d := &State{
 		Ctx: ctx, Cancel: cancel, DraftDriver: "sqlite",
 		BrowserWidth: 26, InspectorWidth: 76, EditorHeight: 180,
+		EditorCollapsed: true, History: map[string][]string{},
 		PageSize: database.DefaultRows, ShowBrowser: true, Region: ResultsRegion,
 	}
 	for i := range d.Results {
@@ -89,6 +96,34 @@ func (d *State) CurrentResult() *ResultView { return &d.Results[d.ActiveResult] 
 func (d *State) SelectResult(index int) {
 	d.ActiveResult = index
 	d.Region = ResultsRegion
+	if index == QueryResult {
+		d.EditorCollapsed = false
+	}
+}
+
+func (d *State) ResetBrowse() {
+	d.Sort = ui.SortOrder{}
+	d.LoadedSort = ui.SortOrder{}
+	d.Filter = database.RowOptions{}
+	d.FilterColumn, d.FilterValue = "", ""
+	d.FilterNull, d.FilterOpen = false, false
+	d.Results[DataResult].Offset = 0
+}
+
+func (d *State) RememberQuery(profile, query string) {
+	if profile == "" || query == "" {
+		return
+	}
+	if d.History == nil {
+		d.History = map[string][]string{}
+	}
+	history := []string{query}
+	for _, old := range d.History[profile] {
+		if old != query && len(history) < 20 {
+			history = append(history, old)
+		}
+	}
+	d.History[profile] = history
 }
 
 func (d *State) HasSelectedRow() bool {
@@ -110,6 +145,7 @@ func (d *State) ClearProfile() {
 	d.Profile, d.Schema, d.Table, d.Status = "", "", "", ""
 	d.Tables, d.FunctionEditor = nil, nil
 	d.ShowFunctionDefinition, d.ShowStructure = false, false
+	d.ResetBrowse()
 	for i := range d.Results {
 		d.Results[i] = ResultView{SelectedRow: -1}
 	}

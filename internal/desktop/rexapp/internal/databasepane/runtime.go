@@ -58,6 +58,9 @@ func (r Runtime) LoadSchema() {
 						break
 					}
 				}
+				if oldSchema != d.Schema || oldTable != d.Table {
+					d.ResetBrowse()
+				}
 				if database.IsFunction(FindObjectType(tables, d.Schema, d.Table)) {
 					d.ShowFunctionDefinition = true
 					r.LoadFunction()
@@ -73,6 +76,9 @@ func (r Runtime) LoadSchema() {
 
 func (r Runtime) OpenObject(object database.Table) {
 	d := r.State
+	if d.Schema != object.Schema || d.Table != object.Name {
+		d.ResetBrowse()
+	}
 	d.Schema, d.Table = object.Schema, object.Name
 	d.ShowStructure = false
 	if database.IsFunction(object.Type) {
@@ -173,6 +179,8 @@ func (r Runtime) LoadRows(activate bool) {
 	d.Seq++
 	v := &d.Results[DataResult]
 	seq, profile, schema, table, offset, limit := d.Seq, d.Profile, d.Schema, d.Table, v.Offset, d.PageSize
+	opts := d.Filter
+	opts.SortColumn, opts.Descending = d.Sort.Column, d.Sort.Descending
 	if limit <= 0 {
 		limit = database.DefaultRows
 	}
@@ -182,7 +190,7 @@ func (r Runtime) LoadRows(activate bool) {
 	}
 	r.Work(func() {
 		start := time.Now()
-		result, err := r.Manager().Rows(d.Ctx, profile, schema, table, offset, limit, false)
+		result, err := r.Manager().RowsWithOptions(d.Ctx, profile, schema, table, offset, limit, false, opts)
 		r.Update(func() {
 			if !r.Alive() || d.Ctx.Err() != nil || d.Seq != seq {
 				return
@@ -245,6 +253,7 @@ func (r Runtime) RunSQL(query, source string, run func(context.Context, string, 
 				return
 			}
 			v.Result, v.SelectedRow, v.Status = result, -1, ""
+			d.RememberQuery(profile, query)
 			v.Selection.Clear()
 			v.Grid.Cells = ui.ColumnRange{}
 			v.Source = source

@@ -77,6 +77,19 @@ func TestDatabasePanesRestoreWithLayout(t *testing.T) {
 	if got := restored.tab().Focus.database.SQL.Buffer.String(); got != "SELECT 1" {
 		t.Fatalf("SQL draft was not restored: %q", got)
 	}
+	if !restored.tab().Focus.database.EditorCollapsed {
+		t.Fatal("new saved layouts should restore the editor collapsed")
+	}
+	legacy := restored.newEmptyPane(dir)
+	restored.startDatabaseSaved(legacy, &savedDatabase{Version: 1, EditorHeight: 200, ShowBrowser: true})
+	if legacy.database == nil || !legacy.database.EditorCollapsed {
+		t.Fatal("older layouts with an empty SQL draft should collapse the editor")
+	}
+	legacyZero := restored.newEmptyPane(dir)
+	restored.startDatabaseSaved(legacyZero, &savedDatabase{SQL: "SELECT 1"})
+	if legacyZero.database == nil || legacyZero.database.EditorCollapsed {
+		t.Fatal("oldest layouts should keep their expanded SQL editor")
+	}
 	if _, err := os.Stat(filepath.Join(rex.Dir(), "layout.json")); err != nil {
 		t.Fatal(err)
 	}

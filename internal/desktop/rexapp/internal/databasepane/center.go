@@ -10,16 +10,16 @@ import (
 )
 
 type CenterOptions struct {
-	State                       *State
-	PaneOpacity                 float32
-	BackIcon, CopyIcon, RunIcon *ui.SVG
-	RunShortcut                 string
-	IconButton                  IconButton
-	OpenObject                  func(database.Table)
-	RunQuery                    func()
-	RunSQL                      func(string)
-	RunAnalyze                  func(string)
-	DrawResults                 func()
+	State              *State
+	PaneOpacity        float32
+	BackIcon, CopyIcon *ui.SVG
+	RunShortcut        string
+	IconButton         IconButton
+	OpenObject         func(database.Table)
+	RunQuery           func()
+	RunSQL             func(string)
+	RunAnalyze         func(string)
+	DrawResults        func()
 }
 
 func Center(c *ui.Context, theme *ui.Theme, opts CenterOptions) {
@@ -115,20 +115,68 @@ func Center(c *ui.Context, theme *ui.Theme, opts CenterOptions) {
 		})
 		return
 	}
-	ui.SplitVertical(c, &d.EditorHeight, func() {
-		ui.Column(c).Grow(1).MinHeight(100).Children(func() {
-			ui.Row(c).Height(36).Gap(10).Padding(2, 14).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "SQL query").FontSize(12).Bold().Grow(1)
-				if !d.Narrow {
-					ui.Text(c, opts.RunShortcut).FontSize(10).TextColor(theme.TextMuted).SingleLine()
-				}
-				run := ui.Box(c.Key("db-run")).Size(32, 32).Center().Focusable().Radius(6).Background(theme.Accent).Label("Run query (" + opts.RunShortcut + ")").Tooltip("Run query (" + opts.RunShortcut + ")").Disabled(d.Loading).Children(func() {
-					ui.Icon(c, opts.RunIcon).FontSize(15).TextColor(theme.AccentText)
-				})
-				if run.Clicked() {
+	queryHeader := func() {
+		ui.Row(c).Height(38).Gap(8).Padding(3, 14).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
+			toggle := "▾  SQL editor"
+			if d.EditorCollapsed {
+				toggle = "▸  SQL editor"
+			}
+			if quietDatabaseButton(c, theme, "db-editor-toggle", toggle, "Show or hide SQL editor", false, false).Clicked() {
+				d.EditorCollapsed = !d.EditorCollapsed
+			}
+			ui.Box(c).Grow(1)
+			quietDatabaseButton(c, theme, "db-query-actions", "More", "SQL actions and recent queries", false, false).PopoverMenuButton(func(m *ui.Menu) {
+				if m.Item("Run full query").Disabled(d.Loading).Chosen() {
 					opts.RunQuery()
 				}
+				selected := strings.TrimSpace(d.SQL.SelectedText())
+				if m.Item("Run selection").Disabled(selected == "" || d.Loading).Chosen() {
+					opts.RunSQL(selected)
+				}
+				if m.Item("Analyze selection").Disabled(selected == "" || d.Loading).Chosen() {
+					opts.RunAnalyze(selected)
+				}
+				m.Separator()
+				m.Item("Recent queries").Disabled(true)
+				for i, query := range d.History[d.Profile] {
+					label := strings.ReplaceAll(strings.TrimSpace(query), "\n", " ")
+					if len(label) > 72 {
+						label = label[:72] + "…"
+					}
+					if m.Item(fmt.Sprintf("%d. %s", i+1, label)).Chosen() {
+						d.SQL.Buffer.Set(query)
+						d.SelectResult(QueryResult)
+					}
+				}
+				if m.Item("Clear recent queries").Disabled(len(d.History[d.Profile]) == 0).Chosen() {
+					delete(d.History, d.Profile)
+				}
 			})
+			if !d.EditorCollapsed {
+				if ui.Button(c.Key("db-run"), "Run query").Background(theme.Accent).TextColor(theme.AccentText).
+					Tooltip("Run query (" + opts.RunShortcut + ")").Disabled(d.Loading).Clicked() {
+					opts.RunQuery()
+				}
+			}
+		})
+	}
+	if d.EditorCollapsed {
+		ui.Column(c).Grow(1).MinHeight(0).Children(func() {
+			queryHeader()
+			opts.DrawResults()
+		})
+		return
+	}
+	ui.SplitVertical(c, &d.EditorHeight, func() {
+		ui.Column(c).Grow(1).MinHeight(100).Children(func() {
+			queryHeader()
+			if status := d.Results[QueryResult].Status; status != "" {
+				color := theme.Danger
+				if d.Loading {
+					color = theme.TextMuted
+				}
+				ui.Text(c, status).FontSize(12).TextColor(color).Padding(4, 14)
+			}
 			codeTheme := editor.DefaultTheme(theme)
 			codeTheme.Background = theme.Background
 			if opts.PaneOpacity < 1 {

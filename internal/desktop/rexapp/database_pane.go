@@ -20,18 +20,19 @@ type databasePane = databasepane.State
 // savedDatabase keeps pane preferences and the SQL draft, never credentials.
 // Version distinguishes the new visibility settings from older layouts.
 type savedDatabase struct {
-	Version        int     `json:"version,omitempty"`
-	Profile        string  `json:"profile,omitempty"`
-	Schema         string  `json:"schema,omitempty"`
-	Table          string  `json:"table,omitempty"`
-	SQL            string  `json:"sql,omitempty"`
-	BrowserWidth   float32 `json:"browser_width,omitempty"`
-	InspectorWidth float32 `json:"inspector_width,omitempty"`
-	EditorHeight   float32 `json:"editor_height,omitempty"`
-	ActiveResult   int     `json:"active_result,omitempty"`
-	PageSize       int     `json:"page_size,omitempty"`
-	ShowBrowser    bool    `json:"show_browser"`
-	ShowDetails    bool    `json:"show_details"`
+	Version         int     `json:"version,omitempty"`
+	Profile         string  `json:"profile,omitempty"`
+	Schema          string  `json:"schema,omitempty"`
+	Table           string  `json:"table,omitempty"`
+	SQL             string  `json:"sql,omitempty"`
+	BrowserWidth    float32 `json:"browser_width,omitempty"`
+	InspectorWidth  float32 `json:"inspector_width,omitempty"`
+	EditorHeight    float32 `json:"editor_height,omitempty"`
+	EditorCollapsed bool    `json:"editor_collapsed,omitempty"`
+	ActiveResult    int     `json:"active_result,omitempty"`
+	PageSize        int     `json:"page_size,omitempty"`
+	ShowBrowser     bool    `json:"show_browser"`
+	ShowDetails     bool    `json:"show_details"`
 }
 
 func (p *Pane) databaseSnapshot() *savedDatabase {
@@ -40,9 +41,9 @@ func (p *Pane) databaseSnapshot() *savedDatabase {
 	}
 	d := p.database
 	s := &savedDatabase{
-		Version: 1, Profile: d.Profile, Schema: d.Schema, Table: d.Table,
+		Version: 2, Profile: d.Profile, Schema: d.Schema, Table: d.Table,
 		BrowserWidth: d.BrowserWidth, InspectorWidth: d.InspectorWidth,
-		EditorHeight: d.EditorHeight, ActiveResult: d.ActiveResult,
+		EditorHeight: d.EditorHeight, EditorCollapsed: d.EditorCollapsed, ActiveResult: d.ActiveResult,
 		PageSize: d.PageSize, ShowBrowser: d.ShowBrowser, ShowDetails: d.ShowDetails,
 	}
 	if d.SQL != nil && d.SQL.Buffer != nil {
@@ -65,6 +66,8 @@ func (a *App) startDatabaseSaved(p *Pane, saved *savedDatabase) {
 	if saved != nil {
 		d.Profile, d.Schema, d.Table = saved.Profile, saved.Schema, saved.Table
 		d.SQL.Buffer.Set(saved.SQL)
+		d.EditorCollapsed = saved.ActiveResult != databasepane.QueryResult &&
+			(strings.TrimSpace(saved.SQL) == "" || saved.Version >= 2 && saved.EditorCollapsed)
 		if saved.Version > 0 {
 			if saved.BrowserWidth > 0 {
 				d.BrowserWidth = saved.BrowserWidth
@@ -77,6 +80,9 @@ func (a *App) startDatabaseSaved(p *Pane, saved *savedDatabase) {
 			}
 			if saved.ActiveResult >= databasepane.DataResult && saved.ActiveResult <= databasepane.QueryResult {
 				d.ActiveResult = saved.ActiveResult
+				if d.ActiveResult == databasepane.QueryResult {
+					d.EditorCollapsed = false
+				}
 			}
 			switch saved.PageSize {
 			case 25, 50, 100, 250, 500:
@@ -284,9 +290,6 @@ func (a *App) databaseIconButton(c *ui.Context, id string, graphic *ui.SVG, tip 
 
 var (
 	dbBackIcon       = databaseSVG(`<path d="m15 18-6-6 6-6"/>`)
-	dbForwardIcon    = databaseSVG(`<path d="m9 18 6-6-6-6"/>`)
-	dbRunIcon        = databaseSVG(`<path d="m8 5 11 7-11 7V5z"/>`)
-	dbExportIcon     = databaseSVG(`<path d="M12 3v12m-4-4 4 4 4-4M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>`)
 	dbPanelIcon      = databaseSVG(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>`)
 	dbPanelRightIcon = databaseSVG(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>`)
 )
@@ -383,7 +386,7 @@ func (a *App) databaseView(c *ui.Context, p *Pane, opacity float32) {
 				shortcut = "⌘↩"
 			}
 			databasepane.Center(c, theme, databasepane.CenterOptions{
-				State: d, PaneOpacity: opacity, BackIcon: dbBackIcon, CopyIcon: icon("copy"), RunIcon: dbRunIcon,
+				State: d, PaneOpacity: opacity, BackIcon: dbBackIcon, CopyIcon: icon("copy"),
 				RunShortcut: shortcut, IconButton: func(id string, graphic *ui.SVG, tip string, disabled bool, action func()) {
 					a.databaseIconButton(c, id, graphic, tip, disabled, action)
 				},
@@ -413,11 +416,12 @@ func (a *App) databaseView(c *ui.Context, p *Pane, opacity float32) {
 func (a *App) databaseResults(c *ui.Context, theme *ui.Theme, p *Pane, opacity float32) {
 	databasepane.Results(c, theme, databasepane.ResultsOptions{
 		State: p.database, PaneOpacity: opacity,
-		CopyIcon: icon("copy"), ExportIcon: dbExportIcon, BackIcon: dbBackIcon, ForwardIcon: dbForwardIcon,
-		IconButton: func(id string, graphic *ui.SVG, tip string, disabled bool, action func()) {
-			a.databaseIconButton(c, id, graphic, tip, disabled, action)
-		},
 		Export: func() { a.databaseExportResult(p) }, LoadRows: func() { a.databaseRuntime(p).LoadRows(true) },
+		OpenStructure: func() {
+			if object, ok := databasepane.FindObject(p.database.Tables, p.database.Schema, p.database.Table); ok {
+				a.databaseRuntime(p).OpenStructure(object)
+			}
+		},
 	})
 }
 
