@@ -234,7 +234,7 @@ func (a *App) node(c *ui.Context, k *colors, t *Tab, n *Node) ui.Element {
 func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 	card := ui.Column(c.Key(p.ID)).Radius(cardR).Clip().MinWidth(0).MinHeight(0)
 	contentOpacity := float32(k.card.A) / 255
-	card.Background(k.card).Border(1, k.cardBorder).
+	card.Background(k.card).Border(1.5, a.paneBorder(k, t, p)).
 		Shadow(0, 1, 2, 0, k.shadow).
 		Shadow(0, 6, 22, -2, k.shadow)
 	hovered := card.Hovered()
@@ -285,6 +285,18 @@ func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 		a.focusReq = p
 	}
 	return card
+}
+
+// paneBorder identifies the selected pane while keeping inactive windows
+// and temporary keyboard surfaces visually quieter.
+func (a *App) paneBorder(k *colors, t *Tab, p *Pane) ui.Color {
+	if t == nil || t.Focus != p || a.tab() != t {
+		return k.cardBorder
+	}
+	if !a.focusedWin || a.paletteOpen || a.renaming != nil {
+		return k.focusBorder.Alpha(0.1)
+	}
+	return k.focusBorder
 }
 
 // paneHeader draws a pane's program, title and directory, its activity,

@@ -311,6 +311,9 @@ func permissionNames(ps []mygo.Permission) []string {
 func (a *App) browserView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 	b := p.browser
 	var addressInput, findInput ui.Element
+	if a.focusReq == p && a.tab() == t && (b.url == "" || b.view == nil) {
+		b.addrFocus = true
+	}
 	// Hiding a focused system webview for one frame returns the native
 	// keyboard to the UI surface on macOS, Linux and Windows. A UI Focus
 	// request alone changes virtual focus but leaves the webview as the

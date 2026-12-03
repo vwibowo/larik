@@ -9,8 +9,8 @@ import (
 
 // colors are the app's own, in light and dark windows.
 type colors struct {
-	card, cardBorder      ui.Color
-	shadow, shadowFocused ui.Color
+	card, cardBorder, focusBorder ui.Color
+	shadow, shadowFocused         ui.Color
 
 	text, textMuted, textFaint, iconMuted ui.Color
 	hover, pressed                        ui.Color
@@ -26,6 +26,7 @@ type colors struct {
 var lightColors = colors{
 	card:          ui.RGBA(255, 255, 255, 0.66),
 	cardBorder:    ui.RGBA(255, 255, 255, 0.72),
+	focusBorder:   ui.RGBA(0, 0, 0, 0.3),
 	shadow:        ui.RGBA(60, 40, 50, 0.07),
 	shadowFocused: ui.RGBA(60, 40, 50, 0.12),
 
@@ -55,6 +56,7 @@ var lightColors = colors{
 var darkColors = colors{
 	card:          ui.RGBA(20, 20, 24, 0.5),
 	cardBorder:    ui.RGBA(255, 255, 255, 0.05),
+	focusBorder:   ui.RGBA(255, 255, 255, 0.2),
 	shadow:        ui.RGBA(0, 0, 0, 0.25),
 	shadowFocused: ui.RGBA(0, 0, 0, 0.4),
 

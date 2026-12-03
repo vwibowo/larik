@@ -4,6 +4,7 @@ import "github.com/egoist/mygo/ui"
 
 type FormOptions struct {
 	State            *State
+	FocusName        bool
 	PasswordField    func(label string)
 	ChooseSQLiteFile func()
 	Test, Save       func()
@@ -25,7 +26,10 @@ func ProfileForm(c *ui.Context, theme *ui.Theme, opts FormOptions) {
 				})
 				ui.Column(c).Gap(7).FillWidth().Children(func() {
 					ui.Text(c, "Name").FontSize(12).Bold()
-					ui.TextInput(c.Key("db-profile-name"), &d.DraftName).Placeholder("e.g. Analytics").Label("Connection name").FillWidth()
+					name := ui.TextInput(c.Key("db-profile-name"), &d.DraftName).Placeholder("e.g. Analytics").Label("Connection name").FillWidth()
+					if opts.FocusName {
+						name.Focus()
+					}
 				})
 				ui.Column(c).Gap(8).FillWidth().Children(func() {
 					ui.Text(c, "Database type").FontSize(12).Bold()

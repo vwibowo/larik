@@ -14,6 +14,7 @@ type CenterOptions struct {
 	PaneOpacity        float32
 	BackIcon, CopyIcon *ui.SVG
 	RunShortcut        string
+	FocusSQL           bool
 	IconButton         IconButton
 	OpenObject         func(database.Table)
 	RunQuery           func()
@@ -187,6 +188,9 @@ func Center(c *ui.Context, theme *ui.Theme, opts CenterOptions) {
 			codeTheme.Tokens[editor.TokenComment].Color = theme.TextMuted
 			d.SQL.Theme = codeTheme
 			sqlEditor := editor.View(c.Key("db-sql"), d.SQL).Grow(1).MinWidth(0).MinHeight(0)
+			if opts.FocusSQL {
+				sqlEditor.Focus()
+			}
 			sqlEditor.ContextMenu(func(m *ui.Menu) {
 				selected := strings.TrimSpace(d.SQL.SelectedText())
 				if m.Item("Run Query").Chosen() {

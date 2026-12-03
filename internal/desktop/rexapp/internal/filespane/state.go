@@ -19,6 +19,7 @@ type State struct {
 	ShowIgnored            bool
 	Wrap                   bool
 	FocusSearch            bool
+	FocusTreePending       bool
 	TreeW                  float32
 	Narrow, PreviewOnly    bool
 	Dirs                   map[string]*Directory

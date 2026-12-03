@@ -64,6 +64,9 @@ func (a *App) startFilesSaved(p *Pane, saved *savedFiles) {
 			a.selectFile(p, saved.Selected, info.IsDir())
 		}
 	}
+	if p.Tab != nil && a.tab() == p.Tab && p.Tab.Focus == p {
+		a.focusReq = p
+	}
 	a.changed()
 }
 
@@ -338,9 +341,21 @@ func (a *App) filesView(c *ui.Context, p *Pane, opacity float32) {
 		return
 	}
 	theme := c.Theme()
+	wantFocus := a.focusReq == p && a.tab() == p.Tab
+	if wantFocus && f.PreviewOnly {
+		f.PreviewOnly = false
+	}
+	if wantFocus {
+		f.FocusTreePending = true
+	}
+	focusSearch := f.FocusSearch
+	if focusSearch {
+		f.FocusTreePending = false
+	}
 	pane := filespane.View(c, "files-"+filepath.Clean(f.Root), &f.Narrow, &f.PreviewOnly, &f.TreeW, func() {
 		filespane.TreeView(c, theme, filespane.TreeViewOptions{
 			State: f, RootLabel: shortDir(f.Root), RefreshShortcut: "⌘R",
+			FocusTree: f.FocusTreePending, OnTreeFocus: func() { f.FocusTreePending = false; a.focusReq = nil },
 			FolderIcon: icon("folder-open"), ReloadIcon: icon("rotate-ccw"), FilterIcon: icon("search"),
 			CanBrowse: a.win != nil, Bulk: true,
 			Menu: func(m *ui.Menu, path string, dir, root bool) { a.filesMenu(m, p, path, dir, root) },
@@ -372,9 +387,13 @@ func (a *App) filesView(c *ui.Context, p *Pane, opacity float32) {
 			ShowFile: func(path string) { mygo.Shell.ShowItemInFolder(path) },
 		})
 	})
-	if a.focusReq == p && a.tab() == p.Tab {
-		pane.Focus()
+	if wantFocus && a.focusReq == p {
+		if !focusSearch {
+			pane.Focus()
+		}
 		a.focusReq = nil
+	} else if f.FocusTreePending && pane.FocusWithin() && !pane.Focused() {
+		f.FocusTreePending = false
 	}
 }
 

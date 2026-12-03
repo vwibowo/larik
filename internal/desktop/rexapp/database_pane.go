@@ -104,6 +104,9 @@ func (a *App) startDatabaseSaved(p *Pane, saved *savedDatabase) {
 			d.ClearProfile()
 		}
 	}
+	if p.Tab != nil && a.tab() == p.Tab && p.Tab.Focus == p {
+		a.focusReq = p
+	}
 	a.changed()
 }
 
@@ -298,7 +301,7 @@ func databaseSVG(body string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
 }
 
-func (a *App) databaseToolbar(c *ui.Context, p *Pane) {
+func (a *App) databaseToolbar(c *ui.Context, p *Pane, focusConnection bool) {
 	d := p.database
 	theme := c.Theme()
 	ui.Row(c).Height(44).Gap(7).Padding(5, 10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
@@ -316,7 +319,11 @@ func (a *App) databaseToolbar(c *ui.Context, p *Pane) {
 		if selection == "" {
 			selection = names[0]
 		}
-		if ui.Select(c.Key("db-profile-choice"), &selection, names).Width(205).MinWidth(90).Label("Database connection").Changed() {
+		choice := ui.Select(c.Key("db-profile-choice"), &selection, names).Width(205).MinWidth(90).Label("Database connection")
+		if focusConnection {
+			choice.Focus()
+		}
+		if choice.Changed() {
 			if selection == names[0] {
 				selection = ""
 			}
@@ -342,7 +349,16 @@ func (a *App) databaseToolbar(c *ui.Context, p *Pane) {
 func (a *App) databaseView(c *ui.Context, p *Pane, opacity float32) {
 	d := p.database
 	theme := c.Theme()
-	pane := databasepane.View(c, theme, databasepane.DatabaseView{
+	wantFocus := a.focusReq == p && a.tab() == p.Tab
+	_, profileExists := a.dbStore.Get(d.Profile)
+	focusSQL := wantFocus && !d.Editing && a.dbStore.Err() == nil && profileExists && !d.ShowStructure && !d.ShowFunctionDefinition
+	if focusSQL {
+		d.EditorCollapsed = false
+		d.Region = databasepane.ResultsRegion
+	}
+	focusName := wantFocus && d.Editing
+	focusConnection := wantFocus && !focusSQL && !focusName
+	databasepane.View(c, theme, databasepane.DatabaseView{
 		ID: strconv.Itoa(p.ID), Narrow: &d.Narrow, Compact: &d.Compact,
 		LegacyEditorPercent: &d.LegacyEditorPercent, EditorHeight: &d.EditorHeight,
 		BrowserWidth: &d.BrowserWidth, InspectorWidth: &d.InspectorWidth, Region: &d.Region,
@@ -350,10 +366,10 @@ func (a *App) databaseView(c *ui.Context, p *Pane, opacity float32) {
 		ShowDetails: func() bool { return d.ShowDetails }, HasSelectedRow: d.HasSelectedRow,
 		Profile: func() string { return d.Profile }, ProfileExists: func(name string) bool { _, ok := a.dbStore.Get(name); return ok },
 		StoreError: a.dbStore.Err,
-		Header:     func() { a.databaseToolbar(c, p) },
+		Header:     func() { a.databaseToolbar(c, p, focusConnection) },
 		Form: func() {
 			databasepane.ProfileForm(c, theme, databasepane.FormOptions{
-				State: d, PasswordField: func(label string) {
+				State: d, FocusName: focusName, PasswordField: func(label string) {
 					config, ok := a.dbStore.Get(d.OldName)
 					databasepane.PasswordField(c, d, label, ok && config.HasPassword)
 				},
@@ -387,7 +403,7 @@ func (a *App) databaseView(c *ui.Context, p *Pane, opacity float32) {
 			}
 			databasepane.Center(c, theme, databasepane.CenterOptions{
 				State: d, PaneOpacity: opacity, BackIcon: dbBackIcon, CopyIcon: icon("copy"),
-				RunShortcut: shortcut, IconButton: func(id string, graphic *ui.SVG, tip string, disabled bool, action func()) {
+				RunShortcut: shortcut, FocusSQL: focusSQL, IconButton: func(id string, graphic *ui.SVG, tip string, disabled bool, action func()) {
 					a.databaseIconButton(c, id, graphic, tip, disabled, action)
 				},
 				OpenObject: func(object database.Table) { r.OpenObject(object) }, RunQuery: func() { r.RunQuery() },
@@ -407,8 +423,7 @@ func (a *App) databaseView(c *ui.Context, p *Pane, opacity float32) {
 				}})
 		},
 	})
-	if a.focusReq == p && a.tab() == p.Tab {
-		pane.Focus()
+	if wantFocus {
 		a.focusReq = nil
 	}
 }

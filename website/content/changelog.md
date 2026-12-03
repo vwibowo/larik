@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Desktop highlights the active pane and moves keyboard focus to the pane's useful input target. Switching to a connected Database pane opens and focuses its SQL editor.
+
 ## v0.39.0
 
 <p class="release-meta"><time datetime="2026-12-02">December 2, 2026</time></p>

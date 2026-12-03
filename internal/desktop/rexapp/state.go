@@ -95,8 +95,8 @@ type App struct {
 	active int
 	nextID int
 
-	// focusReq asks the view to give the keyboard focus to a pane's
-	// terminal.
+	// focusReq asks the view to give keyboard focus to the pane's useful
+	// input target when it becomes active.
 	focusReq *Pane
 
 	// The command palette, the host's popover and the tab being renamed.

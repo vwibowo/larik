@@ -24,10 +24,23 @@ type TreeViewOptions struct {
 	ClickFile                          func(string, bool, ui.Modifiers)
 	RightClick                         func(string, bool)
 	DragItem                           func(ui.Element, Entry)
+	FocusTree                          bool
+	OnTreeFocus                        func()
+	onRow                              func(ui.Element, string)
 }
 
 func TreeView(c *ui.Context, theme *ui.Theme, v TreeViewOptions) {
 	f := v.State
+	var first, selected, searchField ui.Element
+	hasFirst, hasSelected := false, false
+	v.onRow = func(item ui.Element, path string) {
+		if !hasFirst {
+			first, hasFirst = item, true
+		}
+		if path == f.Selected {
+			selected, hasSelected = item, true
+		}
+	}
 	ui.Column(c).Fill().MinWidth(0).Children(func() {
 		ui.Row(c).Height(40).Gap(6).Padding(0, 8, 0, 12).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
 			ui.Icon(c, v.FolderIcon).FontSize(14).TextColor(theme.Accent)
@@ -55,8 +68,9 @@ func TreeView(c *ui.Context, theme *ui.Theme, v TreeViewOptions) {
 		})
 		ui.Row(c).Padding(7, 9).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
 			field := ui.SearchField(c.Key("file-search"), &f.Query).Placeholder("Find files").Label("Search files and folders").Grow(1).MinWidth(0).
-				OnChange(func() { v.Search() }).
+				OnChange(func() { f.FocusTreePending = false; v.Search() }).
 				OnShortcut(0, ui.KeyEscape, func() { f.Query = ""; v.Search() })
+			searchField = field
 			if f.FocusSearch {
 				field.Focus()
 				f.FocusSearch = false
@@ -99,6 +113,23 @@ func TreeView(c *ui.Context, theme *ui.Theme, v TreeViewOptions) {
 			f.LastRows = slices.Clone(f.Rows)
 		})
 	})
+	if v.FocusTree {
+		focused := true
+		switch {
+		case hasSelected:
+			selected.Focus()
+		case hasFirst:
+			first.Focus()
+		case f.HasQuery() && !f.Search.Loading,
+			!f.HasQuery() && f.Dirs[f.Root] != nil && f.Dirs[f.Root].Loaded:
+			searchField.Focus()
+		default:
+			focused = false
+		}
+		if focused && v.OnTreeFocus != nil {
+			v.OnTreeFocus()
+		}
+	}
 }
 
 func treeChildren(c *ui.Context, v TreeViewOptions, dir string, depth int) {
@@ -140,6 +171,9 @@ func treeChildren(c *ui.Context, v TreeViewOptions, dir string, depth int) {
 				}
 				treeChildren(c, v, e.Path, depth+1)
 			}).Selected(f.PickedPath(e.Path))
+			if v.onRow != nil {
+				v.onRow(item, e.Path)
+			}
 			if item.Clicked() {
 				toggle, extend := SelectionModifiers(item.ClickModifiers())
 				if !v.Bulk || !toggle && !extend {
@@ -160,6 +194,9 @@ func treeChildren(c *ui.Context, v TreeViewOptions, dir string, depth int) {
 			}
 		} else {
 			item := ui.TreeItem(c.Key(e.Path), filepath.Base(e.Path), nil, nil).Selected(f.PickedPath(e.Path))
+			if v.onRow != nil {
+				v.onRow(item, e.Path)
+			}
 			if item.Clicked() {
 				v.ClickFile(e.Path, false, item.ClickModifiers())
 			}

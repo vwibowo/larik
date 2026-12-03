@@ -4,6 +4,8 @@
 
 On macOS, holding a character key in a terminal pane repeats that key. Input method composition remains available.
 
+The active pane has an accent border, dimmed when the window is inactive. Switching panes by click or keyboard shortcut puts the keyboard in that pane: the terminal input, browser page (or address field for a blank page), Files tree, or new-pane chooser. Switching to a connected Database pane reveals its SQL editor and places the caret at the existing cursor position. Connection forms keep their own input focus. Clicked controls, dialogs, and the command palette keep focus while in use.
+
 ## Commands
 
 | Command | Action |
