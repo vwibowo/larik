@@ -47,20 +47,21 @@ func (a *App) sidebarExpanded(t *Tab) *bool {
 // sidebarView sits beneath the window controls. Its transparent list lets
 // the window's sidebar material show through when the platform supports it.
 func (a *App) sidebarView(c *ui.Context, k *colors, vibrant bool) {
-	side := ui.Column(c.Key("desktop-sidebar")).Fill().MinWidth(0).MinHeight(0)
-	if !vibrant {
-		if c.Theme().Dark {
-			side.Background(ui.Hex("#252529"))
-		} else {
-			side.Background(ui.Hex("#e9e9ee"))
-		}
-	}
+	side := ui.Column(c.Key("desktop-sidebar")).Fill().MinWidth(0).MinHeight(0).Background(ui.Transparent)
+	// if !vibrant {
+	// 	side.Background(ui.Transparent)
+	// 	if c.Theme().Dark {
+	// 		side.Background(ui.Hex("#26262a"))
+	// 	} else {
+	// 		side.Background(ui.Hex("#fcfcfd"))
+	// 	}
+	// }
 	side.Children(func() {
 		ui.Box(c).Height(titleH).Shrink(0).DragWindow()
 		var search ui.Element
-		ui.Row(c).FillWidth().Padding(6, 10, 8, 10).Children(func() {
+		ui.Row(c).FillWidth().Padding(6, 10, 10, 10).Children(func() {
 			search = ui.SearchField(c.Key("sidebar-search"), &a.sidebarSearch).
-				FillWidth().Height(28).Label("Search tabs and panes").Placeholder("Search tabs and panes").
+				FillWidth().Height(30).Label("Search tabs and panes").Placeholder("Search tabs and panes").
 				OnShortcut(0, ui.KeyEscape, func() { a.sidebarSearch = "" })
 		})
 		query := strings.ToLower(strings.TrimSpace(a.sidebarSearch))
@@ -71,7 +72,7 @@ func (a *App) sidebarView(c *ui.Context, k *colors, vibrant bool) {
 		targets := make(map[string]sidebarTarget)
 		visibleTabs := 0
 		list := ui.Sidebar(c.Key("desktop-sidebar-list"), &selected, func() {
-			ui.SidebarSection(c, "Tabs", nil, func() {
+			ui.SidebarSection(c, "", nil, func() {
 				for i, tab := range slices.Clone(a.tabs) {
 					if tab == nil || tab.Root == nil {
 						continue
@@ -163,7 +164,7 @@ func (a *App) sidebarView(c *ui.Context, k *colors, vibrant bool) {
 					ui.Text(c, "No matching tabs or panes").FontSize(12).TextColor(k.textMuted).Padding(10, 8)
 				}
 			})
-		}).Grow(1).MinHeight(0).FillWidth().Background(ui.Transparent).Label("Tabs and panes")
+		}).Grow(1).MinHeight(0).FillWidth().Padding(0, 10, 10, 10).Background(ui.Transparent).Label("Tabs and panes")
 		a.sidebarFocused = search.Focused() || list.FocusWithin()
 		if list.Changed() {
 			if target, ok := targets[selected]; ok {

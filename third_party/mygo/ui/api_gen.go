@@ -2037,6 +2037,19 @@ func Split(c *Context, size *float32, first func(), second func()) Element {
 	return wrapElement(_e)
 }
 
+// SplitBorderless is Split without a resting divider line. The divider
+// remains focusable and draggable, showing a short grip on hover or drag.
+func SplitBorderless(c *Context, size *float32, gripColor Color, first func(), second func()) Element {
+	_ctx := c.build()
+	if _ctx == nil {
+		return Element{}
+	}
+	_ctx.rt.beginBuild()
+	_e := coreSplitBorderless(_ctx, size, gripColor, first, second)
+	_ctx.rt.endBuild()
+	return wrapElement(_e)
+}
+
 // SplitPercent is Split with *p the percentage of the room first takes,
 // from 0 to 100, so that both panes grow and shrink with the room, in
 // proportion.

@@ -23,23 +23,27 @@ func (a *App) view(c *ui.Context) {
 	k := colorsOf(c)
 	a.focusedWin = a.win == nil || a.win.IsFocused()
 	a.sidebarFocused = false
-	if c.Vibrancy() {
-		c.Root().Background(ui.Transparent)
-	} else {
-		if c.Theme().Dark {
-			c.Root().Background(ui.Hex("#26262a"))
-		} else {
-			c.Root().Background(ui.Hex("#fcfcfd"))
-		}
+	c.Root().Background(ui.Transparent)
+	if !c.Vibrancy() {
+		c.Root().Background(ui.DarkTheme().Background)
 	}
+	// if c.Vibrancy() {
+	// 	c.Root().Background(ui.Transparent)
+	// } else {
+	// 	if c.Theme().Dark {
+	// 		c.Root().Background(ui.Hex("#26262a"))
+	// 	} else {
+	// 		c.Root().Background(ui.Hex("#fcfcfd"))
+	// 	}
+	// }
 	windowWidth, _ := c.Size()
 	showSidebar := a.sidebarVisible(windowWidth)
-	contentBackground := ui.Hex("#fcfcfd")
-	if c.Theme().Dark {
-		contentBackground = ui.Hex("#26262a")
-	}
+	// contentBackground := ui.Hex("#fcfcfd")
+	// if c.Theme().Dark {
+	// 	contentBackground = ui.Hex("#26262a")
+	// }
 	mainContent := func() {
-		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(contentBackground).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
 			a.titleBar(c, k, showSidebar, windowWidth)
 			ui.Column(c).Grow(1).MinHeight(0).Padding(0, gap, gap, gap).Children(func() {
 				if t := a.tab(); t != nil {
@@ -50,7 +54,7 @@ func (a *App) view(c *ui.Context) {
 	}
 	if showSidebar {
 		width := min(prefs.SidebarWidth, sidebarWidthLimit(windowWidth))
-		split := ui.Split(c, &width, func() { a.sidebarView(c, k, c.Vibrancy()) }, mainContent).Fill()
+		split := ui.SplitBorderless(c, &width, k.iconMuted.Alpha(0.6), func() { a.sidebarView(c, k, c.Vibrancy()) }, mainContent).Fill()
 		if split.Changed() {
 			prefs.SidebarWidth = min(max(width, sidebarMinWidth), sidebarWidthLimit(windowWidth))
 			a.sidebarWidthDue = c.Now().Add(350 * time.Millisecond)
@@ -285,6 +289,9 @@ func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 		Shadow(0, 1, 2, 0, k.shadow).
 		Shadow(0, 6, 22, -2, k.shadow)
 	hovered := card.Hovered()
+	if c.Vibrancy() {
+		card.Background(ui.Transparent)
+	}
 	card.Children(func() {
 		a.paneHeader(c, k, t, p, hovered)
 		body := ui.Box(c).Grow(1).MinHeight(0).Padding(0, 5, 6, 5)

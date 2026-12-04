@@ -109,6 +109,18 @@ func coreSidebarSection(c *context, title string, open *bool, fn func()) *node {
 	if above {
 		sec.Margin(t.Space(3), 0, 0, 0)
 	}
+	if title == "" && open == nil {
+		sec.Children(func() {
+			if sb != nil {
+				sb.depth++
+			}
+			fn()
+			if sb != nil {
+				sb.depth--
+			}
+		})
+		return sec
+	}
 	shown := open == nil || *open
 	sec.Children(func() {
 		head := coreRow(c).AlignItems(Center).Padding(t.Space(1), t.Space(2)).Radius(t.Radius).Role(RoleTreeItem)

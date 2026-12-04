@@ -9,12 +9,18 @@ package ui
 //
 //	ui.Split(c, &app.sidebar, app.files, app.editor).Fill()
 func coreSplit(c *context, size *float32, first, second func()) *node {
-	return split(c, size, first, second, false, false)
+	return split(c, size, first, second, false, false, false, Color{})
+}
+
+// SplitBorderless is Split without a resting divider line. The divider
+// remains focusable and draggable, showing a short grip on hover or drag.
+func coreSplitBorderless(c *context, size *float32, gripColor Color, first, second func()) *node {
+	return split(c, size, first, second, false, false, true, gripColor)
 }
 
 // SplitVertical is Split with first above second, *size its height.
 func coreSplitVertical(c *context, size *float32, first, second func()) *node {
-	return split(c, size, first, second, true, false)
+	return split(c, size, first, second, true, false, false, Color{})
 }
 
 // SplitPercent is Split with *p the percentage of the room first takes,
@@ -23,19 +29,22 @@ func coreSplitVertical(c *context, size *float32, first, second func()) *node {
 //
 //	ui.SplitPercent(c, &app.sidebarPercent, app.files, app.editor).Fill()
 func coreSplitPercent(c *context, p *float32, first, second func()) *node {
-	return split(c, p, first, second, false, true)
+	return split(c, p, first, second, false, true, false, Color{})
 }
 
 // SplitVerticalPercent is SplitPercent with first above second.
 func coreSplitVerticalPercent(c *context, p *float32, first, second func()) *node {
-	return split(c, p, first, second, true, true)
+	return split(c, p, first, second, true, true, false, Color{})
 }
 
 // split shares the room between first and second: *size is first's size
 // in DIPs, or with inPercent its percentage of the room.
-func split(c *context, size *float32, first, second func(), vertical, inPercent bool) *node {
+func split(c *context, size *float32, first, second func(), vertical, inPercent, borderless bool, gripColor Color) *node {
 	t := c.theme
 	minPane, grip := t.Space(10), t.Space(1.5)
+	if borderless {
+		grip = t.Space(2)
+	}
 	stack := func() *node {
 		// One element or the other: creating one adds it to the parent.
 		if vertical {
@@ -168,14 +177,19 @@ func split(c *context, size *float32, first, second func(), vertical, inPercent 
 					set(shown + dx)
 				}
 			})
-			div.Draw(func(p *Painter, r Rect) {
-				line := t.Border
-				if held || handle.Hovered() {
-					line = t.Accent
-				}
-				p.Fill(r, line, 0)
-			})
+			if !borderless {
+				div.Draw(func(p *Painter, r Rect) {
+					line := t.Border
+					if held || handle.Hovered() {
+						line = t.Accent
+					}
+					p.Fill(r, line, 0)
+				})
+			}
 			handle.Draw(func(p *Painter, r Rect) {
+				if borderless && (held || handle.Hovered()) {
+					p.Fill(Rect{X: r.X + r.W/2 - 1.5, Y: r.Y + r.H/2 - 18, W: 3, H: 36}, gripColor, 1.5)
+				}
 				if div.FocusVisible() {
 					p.FocusRing(r, [4]float32{})
 				}
