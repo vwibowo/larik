@@ -17,6 +17,8 @@ type settings struct {
 	Appearance          string  `json:"appearance,omitempty"`
 	FontSize            float32 `json:"fontSize,omitempty"` // legacy key; now the terminal default
 	WindowBlur          bool    `json:"windowBlur"`
+	SidebarHidden       bool    `json:"sidebarHidden,omitempty"`
+	SidebarWidth        float32 `json:"sidebarWidth,omitempty"`
 	BrowserZoom         float64 `json:"browserZoom"`
 	DownloadFolder      string  `json:"downloadFolder,omitempty"`
 	FilesShowHidden     bool    `json:"filesShowHidden"`
@@ -31,7 +33,7 @@ const defaultFontSize = 11.6
 var prefs = defaultSettings()
 
 func defaultSettings() settings {
-	return settings{FontSize: defaultFontSize, WindowBlur: true, BrowserZoom: 1,
+	return settings{FontSize: defaultFontSize, WindowBlur: true, SidebarWidth: defaultSidebarWidth, BrowserZoom: 1,
 		DatabasePageSize: 100, DatabaseShowBrowser: true}
 }
 
@@ -47,6 +49,9 @@ func decodeSettings(b []byte) (settings, error) {
 	}
 	if p.FontSize < 6 || p.FontSize > 40 {
 		p.FontSize = defaultFontSize
+	}
+	if p.SidebarWidth < sidebarMinWidth || p.SidebarWidth > sidebarMaxWidth {
+		p.SidebarWidth = defaultSidebarWidth
 	}
 	if p.BrowserZoom < 0.25 || p.BrowserZoom > 5 {
 		p.BrowserZoom = 1
@@ -134,7 +139,7 @@ func (a *App) setAppearance(v string) {
 func (a *App) setWindowBlur(on bool) {
 	prefs.WindowBlur = on
 	if a.win != nil {
-		a.win.SetVibrancy(windowVibrancy())
+		a.win.SetVibrancy(desktopWindowVibrancy())
 		a.win.Invalidate()
 	}
 	if a.settingsWin != nil {
@@ -149,6 +154,21 @@ func windowVibrancy() mygo.Vibrancy {
 		return mygo.VibrancyUnderWindow
 	}
 	return mygo.VibrancyNone
+}
+
+func desktopWindowVibrancy() mygo.Vibrancy {
+	if prefs.WindowBlur && runtime.GOOS != "linux" {
+		return mygo.VibrancySidebar
+	}
+	return mygo.VibrancyNone
+}
+
+func (a *App) toggleSidebar() {
+	prefs.SidebarHidden = !prefs.SidebarHidden
+	a.savePreferences()
+	if a.win != nil {
+		a.win.Invalidate()
+	}
 }
 
 func (a *App) setDefaultFontSize(size float32) {

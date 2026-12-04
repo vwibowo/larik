@@ -22,7 +22,8 @@ func (a *App) view(c *ui.Context) {
 	a.runPosted()
 	k := colorsOf(c)
 	a.focusedWin = a.win == nil || a.win.IsFocused()
-	if prefs.WindowBlur && runtime.GOOS != "linux" {
+	a.sidebarFocused = false
+	if c.Vibrancy() {
 		c.Root().Background(ui.Transparent)
 	} else {
 		if c.Theme().Dark {
@@ -31,14 +32,40 @@ func (a *App) view(c *ui.Context) {
 			c.Root().Background(ui.Hex("#fcfcfd"))
 		}
 	}
-	ui.Column(c).Fill().Children(func() {
-		a.titleBar(c, k)
-		ui.Column(c).Grow(1).MinHeight(0).Padding(0, gap, gap, gap).Children(func() {
-			if t := a.tab(); t != nil {
-				a.tabContent(c, k, t)
-			}
+	windowWidth, _ := c.Size()
+	showSidebar := a.sidebarVisible(windowWidth)
+	contentBackground := ui.Hex("#fcfcfd")
+	if c.Theme().Dark {
+		contentBackground = ui.Hex("#26262a")
+	}
+	mainContent := func() {
+		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(contentBackground).Children(func() {
+			a.titleBar(c, k, showSidebar, windowWidth)
+			ui.Column(c).Grow(1).MinHeight(0).Padding(0, gap, gap, gap).Children(func() {
+				if t := a.tab(); t != nil {
+					a.tabContent(c, k, t)
+				}
+			})
 		})
-	})
+	}
+	if showSidebar {
+		width := min(prefs.SidebarWidth, sidebarWidthLimit(windowWidth))
+		split := ui.Split(c, &width, func() { a.sidebarView(c, k, c.Vibrancy()) }, mainContent).Fill()
+		if split.Changed() {
+			prefs.SidebarWidth = min(max(width, sidebarMinWidth), sidebarWidthLimit(windowWidth))
+			a.sidebarWidthDue = c.Now().Add(350 * time.Millisecond)
+		}
+	} else {
+		mainContent()
+	}
+	if !a.sidebarWidthDue.IsZero() {
+		if c.Now().Before(a.sidebarWidthDue) {
+			c.After(a.sidebarWidthDue.Sub(c.Now()))
+		} else {
+			a.sidebarWidthDue = time.Time{}
+			a.savePreferences()
+		}
+	}
 	if a.err != "" {
 		a.errorBanner(c, k)
 	}
@@ -66,15 +93,15 @@ var ownControls = runtime.GOOS == "windows"
 
 // titleBar draws the title bar under the window's controls: the host,
 // the tabs, and the buttons of the command palette and a new tab.
-func (a *App) titleBar(c *ui.Context, k *colors) {
+func (a *App) titleBar(c *ui.Context, k *colors, sidebarShown bool, windowWidth float32) {
 	bar := c.TitleBar()
-	left := bar.Left
-	if left == 0 {
-		left = 12 // in full screen, or beside no controls
-	} else {
+	left := float32(12)
+	if !sidebarShown && bar.Left > 0 {
+		left = bar.Left
 		left += 14
 	}
 	ui.Row(c).Height(titleH).Padding(0, max(bar.Right, 10), 0, left).Gap(14).AlignItems(ui.Center).DragWindow().Children(func() {
+		a.sidebarToggle(c, k, sidebarShown, windowWidth)
 		a.hostChip(c, k)
 		a.tabStrip(c, k)
 		// The title bar between the tabs and the buttons, which drags the
@@ -90,6 +117,26 @@ func (a *App) titleBar(c *ui.Context, k *colors) {
 		})
 		a.windowControls(c, k)
 	})
+}
+
+func (a *App) sidebarToggle(c *ui.Context, k *colors, shown bool, windowWidth float32) {
+	label := "Show Sidebar"
+	if shown {
+		label = "Hide Sidebar"
+	}
+	narrow := windowWidth > 0 && windowWidth < sidebarMinRoom
+	if narrow {
+		label = "Widen window to show Sidebar"
+	}
+	b := ui.ButtonBase(c.Key("sidebar-toggle")).Size(30, 30).Center().Radius(7).
+		Role(ui.RoleButton).Label(label).Tooltip(label).Disabled(narrow)
+	if b.Hovered() {
+		b.Background(k.hover)
+	}
+	b.Children(func() { ui.Icon(c, icon("columns-2")).Size(16, 16).TextColor(k.iconMuted) })
+	if b.Clicked() {
+		a.toggleSidebar()
+	}
 }
 
 // windowControls draws the buttons that minimize, maximize and close the

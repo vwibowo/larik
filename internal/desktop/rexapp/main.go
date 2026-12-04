@@ -54,6 +54,10 @@ func Run() error {
 	})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		a.saveNow()
+		if !a.sidebarWidthDue.IsZero() {
+			a.savePreferences()
+			a.sidebarWidthDue = time.Time{}
+		}
 	})
 	return mygo.App.Run()
 }
@@ -93,10 +97,11 @@ func (a *App) open() {
 		MinWidth:             560,
 		MinHeight:            340,
 		StateKey:             "main",
-		TitleBarStyle:        mygo.TitleBarHidden,
+		TitleBarStyle:        mygo.TitleBarHiddenInset,
+		TitleBarHeight:       titleH,
 		TrafficLightPosition: &mygo.Point{X: 16, Y: 15},
 		Transparent:          true,
-		Vibrancy:             windowVibrancy(),
+		Vibrancy:             desktopWindowVibrancy(),
 		Content:              ui.View(a.view),
 	}
 	if ownControls {
@@ -116,6 +121,10 @@ func (a *App) open() {
 	win.OnClosed(func() {
 		closeControl()
 		a.saveNow()
+		if !a.sidebarWidthDue.IsZero() {
+			a.savePreferences()
+			a.sidebarWidthDue = time.Time{}
+		}
 		a.quitting = true
 		for _, t := range a.tabs {
 			for _, p := range t.panes() {
@@ -159,6 +168,9 @@ func (a *App) saveNow() {
 // connection, for the next window.
 func (a *App) reset() {
 	a.tabs, a.active, a.focusReq = nil, 0, nil
+	a.sidebarOpen = nil
+	a.sidebarWidthDue = time.Time{}
+	a.sidebarSearch = ""
 	a.paletteOpen, a.hostOpen, a.renaming = false, false, nil
 	a.saveDue, a.quitting, a.lastSnapshot, a.title = false, false, "", ""
 }

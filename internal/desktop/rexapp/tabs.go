@@ -226,7 +226,7 @@ func (a *App) tabMenu(m *ui.Menu, t *Tab) {
 
 // tiles draws the tiles of a tab's programs: the focused pane's in front,
 // the others peeking out behind it.
-func (a *App) tiles(c *ui.Context, k *colors, t *Tab) {
+func (a *App) tiles(c *ui.Context, k *colors, t *Tab) ui.Element {
 	panes := t.panes()
 	front := t.Focus
 	var back []*Pane
@@ -239,7 +239,7 @@ func (a *App) tiles(c *ui.Context, k *colors, t *Tab) {
 		back = back[:2]
 	}
 	w := float32(tileW + tileStep*len(back) + 2)
-	ui.Box(c).Size(w, tileH+4).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+	return ui.Box(c).Size(w, tileH+4).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		y := r.Y + 2
 		for i := len(back) - 1; i >= 0; i-- {
 			x := r.X + 1 + float32(tileStep*(i+1))

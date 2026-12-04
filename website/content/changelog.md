@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Desktop has a Finder-style sidebar listing tabs and their panes, with search, matching program tiles, direct pane navigation, a saved adjustable width, and a sidebar material when Window Blur is enabled.
+
 ### Changed
 
 - Desktop highlights the active pane and moves keyboard focus to the pane's useful input target. Switching to a connected Database pane opens and focuses its SQL editor.

@@ -1,0 +1,314 @@
+package rexapp
+
+import (
+	"os"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+func sidebarTestPrefs(t *testing.T) {
+	t.Helper()
+	old := prefs
+	prefs = defaultSettings()
+	t.Cleanup(func() { prefs = old })
+	t.Setenv("LARIK_DESKTOP_DIR", t.TempDir())
+}
+
+func TestSidebarMaterialAndOpaqueFallback(t *testing.T) {
+	sidebarTestPrefs(t)
+	a := &App{}
+	tt := ui.NewTester(a.view, 1000, 600)
+	alpha := func(x, y int) uint8 {
+		img := tt.Image()
+		return img.Pix[img.PixOffset(x, y)+3]
+	}
+	tt.SetVibrancy(true)
+	if got := alpha(100, 550); got != 0 {
+		t.Fatalf("vibrant sidebar alpha = %d, want transparent", got)
+	}
+	if got := alpha(600, 550); got != 255 {
+		t.Fatalf("main content alpha = %d, want opaque", got)
+	}
+	tt.SetVibrancy(false)
+	if got := alpha(100, 550); got != 255 {
+		t.Fatalf("fallback sidebar alpha = %d, want opaque", got)
+	}
+	tt.SetDark(true)
+	if got := alpha(100, 550); got != 255 {
+		t.Fatalf("dark fallback sidebar alpha = %d, want opaque", got)
+	}
+}
+
+func TestSidebarTogglePersistsAndAutoHides(t *testing.T) {
+	sidebarTestPrefs(t)
+	a := &App{}
+	tt := ui.NewTester(a.view, 1000, 600)
+	sidebarOn := func() bool { _, ok := tt.Find("Tabs and panes"); return ok }
+	if !sidebarOn() || prefs.SidebarHidden {
+		t.Fatal("sidebar should be shown by default")
+	}
+	if err := tt.Click("Hide Sidebar"); err != nil {
+		t.Fatal(err)
+	}
+	if sidebarOn() || !prefs.SidebarHidden {
+		t.Fatal("sidebar toggle did not hide it")
+	}
+	data, err := os.ReadFile(settingsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := decodeSettings(data)
+	if err != nil || !decoded.SidebarHidden {
+		t.Fatalf("sidebar preference was not saved: %v", err)
+	}
+	if err := tt.Click("Show Sidebar"); err != nil {
+		t.Fatal(err)
+	}
+	if !sidebarOn() || prefs.SidebarHidden {
+		t.Fatal("sidebar toggle did not show it")
+	}
+	tt.SetSize(760, 600)
+	if sidebarOn() || prefs.SidebarHidden || !tt.HasText("Widen window to show Sidebar") {
+		t.Fatal("narrow window did not temporarily hide sidebar")
+	}
+	tt.SetSize(1000, 600)
+	if !sidebarOn() || prefs.SidebarHidden {
+		t.Fatal("sidebar did not return when the window widened")
+	}
+}
+
+func TestSidebarSelectsTabAndPane(t *testing.T) {
+	sidebarTestPrefs(t)
+	first := &Pane{ID: 11, empty: true, startDir: t.TempDir()}
+	firstTab := &Tab{ID: 10, Name: "Alpha", Focus: first}
+	firstTab.Root = &Node{ID: 12, Pane: first}
+	first.Tab, first.Node = firstTab, firstTab.Root
+	other := &Pane{ID: 21, empty: true, startDir: t.TempDir()}
+	browser := &Pane{ID: 22, browser: &browserPane{}}
+	secondTab := &Tab{ID: 20, Name: "Beta", Focus: other}
+	secondTab.Root = &Node{ID: 23, A: &Node{ID: 24, Pane: other}, B: &Node{ID: 25, Pane: browser}, Ratio: 0.5}
+	other.Tab, other.Node = secondTab, secondTab.Root.A
+	browser.Tab, browser.Node = secondTab, secondTab.Root.B
+	a := &App{tabs: []*Tab{firstTab, secondTab}}
+	tt := ui.NewTester(a.view, 1100, 650)
+	if err := tt.Click("Beta"); err != nil {
+		t.Fatal(err)
+	}
+	if a.tab() != secondTab || secondTab.Focus != other {
+		t.Fatal("tab row did not select the tab")
+	}
+	if err := tt.Click("Browser"); err != nil {
+		t.Fatal(err)
+	}
+	if a.tab() != secondTab || secondTab.Focus != browser {
+		t.Fatal("pane row did not select the pane")
+	}
+	tt.Type("example.com")
+	if browser.browser.address != "example.com" {
+		t.Fatalf("pane row did not hand off keyboard focus: %q", browser.browser.address)
+	}
+	tt.ClickAt(100, 500)
+	tt.Key(0, ui.KeyUp)
+	if secondTab.Focus != other {
+		t.Fatal("sidebar keyboard navigation did not select the previous pane")
+	}
+	tt.ClickAt(100, 500)
+	tt.Key(0, ui.KeyB)
+	if secondTab.Focus != browser {
+		t.Fatal("sidebar type selection did not select the Browser pane")
+	}
+}
+
+func TestSidebarHighlightsOnlyFocusedPane(t *testing.T) {
+	sidebarTestPrefs(t)
+	first := &Pane{ID: 11, empty: true}
+	firstTab := &Tab{ID: 10, Name: "Alpha", Focus: first}
+	firstTab.Root = &Node{ID: 12, Pane: first}
+	first.Tab, first.Node = firstTab, firstTab.Root
+	second := &Pane{ID: 21, browser: &browserPane{title: "Beta Page"}}
+	secondTab := &Tab{ID: 20, Name: "Beta", Focus: second}
+	secondTab.Root = &Node{ID: 22, Pane: second}
+	second.Tab, second.Node = secondTab, secondTab.Root
+	a := &App{tabs: []*Tab{firstTab, secondTab}, active: 1}
+	tt := ui.NewTester(a.view, 1000, 600)
+	tt.SetVibrancy(false)
+	background := func(label string) [4]uint8 {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing sidebar row %q", label)
+		}
+		pixel := tt.Image().RGBAAt(18, int(r.Y+r.H/2))
+		return [4]uint8{pixel.R, pixel.G, pixel.B, pixel.A}
+	}
+	alpha, beta, page := background("Alpha"), background("Beta"), background("Beta Page")
+	if alpha != beta || page == beta {
+		t.Fatalf("selection should belong to the pane only: Alpha=%v Beta=%v Page=%v", alpha, beta, page)
+	}
+}
+
+func TestSidebarDisclosureDoesNotSwitchTabs(t *testing.T) {
+	sidebarTestPrefs(t)
+	first := &Pane{ID: 11, empty: true}
+	firstTab := &Tab{ID: 10, Name: "Alpha", Focus: first}
+	firstTab.Root = &Node{ID: 12, Pane: first}
+	first.Tab, first.Node = firstTab, firstTab.Root
+	second := &Pane{ID: 21, browser: &browserPane{title: "Beta Page"}}
+	secondTab := &Tab{ID: 20, Name: "Beta", Focus: second}
+	secondTab.Root = &Node{ID: 22, Pane: second}
+	second.Tab, second.Node = secondTab, secondTab.Root
+	a := &App{tabs: []*Tab{firstTab, secondTab}}
+	tt := ui.NewTester(a.view, 1000, 600)
+	if err := tt.Click("Collapse Beta"); err != nil {
+		t.Fatal(err)
+	}
+	if a.tab() != firstTab || *a.sidebarExpanded(secondTab) || tt.HasText("Beta Page") {
+		t.Fatal("disclosure changed the selected tab or failed to collapse")
+	}
+	if err := tt.Click("Expand Beta"); err != nil {
+		t.Fatal(err)
+	}
+	if !*a.sidebarExpanded(secondTab) || !tt.HasText("Beta Page") {
+		t.Fatal("disclosure did not expand")
+	}
+}
+
+func TestSidebarSearchFiltersAndRestoresCollapsedTabs(t *testing.T) {
+	sidebarTestPrefs(t)
+	first := &Pane{ID: 11, empty: true}
+	firstTab := &Tab{ID: 10, Name: "Alpha", Focus: first}
+	firstTab.Root = &Node{ID: 12, Pane: first}
+	first.Tab, first.Node = firstTab, firstTab.Root
+	scratch := &Pane{ID: 21, browser: &browserPane{title: "Scratch"}}
+	docs := &Pane{ID: 22, browser: &browserPane{title: "Docs", url: "https://example.com/reference"}}
+	secondTab := &Tab{ID: 20, Name: "Beta", Focus: scratch}
+	secondTab.Root = &Node{ID: 23, A: &Node{ID: 24, Pane: scratch}, B: &Node{ID: 25, Pane: docs}, Ratio: 0.5}
+	scratch.Tab, scratch.Node = secondTab, secondTab.Root.A
+	docs.Tab, docs.Node = secondTab, secondTab.Root.B
+	a := &App{tabs: []*Tab{firstTab, secondTab}}
+	tt := ui.NewTester(a.view, 1000, 600)
+	sidebarHas := func(label string) bool {
+		for _, text := range tt.Texts() {
+			if text == "Divider" {
+				break
+			}
+			if text == label {
+				return true
+			}
+		}
+		return false
+	}
+	if err := tt.Click("Collapse Beta"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Search tabs and panes"); err != nil {
+		t.Fatal(err)
+	}
+	tt.TypeKey(0, ui.KeyB, "b")
+	if a.sidebarSearch != "b" || !first.empty {
+		t.Fatalf("new-pane shortcut intercepted search input: query=%q empty=%v", a.sidebarSearch, first.empty)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Type("docs")
+	if a.sidebarSearch != "docs" || !sidebarHas("Docs") || sidebarHas("Scratch") || sidebarHas("Collapse Alpha") || *a.sidebarExpanded(secondTab) {
+		t.Fatalf("pane search did not reveal only the matching pane: query=%q texts=%v", a.sidebarSearch, tt.Texts())
+	}
+	if err := tt.Click("Docs"); err != nil {
+		t.Fatal(err)
+	}
+	if a.tab() != secondTab || secondTab.Focus != docs {
+		t.Fatal("filtered pane did not activate")
+	}
+	if err := tt.Click("Search tabs and panes"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Type("BETA")
+	if a.sidebarSearch != "BETA" || !sidebarHas("Scratch") || !sidebarHas("Docs") {
+		t.Fatalf("tab search should reveal all its panes: query=%q texts=%v", a.sidebarSearch, tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Type("no such pane")
+	if !sidebarHas("No matching tabs or panes") {
+		t.Fatal("empty search did not explain the result")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.sidebarSearch != "" || sidebarHas("Docs") || *a.sidebarExpanded(secondTab) {
+		t.Fatal("clearing search did not restore the collapsed tab")
+	}
+	if err := tt.Click("Search tabs and panes"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("reference")
+	if !sidebarHas("Docs") || sidebarHas("Scratch") {
+		t.Fatal("search did not match pane details")
+	}
+}
+
+func TestSidebarResizePersists(t *testing.T) {
+	sidebarTestPrefs(t)
+	a := &App{}
+	tt := ui.NewTester(a.view, 1100, 600)
+	if prefs.SidebarWidth != defaultSidebarWidth {
+		t.Fatalf("default width = %v", prefs.SidebarWidth)
+	}
+	tt.Press(defaultSidebarWidth, 280)
+	tt.Move(270, 280)
+	tt.Release(270, 280)
+	if prefs.SidebarWidth < 250 || prefs.SidebarWidth > 290 {
+		t.Fatalf("dragged width = %v", prefs.SidebarWidth)
+	}
+	previous := prefs.SidebarWidth
+	tt.ClickAt(previous, 280)
+	tt.Key(0, ui.KeyRight)
+	if prefs.SidebarWidth <= previous {
+		t.Fatalf("keyboard resize did not move divider: before %v, after %v", previous, prefs.SidebarWidth)
+	}
+	tt.Advance(400 * time.Millisecond)
+	data, err := os.ReadFile(settingsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := decodeSettings(data)
+	if err != nil || decoded.SidebarWidth != prefs.SidebarWidth {
+		t.Fatalf("width was not saved: got %v, err %v", decoded.SidebarWidth, err)
+	}
+	tt.SetSize(800, 600)
+	if got := sidebarWidthLimit(800); got != 280 || prefs.SidebarWidth != decoded.SidebarWidth {
+		t.Fatalf("narrow window changed saved width: limit %v, saved %v", got, prefs.SidebarWidth)
+	}
+	prefs.SidebarWidth = sidebarMaxWidth
+	tt.Frame()
+	divider, ok := tt.Find("Divider")
+	if !ok || divider.X < 278 || divider.X > 282 || prefs.SidebarWidth != sidebarMaxWidth {
+		t.Fatalf("narrow window should only constrain displayed width: divider %v, saved %v", divider.X, prefs.SidebarWidth)
+	}
+	tt.SetSize(1100, 600)
+	divider, ok = tt.Find("Divider")
+	if !ok || divider.X < 318 || divider.X > 322 {
+		t.Fatalf("saved width did not return when widened: divider %v", divider.X)
+	}
+}
+
+func TestSidebarWidthSettingsDefaults(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"sidebarWidth":0}`, `{"sidebarWidth":400}`} {
+		decoded, err := decodeSettings([]byte(raw))
+		if err != nil || decoded.SidebarWidth != defaultSidebarWidth {
+			t.Fatalf("decode %s: width %v, err %v", raw, decoded.SidebarWidth, err)
+		}
+	}
+}
+
+func TestDesktopSidebarVibrancyPreference(t *testing.T) {
+	sidebarTestPrefs(t)
+	if runtime.GOOS != "linux" && desktopWindowVibrancy() != mygo.VibrancySidebar {
+		t.Fatal("blurred Desktop should request sidebar material")
+	}
+	prefs.WindowBlur = false
+	if got := desktopWindowVibrancy(); got != mygo.VibrancyNone {
+		t.Fatalf("blur disabled, vibrancy = %s", got)
+	}
+}

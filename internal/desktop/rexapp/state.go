@@ -91,9 +91,13 @@ type App struct {
 	hello             rex.Hello
 	err               string
 
-	tabs   []*Tab
-	active int
-	nextID int
+	tabs            []*Tab
+	active          int
+	nextID          int
+	sidebarOpen     map[int]*bool
+	sidebarWidthDue time.Time
+	sidebarFocused  bool
+	sidebarSearch   string
 
 	// focusReq asks the view to give keyboard focus to the pane's useful
 	// input target when it becomes active.

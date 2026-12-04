@@ -211,7 +211,7 @@ func coreSidebarItem(c *context, id string, icon *SVG, label string) *node {
 		if icon != nil {
 			coreIcon(c, icon).FontSize(16).TextColor(iconColor)
 		}
-		coreText(c, label).Grow(1).SingleLine()
+		coreText(c, label).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 	})
 	return item
 }

@@ -223,7 +223,7 @@ func settingsRow(c *ui.Context, title, description string, control func()) {
 
 func (a *App) windowSettings(c *ui.Context) {
 	settingsGroup(c, "", func() {
-		settingsRow(c, "Blurred window background", "Keep both windows translucent over your desktop.", func() {
+		settingsRow(c, "Blurred window background", "Show a translucent Desktop sidebar and Settings background where supported.", func() {
 			if runtime.GOOS != "linux" && ui.Switch(c.Key("window-blur"), &prefs.WindowBlur).Label("Blurred window background").Changed() {
 				a.setWindowBlur(prefs.WindowBlur)
 			}

@@ -471,7 +471,7 @@ func (a *App) openPalette() {
 // and on Windows, where windows of native UI run no menu shortcuts, those
 // of the commands. The window's shortcuts come before the terminal's keys.
 func (a *App) shortcuts(c *ui.Context) {
-	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.empty && !a.paletteOpen && a.renaming == nil {
+	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.empty && !a.sidebarFocused && !a.paletteOpen && a.renaming == nil {
 		p := t.Focus
 		if c.Shortcut(0, ui.KeyT) {
 			a.later(c, func() { a.startTerminal(p, 0, 0) })
