@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.41.0
+
+<p class="release-meta"><time datetime="2026-12-07">December 7, 2026</time></p>
+
+### Added
+
+- On macOS, each Desktop Browser pane can hold multiple page tabs. Use ⌘T to open one, ⌘W to close one, and ⇧⌘T to reopen the last closed page tab. Page tabs and the selected page return when the app reopens.
+- Links that request a new window open a page tab in the same pane. Automatic popups ask for permission first.
+
+### Changed
+
+- Desktop's sidebar has a clearer resize grip and refined spacing. On macOS, installed Desktop app bundles include the terminal emulation library needed by the launcher and session server.
+
+### Fixed
+
+- Browser redirects follow the system webview and the address bar shows the destination after navigation.
+
 ## v0.40.0
 
 <p class="release-meta"><time datetime="2026-12-04">December 4, 2026</time></p>
