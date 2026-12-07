@@ -560,7 +560,7 @@ You can also set it explicitly:
 
 ### Browser
 
-Larik Desktop has native browser panes with a shared browser session, normal navigation, cookies, storage, and downloads. Browser automation tools from the former classic interface have been retired. Standalone CLI, TUI, headless, and server sessions do not register Desktop browser tools.
+Larik Desktop has native browser panes with a shared browser session, normal navigation, cookies, storage, and downloads. On macOS, each Browser pane can hold multiple page tabs, including pages opened by websites; those tabs return when the app reopens. Browser automation tools from the former classic interface have been retired. Standalone CLI, TUI, headless, and server sessions do not register Desktop browser tools.
 
 ## Databases
 

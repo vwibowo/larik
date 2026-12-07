@@ -54,6 +54,26 @@ func (a *App) updateBrowserMenu() {
 	if p := a.focusedBrowser(); p != nil && p.browser.view != nil {
 		on = true
 	}
+	if runtime.GOOS == "darwin" {
+		if a.newTabMenu != nil {
+			label := "New Tab"
+			if on {
+				label = "New Browser Tab"
+			}
+			if a.newTabMenu.Label != label {
+				a.newTabMenu.SetLabel(label)
+			}
+		}
+		if a.closePaneMenu != nil {
+			label := "Close Pane"
+			if on {
+				label = "Close Browser Tab"
+			}
+			if a.closePaneMenu.Label != label {
+				a.closePaneMenu.SetLabel(label)
+			}
+		}
+	}
 	if runtime.GOOS != "darwin" && a.newTabMenu != nil {
 		accel := cmdNewTab.Accel
 		if on {
@@ -64,7 +84,20 @@ func (a *App) updateBrowserMenu() {
 		}
 	}
 	for _, entry := range a.browserMenu {
-		enabled := on || entry.reopen && a.closedBrowser != nil
+		enabled := on
+		if entry.reopen {
+			enabled = a.closedBrowser != nil
+		}
+		if entry.reopen && runtime.GOOS == "darwin" {
+			if p := a.focusedBrowser(); p != nil && len(p.browser.closed) > 0 {
+				enabled = true
+				if entry.item.Label != "Reopen Closed Browser Tab" {
+					entry.item.SetLabel("Reopen Closed Browser Tab")
+				}
+			} else if entry.item.Label != "Reopen Closed Browser" {
+				entry.item.SetLabel("Reopen Closed Browser")
+			}
+		}
 		if entry.item.Disabled == enabled {
 			entry.item.SetEnabled(enabled)
 		}
@@ -238,6 +271,7 @@ func (a *App) menu() *mygo.Menu {
 		}}
 	}
 	a.newTabMenu = item(&cmdNewTab)
+	a.closePaneMenu = item(&cmdClosePane)
 	backAccel, forwardAccel, devToolsAccel := "", "", "CmdOrCtrl+Shift+I"
 	if runtime.GOOS == "darwin" {
 		backAccel, forwardAccel, devToolsAccel = "Cmd+[", "Cmd+]", "Cmd+Alt+I"
@@ -279,7 +313,7 @@ func (a *App) menu() *mygo.Menu {
 			item(&cmdSplitRight),
 			item(&cmdSplitDown),
 			mygo.Separator(),
-			item(&cmdClosePane),
+			a.closePaneMenu,
 			item(&cmdCloseTab),
 			mygo.Separator(),
 			item(&cmdRestart),
@@ -376,6 +410,11 @@ func (a *App) run(cmd *command) {
 
 func (a *App) closeFocused() {
 	if t := a.tab(); t != nil && t.Focus != nil {
+		if runtime.GOOS == "darwin" && t.Focus.browser != nil {
+			b := t.Focus.browser
+			a.closeBrowserTab(t.Focus, b.browserTab)
+			return
+		}
 		a.closePane(t.Focus)
 	}
 }

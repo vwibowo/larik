@@ -27,6 +27,7 @@ func (a *App) handleControlBrowser(request controlRequest, win *mygo.Window) con
 	type target struct {
 		page  *mygo.Page
 		pane  *Pane
+		tab   *browserTab
 		refs  bool
 		token string
 		err   error
@@ -42,9 +43,10 @@ func (a *App) handleControlBrowser(request controlRequest, win *mygo.Window) con
 					item.err = errors.New("browser pane is unavailable")
 				} else {
 					item.page = item.pane.browser.view.Page()
-					item.refs = item.pane.browser.controlRefs
+					item.tab = item.pane.browser.browserTab
+					item.refs = item.tab.controlRefs
 					if request.Op == "browser.navigate" {
-						item.pane.browser.controlRefs = false
+						item.tab.controlRefs = false
 					}
 				}
 			}
@@ -66,15 +68,15 @@ func (a *App) handleControlBrowser(request controlRequest, win *mygo.Window) con
 	response := controlBrowserPage(item.page, request)
 	if request.Op == "browser.snapshot" && response.Error == "" {
 		win.Update(func() {
-			if !item.pane.closed && item.pane.browser != nil && item.pane.browser.view != nil && item.pane.browser.view.Page() == item.page {
-				item.pane.browser.controlRefs = true
+			if !item.pane.closed && item.pane.browser != nil && item.pane.browser.browserTab == item.tab && item.tab.view != nil && item.tab.view.Page() == item.page {
+				item.tab.controlRefs = true
 			}
 		})
 	}
 	if request.Op == "browser.navigate" && response.Error == "" {
 		win.Update(func() {
-			if !item.pane.closed && item.pane.browser != nil {
-				item.pane.browser.url, item.pane.browser.address = browserURL(request.URL), browserURL(request.URL)
+			if !item.pane.closed && item.pane.browser != nil && item.tab.view != nil {
+				item.tab.url, item.tab.address = browserURL(request.URL), browserURL(request.URL)
 				a.changed()
 			}
 		})

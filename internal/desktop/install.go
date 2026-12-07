@@ -3,10 +3,13 @@ package desktop
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/egoist/mygo/plugins/terminal"
 )
 
 // Install makes a launcher for Larik Desktop, for the Dock or the
@@ -39,6 +42,13 @@ func Install(bin string) (string, error) {
 		if err := os.WriteFile(filepath.Join(resources, "larik.icns"), icon, 0o644); err != nil {
 			return "", err
 		}
+		library, err := terminal.LibraryPath()
+		if err != nil {
+			return "", fmt.Errorf("install terminal library: %w", err)
+		}
+		if err := copyTerminalLibrary(library, filepath.Join(resources, "libghostty-vt.dylib")); err != nil {
+			return "", fmt.Errorf("install terminal library: %w", err)
+		}
 		// larik runs through a link inside the bundle, so that macOS
 		// takes it for the app's own process, which it lets show
 		// notifications.
@@ -47,7 +57,7 @@ func Install(bin string) (string, error) {
 		if err := os.Symlink(bin, link); err != nil {
 			return "", err
 		}
-		script := launchScript(`"$(cd "$(dirname "$0")" && pwd)/larik"`)
+		script := launchScript(`"$(cd "$(dirname "$0")" && pwd)/larik"`, true)
 		return app, os.WriteFile(filepath.Join(macOS, "larik-desktop"), []byte(script), 0o755)
 	case "linux":
 		data := os.Getenv("XDG_DATA_HOME")
@@ -62,7 +72,7 @@ func Install(bin string) (string, error) {
 				return "", err
 			}
 		}
-		if err := os.WriteFile(launcher, []byte(launchScript(shellQuote(bin))), 0o755); err != nil {
+		if err := os.WriteFile(launcher, []byte(launchScript(shellQuote(bin), false)), 0o755); err != nil {
 			return "", err
 		}
 		png, err := iconPNG(512)
@@ -113,12 +123,44 @@ func Uninstall() ([]string, error) {
 // interactive login shell, as Visual Studio Code reads the shell's
 // environment: launchers start apps with almost none. bin is larik's
 // path as a shell word, quoted.
-func launchScript(bin string) string {
-	return "#!/bin/sh\n" +
+func launchScript(bin string, bundledTerminal bool) string {
+	script := "#!/bin/sh\n"
+	if bundledTerminal {
+		// The launcher runs a symlink to bin, so MyGo cannot discover the
+		// bundle's Resources directory from os.Executable. The session server
+		// inherits this path too.
+		script += `export MYGO_GHOSTTY_VT="${MYGO_GHOSTTY_VT:-$(cd "$(dirname "$0")/../Resources" && pwd)/libghostty-vt.dylib}"` + "\n"
+	}
+	return script +
 		"# Made by larik desktop --install. Runs larik desktop with the environment\n" +
 		"# of your login shell, so provider keys set there work in the window.\n" +
 		"cd \"$HOME\" || exit 1\n" +
 		"exec \"${SHELL:-/bin/sh}\" -ilc 'exec \"$0\" desktop --foreground' " + bin + "\n"
+}
+
+func copyTerminalLibrary(src, dst string) (err error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.CreateTemp(filepath.Dir(dst), ".libghostty-vt-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(out.Name())
+	if _, err = io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err = out.Chmod(0o644); err != nil {
+		out.Close()
+		return err
+	}
+	if err = out.Close(); err != nil {
+		return err
+	}
+	return os.Rename(out.Name(), dst)
 }
 
 func shellQuote(s string) string {

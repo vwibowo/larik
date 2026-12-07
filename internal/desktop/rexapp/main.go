@@ -37,7 +37,7 @@ func Run() error {
 	}
 	mygo.App.OnWindowCreated(func(w *mygo.Window) {
 		if page := w.Page(); page != nil {
-			a.configureBrowserPage(page)
+			a.configureBrowserPage(nil, nil, page)
 		}
 	})
 	mygo.App.SetMenu(a.menu())
@@ -134,8 +134,13 @@ func (a *App) open() {
 				if p.term != nil {
 					p.term.Close() // detaches: the session goes on
 				}
-				if p.browser != nil && p.browser.view != nil {
-					p.browser.view.Destroy()
+				if p.browser != nil {
+					for _, tab := range p.browser.tabs {
+						if tab.view != nil {
+							tab.view.Destroy()
+							tab.view = nil
+						}
+					}
 				}
 			}
 		}

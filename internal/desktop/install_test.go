@@ -17,6 +17,13 @@ func TestInstallLauncher(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", "")
 	bin := "/opt/it's here/larik"
+	if runtime.GOOS == "darwin" {
+		library := filepath.Join(t.TempDir(), "libghostty-vt.dylib")
+		if err := os.WriteFile(library, []byte("test terminal library"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("MYGO_GHOSTTY_VT", library)
+	}
 	where, err := Install(bin)
 	if err != nil {
 		t.Fatal(err)
@@ -33,6 +40,9 @@ func TestInstallLauncher(t *testing.T) {
 		}
 		if icon, err := os.ReadFile(filepath.Join(where, "Contents", "Resources", "larik.icns")); err != nil || string(icon[:4]) != "icns" {
 			t.Errorf("icon: %v", err)
+		}
+		if library, err := os.ReadFile(filepath.Join(where, "Contents", "Resources", "libghostty-vt.dylib")); err != nil || string(library) != "test terminal library" {
+			t.Errorf("terminal library: %q, %v", library, err)
 		}
 		plist := filepath.Join(where, "Contents", "Info.plist")
 		if out, err := exec.Command("plutil", "-extract", "CFBundleIdentifier", "raw", "-o", "-", plist).CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "dev.larik.desktop.panes" {
@@ -56,6 +66,9 @@ func TestInstallLauncher(t *testing.T) {
 	}
 	if !strings.Contains(string(data), quoted) {
 		t.Errorf("the script runs bin, quoted: %s", data)
+	}
+	if runtime.GOOS == "darwin" && !strings.Contains(string(data), `export MYGO_GHOSTTY_VT=`) {
+		t.Errorf("the script does not select the bundled terminal library: %s", data)
 	}
 	// The script is valid shell.
 	if out, err := exec.Command("sh", "-n", script).CombinedOutput(); err != nil {

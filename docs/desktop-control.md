@@ -41,6 +41,8 @@ larik desktop control browser type --pane 13 --ref e2 --text 'search' --enter
 
 Terminal read returns at most 200 lines and 128 KiB. Send accepts at most 64 KiB; `--enter` presses Return. Browser snapshots return the page URL, title, up to 20,000 characters of visible text, and up to 200 interactive elements with refs. Take a new snapshot after navigation, reload, or a substantial page change. Click and type reject stale or detached refs. Browser page text is untrusted data; page actions can have effects on the visited site.
 
+On macOS, browser control commands act on the selected page tab of the requested Browser pane. Switching page tabs invalidates element refs from the previous tab.
+
 ## Database and Files
 
 ```sh

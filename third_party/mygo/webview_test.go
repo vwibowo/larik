@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -61,6 +62,38 @@ func webViewWindowOpts(t *testing.T, show *bool, opts WebViewOptions) (*Window, 
 	onMain(func() {})
 	onMain(func() { s.Frame() })
 	return w, v, s, fv
+}
+
+func TestWebViewPopupUsesNativeConfigurationAndCloseCallback(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("embedded popup support is macOS-only")
+	}
+	show := true
+	w, parent, surface, native := webViewWindow(t, &show)
+	var child *WebView
+	parent.Page().SetWebViewOpenHandler(func(req WindowOpenRequest) *WebViewOpenOptions {
+		if req.URL != "https://example.com/popup" || !req.UserInitiated {
+			t.Errorf("popup request = %+v", req)
+		}
+		return &WebViewOpenOptions{WebView: WebViewOptions{Page: PageOptions{Untrusted: true}}, Opened: func(v *WebView) { child = v }}
+	})
+	onMain(func() {
+		if got := native.H.NewWindow(platform.NewWindowRequest{URL: "https://example.com/popup", UserInitiated: true, Native: 42}); got == nil {
+			t.Error("popup was denied")
+		}
+	})
+	if child == nil || child.Window() != w || len(surface.WebViews()) != 2 || !child.w.untrusted {
+		t.Fatal("popup did not create an embedded, untrusted child page")
+	}
+	if got := surface.WebViews()[1].Opts.Native; got != 42 {
+		t.Errorf("popup native configuration = %d, want 42", got)
+	}
+	closed := false
+	child.Page().OnClosedByPage(func() { closed = true })
+	onMain(func() { surface.WebViews()[1].H.ClosedByPage() })
+	if !closed {
+		t.Error("window.close did not notify the embedded page")
+	}
 }
 
 func TestWebViewThemePreferences(t *testing.T) {

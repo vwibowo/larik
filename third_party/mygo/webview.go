@@ -79,6 +79,20 @@ func (w *Window) NewWebView(opts WebViewOptions) (*WebView, error) {
 
 // newWebView creates a web view of the window. Main thread only.
 func (w *Window) newWebView(opts WebViewOptions, bg *background) (*WebView, error) {
+	return w.newWebViewNative(opts, bg, 0)
+}
+
+// newWebViewFromOpen is called synchronously by the native popup delegate.
+// WebKit supplies a configuration that retains the opener relationship.
+func (w *Window) newWebViewFromOpen(opts WebViewOptions, native uintptr) (*WebView, error) {
+	bg, err := backgroundOption(opts.BackgroundColor)
+	if err != nil {
+		return nil, err
+	}
+	return w.newWebViewNative(opts, bg, native)
+}
+
+func (w *Window) newWebViewNative(opts WebViewOptions, bg *background, native uintptr) (*WebView, error) {
 	windows.Lock()
 	windows.nextID++
 	id := windows.nextID
@@ -90,6 +104,7 @@ func (w *Window) newWebView(opts WebViewOptions, bg *background) (*WebView, erro
 	pw.pg = &Page{pw}
 	pw.resetPage()
 	popts := pw.platformOptions(&WindowOptions{Page: opts.Page, Transparent: opts.Transparent})
+	popts.Native = native
 	popts.ScrollToContainer = opts.ScrollToContainer
 	popts.BackgroundColor = pw.backgroundColor()
 	if opts.Transparent {
@@ -118,8 +133,10 @@ func (w *Window) newWebView(opts WebViewOptions, bg *background) (*WebView, erro
 	w.webViews = append(w.webViews, pw)
 	windows.Unlock()
 
-	if err := pw.loadPage(opts.Page.SessionState, opts.URL); err != nil {
-		log.Printf("mygo: web view: %v", err)
+	if native == 0 {
+		if err := pw.loadPage(opts.Page.SessionState, opts.URL); err != nil {
+			log.Printf("mygo: web view: %v", err)
+		}
 	}
 	return v, nil
 }

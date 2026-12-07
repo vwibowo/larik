@@ -5,8 +5,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
 	"larik/internal/desktop/rexapp/internal/database"
+	// "larik/internal/desktop/rexapp/internal/databasepane"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func Objects(c *ui.Context, theme *ui.Theme, d *State, onOpen func(database.Table), menu func(*ui.Menu, database.Table)) {
@@ -45,6 +47,7 @@ func Objects(c *ui.Context, theme *ui.Theme, d *State, onOpen func(database.Tabl
 		}
 	}
 	ui.Column(c).Grow(1).MinWidth(0).BorderWidth(0, 1, 0, 0).BorderColor(theme.Border).Children(func() {
+
 		ui.Row(c).Padding(7, 9).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
 			ui.SearchField(c.Key("db-items-search"), &d.Search).Label("Find database objects").Placeholder("Find tables, views, functions").Grow(1).MinWidth(0).
 				OnShortcut(0, ui.KeyEscape, func() { d.Search = "" })

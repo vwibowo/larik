@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +19,15 @@ import (
 // savedBrowser is part of the existing layout, not the terminal server's
 // session. State can include form text, so it stays in the user's app data.
 type savedBrowser struct {
+	Tabs           []savedBrowserTab `json:"tabs,omitempty"`
+	Selected       int               `json:"selected,omitempty"`
+	URL            string            `json:"url,omitempty"`
+	State          []byte            `json:"state,omitempty"`
+	Zoom           float64           `json:"zoom,omitempty"`
+	DownloadFolder string            `json:"downloadFolder,omitempty"`
+}
+
+type savedBrowserTab struct {
 	URL            string  `json:"url,omitempty"`
 	State          []byte  `json:"state,omitempty"`
 	Zoom           float64 `json:"zoom,omitempty"`
@@ -25,7 +35,15 @@ type savedBrowser struct {
 }
 
 type browserPane struct {
+	*browserTab
+	tabs     []*browserTab
+	selected int
+	closed   []savedBrowserTab
+}
+
+type browserTab struct {
 	view           *mygo.WebView
+	popup          bool
 	controlRefs    bool // element refs are valid only after a control snapshot
 	url            string
 	address        string
@@ -41,6 +59,18 @@ type browserPane struct {
 	errorText      string
 	downloadText   string
 	downloadPath   string
+}
+
+func (b *browserPane) selectTab(i int) {
+	if i < 0 || i >= len(b.tabs) {
+		return
+	}
+	if b.browserTab != nil && b.browserTab != b.tabs[i] {
+		b.browserTab.addrActive = false
+		b.browserTab.findFocus = false
+		b.browserTab.controlRefs = false
+	}
+	b.selected, b.browserTab = i, b.tabs[i]
 }
 
 // downloadPath avoids MyGo's replacement behavior for a custom destination.
@@ -98,12 +128,25 @@ func (p *Pane) browserSnapshot() *savedBrowser {
 		return nil
 	}
 	b := p.browser
-	s := &savedBrowser{URL: b.url, Zoom: b.zoom, DownloadFolder: b.downloadFolder}
-	if b.view != nil {
-		if u := b.view.Page().URL(); u != "" {
+	s := &savedBrowser{Selected: b.selected}
+	for _, tab := range b.tabs {
+		state := tab.snapshot()
+		s.Tabs = append(s.Tabs, state)
+	}
+	if len(s.Tabs) > 0 {
+		active := s.Tabs[min(s.Selected, len(s.Tabs)-1)]
+		s.URL, s.State, s.Zoom, s.DownloadFolder = active.URL, active.State, active.Zoom, active.DownloadFolder
+	}
+	return s
+}
+
+func (tab *browserTab) snapshot() savedBrowserTab {
+	s := savedBrowserTab{URL: tab.url, Zoom: tab.zoom, DownloadFolder: tab.downloadFolder}
+	if tab.view != nil {
+		if u := tab.view.Page().URL(); u != "" {
 			s.URL = u
 		}
-		if state, err := b.view.Page().SessionState(); err == nil {
+		if state, err := tab.view.Page().SessionState(); err == nil {
 			s.State = state
 		}
 	}
@@ -116,75 +159,25 @@ func (a *App) startBrowserSaved(p *Pane, saved *savedBrowser) {
 	if p == nil || p.closed || !p.empty {
 		return
 	}
-	b := &browserPane{zoom: prefs.BrowserZoom, downloadFolder: prefs.DownloadFolder}
+	b := &browserPane{}
+	states := []savedBrowserTab{{Zoom: prefs.BrowserZoom, DownloadFolder: prefs.DownloadFolder}}
 	if saved != nil {
-		b.zoom = 1 // older layouts without zoom retain their original 100% value
-		b.downloadFolder = saved.DownloadFolder
-		b.url, b.address = saved.URL, saved.URL
-		if saved.Zoom > 0 {
-			b.zoom = saved.Zoom
+		states = saved.Tabs
+		if len(states) == 0 {
+			states = []savedBrowserTab{{URL: saved.URL, State: saved.State, Zoom: saved.Zoom, DownloadFolder: saved.DownloadFolder}}
+		}
+		if runtime.GOOS != "darwin" {
+			states = []savedBrowserTab{states[min(max(saved.Selected, 0), len(states)-1)]}
 		}
 	}
 	p.empty, p.browser = false, b
-	if a.win == nil || !mygo.WebViewAvailable() {
-		b.errorText = "The system webview is unavailable. Install WebKitGTK (Linux) or WebView2 (Windows), then restart Larik."
-	} else {
-		opts := mygo.WebViewOptions{URL: b.url, Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsEnabled}}
-		if saved != nil {
-			opts.Page.SessionState = saved.State
-		}
-		v, err := a.win.NewWebView(opts)
-		if err != nil {
-			b.errorText = err.Error()
-		} else {
-			b.view = v
-			page := v.Page()
-			page.SetZoomFactor(b.zoom)
-			a.configureBrowserPage(page)
-			page.OnWillDownload(func(e *mygo.DownloadEvent) {
-				if path, err := downloadPath(b.downloadFolder, e.SuggestedName); err == nil && path != "" {
-					e.Path = path
-				} else if err != nil {
-					b.downloadText = "Download folder unavailable; using Downloads"
-					a.win.Invalidate()
-				}
-			})
-			page.OnDidNavigate(func(u string) {
-				if p.closed {
-					return
-				}
-				b.url, b.errorText, b.controlRefs = u, "", false
-				if !b.addrActive {
-					b.address = u
-				}
-				a.changed()
-				a.win.Invalidate()
-			})
-			page.OnPageTitleUpdated(func(e *mygo.TitleEvent) {
-				b.title = e.Title
-				a.win.Invalidate()
-			})
-			page.OnDidFailLoad(func(err *mygo.LoadError) {
-				b.errorText = err.Description
-				a.win.Invalidate()
-			})
-			page.OnDidFinishLoad(func() { a.win.Invalidate() })
-			page.OnDownloadDone(func(d *mygo.Download) {
-				releaseDownloadPath(d.Path)
-				if p.closed || a.win == nil {
-					return
-				}
-				b.downloadPath = ""
-				if d.Err != nil {
-					b.downloadText = "Download failed: " + d.Err.Error()
-				} else {
-					b.downloadText, b.downloadPath = "Downloaded "+filepath.Base(d.Path), d.Path
-				}
-				a.win.Invalidate()
-			})
-		}
+	for _, state := range states {
+		a.addBrowserTab(p, state, false)
 	}
-	if saved == nil || saved.URL == "" {
+	if saved != nil && runtime.GOOS == "darwin" {
+		b.selectTab(min(max(saved.Selected, 0), len(b.tabs)-1))
+	}
+	if b.url == "" {
 		b.addrFocus = true
 	} else {
 		a.focusReq = p
@@ -192,24 +185,176 @@ func (a *App) startBrowserSaved(p *Pane, saved *savedBrowser) {
 	a.changed()
 }
 
+func (a *App) addBrowserTab(p *Pane, saved savedBrowserTab, selectNew bool) *browserTab {
+	b := p.browser
+	zoom := saved.Zoom
+	if zoom <= 0 {
+		zoom = 1
+	}
+	tab := &browserTab{url: saved.URL, address: saved.URL, zoom: zoom, downloadFolder: saved.DownloadFolder}
+	b.tabs = append(b.tabs, tab)
+	if len(b.tabs) == 1 || selectNew {
+		b.selectTab(len(b.tabs) - 1)
+	}
+	if a.win == nil || !mygo.WebViewAvailable() {
+		tab.errorText = "The system webview is unavailable. Install WebKitGTK (Linux) or WebView2 (Windows), then restart Larik."
+		return tab
+	}
+	opts := mygo.WebViewOptions{URL: saved.URL, Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsEnabled, SessionState: saved.State}}
+	v, err := a.win.NewWebView(opts)
+	if err != nil {
+		tab.errorText = err.Error()
+		return tab
+	}
+	a.bindBrowserView(p, tab, v)
+	return tab
+}
+
+func (a *App) bindBrowserView(p *Pane, tab *browserTab, v *mygo.WebView) {
+	tab.view = v
+	page := v.Page()
+	page.SetZoomFactor(tab.zoom)
+	a.configureBrowserPage(p, tab, page)
+	page.OnWillDownload(func(e *mygo.DownloadEvent) {
+		if path, err := downloadPath(tab.downloadFolder, e.SuggestedName); err == nil && path != "" {
+			e.Path = path
+		} else if err != nil {
+			tab.downloadText = "Download folder unavailable; using Downloads"
+			a.win.Invalidate()
+		}
+	})
+	page.OnDidNavigate(func(u string) {
+		if p.closed || tab.view == nil {
+			return
+		}
+		tab.url, tab.errorText, tab.controlRefs = u, "", false
+		if !tab.addrActive {
+			tab.address = u
+		}
+		a.changed()
+		a.win.Invalidate()
+	})
+	page.OnPageTitleUpdated(func(e *mygo.TitleEvent) {
+		tab.title = e.Title
+		a.win.Invalidate()
+	})
+	page.OnDidFailLoad(func(err *mygo.LoadError) {
+		tab.errorText = err.Description
+		a.win.Invalidate()
+	})
+	page.OnDidFinishLoad(func() { a.win.Invalidate() })
+	page.OnDownloadDone(func(d *mygo.Download) {
+		releaseDownloadPath(d.Path)
+		if p.closed || a.win == nil {
+			return
+		}
+		tab.downloadPath = ""
+		if d.Err != nil {
+			tab.downloadText = "Download failed: " + d.Err.Error()
+		} else {
+			tab.downloadText, tab.downloadPath = "Downloaded "+filepath.Base(d.Path), d.Path
+		}
+		a.win.Invalidate()
+	})
+	page.OnClosedByPage(func() {
+		a.laterService(func() {
+			if p.browser != nil && slices.Contains(p.browser.tabs, tab) {
+				a.closeBrowserTab(p, tab)
+			}
+		})
+	})
+}
+
 func (a *App) closeBrowser(p *Pane) {
 	if p.browser == nil {
 		return
 	}
 	a.closedBrowser = p.browserSnapshot()
-	if p.browser.view != nil {
-		p.browser.view.Destroy()
-		p.browser.view = nil
+	for _, tab := range p.browser.tabs {
+		if tab.view != nil {
+			tab.view.Destroy()
+			tab.view = nil
+		}
 	}
 }
 
 func (a *App) reopenBrowser() {
+	if runtime.GOOS == "darwin" {
+		if p := a.focusedBrowser(); p != nil && len(p.browser.closed) > 0 {
+			b := p.browser
+			last := len(b.closed) - 1
+			state := b.closed[last]
+			b.closed = b.closed[:last]
+			a.addBrowserTab(p, state, true)
+			a.focusReq = p
+			a.changed()
+			return
+		}
+	}
 	if a.closedBrowser == nil {
 		return
 	}
 	s := *a.closedBrowser
+	a.closedBrowser = nil
 	t := a.newTab(a.currentDir())
 	a.startBrowserSaved(t.Focus, &s)
+}
+
+func (a *App) closeBrowserTab(p *Pane, tab *browserTab) {
+	if p == nil || p.browser == nil {
+		return
+	}
+	b := p.browser
+	i := slices.Index(b.tabs, tab)
+	if i < 0 {
+		return
+	}
+	if len(b.tabs) == 1 {
+		a.closePane(p)
+		return
+	}
+	b.closed = append(b.closed, tab.snapshot())
+	b.tabs = slices.Delete(b.tabs, i, i+1)
+	if tab.view != nil {
+		tab.view.Destroy()
+		tab.view = nil
+	}
+	selected := b.selected
+	if i < selected {
+		selected--
+	} else if i == selected {
+		selected = min(i, len(b.tabs)-1)
+	}
+	b.selectTab(selected)
+	a.focusReq = p
+	a.changed()
+	if a.win != nil {
+		a.win.Invalidate()
+	}
+}
+
+func (a *App) selectBrowserTab(p *Pane, i int) {
+	if p == nil || p.browser == nil || i == p.browser.selected {
+		return
+	}
+	p.browser.selectTab(i)
+	a.focusReq = p
+	a.changed()
+	if a.win != nil {
+		a.win.Invalidate()
+	}
+}
+
+func (a *App) openBrowserTab(p *Pane) {
+	if p == nil || p.browser == nil || p.closed {
+		return
+	}
+	tab := a.addBrowserTab(p, savedBrowserTab{Zoom: prefs.BrowserZoom, DownloadFolder: prefs.DownloadFolder}, true)
+	tab.addrFocus = true
+	a.changed()
+	if a.win != nil {
+		a.win.Invalidate()
+	}
 }
 
 func browserURL(input string) string {
@@ -266,7 +411,7 @@ func browserAllowed(u string) bool {
 	return p.Scheme == "http" || p.Scheme == "https" || p.Scheme == "file" || p.Scheme == "blob" || p.Scheme == "data" || u == "about:blank"
 }
 
-func (a *App) configureBrowserPage(page *mygo.Page) {
+func (a *App) configureBrowserPage(p *Pane, tab *browserTab, page *mygo.Page) {
 	page.OnWillNavigate(func(e *mygo.NavigateEvent) {
 		if browserAllowed(e.URL) {
 			return
@@ -298,6 +443,46 @@ func (a *App) configureBrowserPage(page *mygo.Page) {
 		}
 		return &mygo.WindowOptions{Title: "Larik Browser", Width: max(req.Width, 680), Height: max(req.Height, 500), Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsEnabled}}
 	})
+	if runtime.GOOS == "darwin" && p != nil && tab != nil {
+		page.SetWebViewOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WebViewOpenOptions {
+			if req.URL != "" && !browserAllowed(req.URL) {
+				if req.UserInitiated {
+					_ = mygo.Shell.OpenExternal(req.URL)
+				}
+				return nil
+			}
+			if !req.UserInitiated {
+				origin := tab.url
+				if origin == "" {
+					origin = "This site"
+				}
+				res, err := mygo.Dialog.Message(mygo.MessageOptions{
+					Parent: a.win, Title: "Open browser tab?",
+					Message: origin + " wants to open a new tab.",
+					Buttons: []string{"Don't Allow", "Allow"}, DefaultButton: 0, CancelButton: 0,
+				})
+				if err != nil || res.Button != 1 {
+					return nil
+				}
+			}
+			child := &browserTab{url: req.URL, address: req.URL, zoom: tab.zoom, downloadFolder: tab.downloadFolder, popup: true}
+			return &mygo.WebViewOpenOptions{
+				WebView: mygo.WebViewOptions{Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsEnabled}},
+				Opened: func(v *mygo.WebView) {
+					if p.closed || p.browser == nil {
+						v.Destroy()
+						return
+					}
+					p.browser.tabs = append(p.browser.tabs, child)
+					p.browser.selectTab(len(p.browser.tabs) - 1)
+					a.bindBrowserView(p, child, v)
+					a.focusReq = p
+					a.changed()
+					a.win.Invalidate()
+				},
+			}
+		})
+	}
 }
 
 func permissionNames(ps []mygo.Permission) []string {
@@ -310,8 +495,12 @@ func permissionNames(ps []mygo.Permission) []string {
 
 func (a *App) browserView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 	b := p.browser
+	if b.browserTab == nil {
+		b.browserTab = &browserTab{}
+		b.tabs = []*browserTab{b.browserTab}
+	}
 	var addressInput, findInput ui.Element
-	if a.focusReq == p && a.tab() == t && (b.url == "" || b.view == nil) {
+	if a.focusReq == p && a.tab() == t && (b.url == "" && !b.popup || b.view == nil) {
 		b.addrFocus = true
 	}
 	// Hiding a focused system webview for one frame returns the native
@@ -324,6 +513,9 @@ func (a *App) browserView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 		page = b.view.Page()
 	}
 	ui.Column(c).Fill().MinWidth(0).MinHeight(0).Children(func() {
+		if runtime.GOOS == "darwin" {
+			a.browserTabStrip(c, k, p)
+		}
 		ui.Row(c).Height(39).Padding(3, 5).Gap(4).AlignItems(ui.Center).Children(func() {
 			if browserButton(c, k, "‹", "Back", page == nil || !page.CanGoBack()).Clicked() {
 				page.GoBack()
@@ -421,7 +613,7 @@ func (a *App) browserView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 		}
 		if b.view == nil {
 			ui.Text(c, b.errorText).Grow(1).Padding(20).TextColor(k.textMuted)
-		} else if b.url == "" {
+		} else if b.url == "" && !b.popup {
 			ui.Column(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "Browser").FontSize(18).FontWeight(650).TextColor(k.text)
 				ui.Text(c, "Enter an address or search above").FontSize(12).TextColor(k.textFaint)
@@ -457,6 +649,61 @@ func (a *App) browserView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 		}
 		c.Invalidate()
 	}
+}
+
+func (a *App) browserTabStrip(c *ui.Context, k *colors, p *Pane) {
+	b := p.browser
+	ui.Row(c).Height(32).Padding(2, 5).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Grow(1).MinWidth(0).Gap(2).ClipX().Role(ui.RoleTabList).Label("Browser tabs").Children(func() {
+			for i, tab := range slices.Clone(b.tabs) {
+				name := tab.title
+				if name == "" && tab.url != "" {
+					if u, err := url.Parse(tab.url); err == nil && u.Host != "" {
+						name = u.Host
+					} else {
+						name = tab.url
+					}
+				}
+				if name == "" {
+					name = "New Tab"
+				}
+				active := i == b.selected
+				item := ui.Row(c.Key(tab)).Height(27).Basis(150).Shrink(1).MinWidth(70).Padding(0, 5).
+					Gap(3).AlignItems(ui.Center).Radius(6).Role(ui.RoleTab).Selected(active).Label(name)
+				if active {
+					item.Background(k.tabActive)
+				} else if item.Hovered() {
+					item.Background(k.hover)
+				}
+				if item.Clicked() && !active {
+					a.later(c, func() { a.selectBrowserTab(p, i) })
+				}
+				item.Children(func() {
+					ui.Text(c, name).Grow(1).MinWidth(0).FontSize(11.5).SingleLine().Ellipsis("…").TextColor(k.text)
+					if browserButton(c, k, "×", "Close browser tab", false).Size(21, 21).Clicked() {
+						a.later(c, func() { a.closeBrowserTab(p, tab) })
+					}
+				})
+			}
+		})
+		browserButton(c, k, "⌄", "All browser tabs", false).PopoverMenuButton(func(m *ui.Menu) {
+			for i, tab := range b.tabs {
+				name := tab.title
+				if name == "" {
+					name = tab.url
+				}
+				if name == "" {
+					name = "New Tab"
+				}
+				if m.Item(name).Chosen() {
+					a.later(c, func() { a.selectBrowserTab(p, i) })
+				}
+			}
+		})
+		if browserButton(c, k, "+", "New browser tab", false).Clicked() {
+			a.later(c, func() { a.openBrowserTab(p) })
+		}
+	})
 }
 
 func browserButton(c *ui.Context, k *colors, glyph, label string, disabled bool) ui.Element {
@@ -577,6 +824,12 @@ func (a *App) browserShortcuts(c *ui.Context) {
 }
 
 func (a *App) newBrowserTab() {
+	if runtime.GOOS == "darwin" {
+		if p := a.focusedBrowser(); p != nil {
+			a.openBrowserTab(p)
+			return
+		}
+	}
 	t := a.newTab(a.currentDir())
 	a.startBrowser(t.Focus)
 }

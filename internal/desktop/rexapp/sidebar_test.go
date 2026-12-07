@@ -30,8 +30,8 @@ func TestSidebarMaterialAndOpaqueFallback(t *testing.T) {
 	if got := alpha(100, 550); got != 0 {
 		t.Fatalf("vibrant sidebar alpha = %d, want transparent", got)
 	}
-	if got := alpha(600, 550); got != 255 {
-		t.Fatalf("main content alpha = %d, want opaque", got)
+	if got := alpha(600, 550); got != 0 {
+		t.Fatalf("vibrant main content alpha = %d, want transparent", got)
 	}
 	tt.SetVibrancy(false)
 	if got := alpha(100, 550); got != 255 {
@@ -88,7 +88,7 @@ func TestSidebarSelectsTabAndPane(t *testing.T) {
 	firstTab.Root = &Node{ID: 12, Pane: first}
 	first.Tab, first.Node = firstTab, firstTab.Root
 	other := &Pane{ID: 21, empty: true, startDir: t.TempDir()}
-	browser := &Pane{ID: 22, browser: &browserPane{}}
+	browser := &Pane{ID: 22, browser: &browserPane{browserTab: &browserTab{}}}
 	secondTab := &Tab{ID: 20, Name: "Beta", Focus: other}
 	secondTab.Root = &Node{ID: 23, A: &Node{ID: 24, Pane: other}, B: &Node{ID: 25, Pane: browser}, Ratio: 0.5}
 	other.Tab, other.Node = secondTab, secondTab.Root.A
@@ -129,7 +129,7 @@ func TestSidebarHighlightsOnlyFocusedPane(t *testing.T) {
 	firstTab := &Tab{ID: 10, Name: "Alpha", Focus: first}
 	firstTab.Root = &Node{ID: 12, Pane: first}
 	first.Tab, first.Node = firstTab, firstTab.Root
-	second := &Pane{ID: 21, browser: &browserPane{title: "Beta Page"}}
+	second := &Pane{ID: 21, browser: &browserPane{browserTab: &browserTab{title: "Beta Page"}}}
 	secondTab := &Tab{ID: 20, Name: "Beta", Focus: second}
 	secondTab.Root = &Node{ID: 22, Pane: second}
 	second.Tab, second.Node = secondTab, secondTab.Root
@@ -156,7 +156,7 @@ func TestSidebarDisclosureDoesNotSwitchTabs(t *testing.T) {
 	firstTab := &Tab{ID: 10, Name: "Alpha", Focus: first}
 	firstTab.Root = &Node{ID: 12, Pane: first}
 	first.Tab, first.Node = firstTab, firstTab.Root
-	second := &Pane{ID: 21, browser: &browserPane{title: "Beta Page"}}
+	second := &Pane{ID: 21, browser: &browserPane{browserTab: &browserTab{title: "Beta Page"}}}
 	secondTab := &Tab{ID: 20, Name: "Beta", Focus: second}
 	secondTab.Root = &Node{ID: 22, Pane: second}
 	second.Tab, second.Node = secondTab, secondTab.Root
@@ -182,8 +182,8 @@ func TestSidebarSearchFiltersAndRestoresCollapsedTabs(t *testing.T) {
 	firstTab := &Tab{ID: 10, Name: "Alpha", Focus: first}
 	firstTab.Root = &Node{ID: 12, Pane: first}
 	first.Tab, first.Node = firstTab, firstTab.Root
-	scratch := &Pane{ID: 21, browser: &browserPane{title: "Scratch"}}
-	docs := &Pane{ID: 22, browser: &browserPane{title: "Docs", url: "https://example.com/reference"}}
+	scratch := &Pane{ID: 21, browser: &browserPane{browserTab: &browserTab{title: "Scratch"}}}
+	docs := &Pane{ID: 22, browser: &browserPane{browserTab: &browserTab{title: "Docs", url: "https://example.com/reference"}}}
 	secondTab := &Tab{ID: 20, Name: "Beta", Focus: scratch}
 	secondTab.Root = &Node{ID: 23, A: &Node{ID: 24, Pane: scratch}, B: &Node{ID: 25, Pane: docs}, Ratio: 0.5}
 	scratch.Tab, scratch.Node = secondTab, secondTab.Root.A

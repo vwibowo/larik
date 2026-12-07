@@ -118,7 +118,7 @@ func TestFilesPaneFocusWaitsForTreeRows(t *testing.T) {
 }
 
 func TestBlankBrowserFocusesAddress(t *testing.T) {
-	p := &Pane{browser: &browserPane{}}
+	p := &Pane{browser: &browserPane{browserTab: &browserTab{}}}
 	a, tab := focusTestApp(p)
 	tt := ui.NewTester(func(c *ui.Context) { a.browserView(c, colorsOf(c), tab, p) }, 800, 500)
 	tt.Type("example.com")

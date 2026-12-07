@@ -323,6 +323,7 @@ type Window struct {
 
 	mu                 sync.Mutex
 	openHandler        func(WindowOpenRequest) *WindowOptions
+	webViewOpenHandler func(WindowOpenRequest) *WebViewOpenOptions
 	permissionHandler  func(PermissionRequest) bool
 	authHandler        func(AuthRequest) AuthResponse
 	certificateHandler func(CertificateError) bool
@@ -344,6 +345,7 @@ type Window struct {
 
 	onClose            listeners[func(*CloseEvent)]
 	onClosed           listeners[func()]
+	onClosedByPage     listeners[func()]
 	onFocus            listeners[func()]
 	onBlur             listeners[func()]
 	onShow             listeners[func()]
@@ -1563,6 +1565,28 @@ func (p *Page) SetWindowOpenHandler(fn func(req WindowOpenRequest) *WindowOption
 	p.w.mu.Unlock()
 }
 
+// WebViewOpenOptions creates a child web view for window.open() and
+// target="_blank". Opened is called on the UI thread before the native
+// engine receives the new view, so the app can show it immediately.
+type WebViewOpenOptions struct {
+	WebView WebViewOptions
+	Opened  func(*WebView)
+}
+
+// SetWebViewOpenHandler opens site-created pages inside the same native UI
+// window. On macOS the child retains its WebKit opener relationship. Other
+// platforms currently continue to use SetWindowOpenHandler.
+func (p *Page) SetWebViewOpenHandler(fn func(WindowOpenRequest) *WebViewOpenOptions) {
+	p.w.mu.Lock()
+	p.w.webViewOpenHandler = fn
+	p.w.mu.Unlock()
+}
+
+// OnClosedByPage fires when an embedded page calls window.close().
+func (p *Page) OnClosedByPage(fn func()) (off func()) {
+	return p.w.onClosedByPage.add(fn, false)
+}
+
 // resetPage starts a new page context; the previous one is canceled.
 func (w *Window) resetPage() {
 	ctx := context.WithValue(context.WithValue(context.Background(), callerKey{}, w.top()), pageKey{}, w.pg)
@@ -1960,8 +1984,37 @@ func (h *windowHandler) TitleChanged(title string) {
 func (h *windowHandler) NewWindow(req platform.NewWindowRequest) platform.Window {
 	h.w.mu.Lock()
 	handler := h.w.openHandler
+	webHandler := h.w.webViewOpenHandler
 	h.w.mu.Unlock()
 	r := WindowOpenRequest{URL: req.URL, FrameName: req.FrameName, Width: req.Width, Height: req.Height, UserInitiated: req.UserInitiated}
+	if webHandler != nil && h.w.host != nil && runtime.GOOS == "darwin" {
+		if opts := webHandler(r); opts != nil {
+			childOpts := opts.WebView
+			childOpts.Page.Session = h.w.pageSession()
+			v, err := h.w.host.newWebViewFromOpen(childOpts, req.Native)
+			if err != nil {
+				log.Printf("mygo: web view open handler: %v", err)
+				return nil
+			}
+			if opts.Opened != nil {
+				opts.Opened(v)
+			}
+			if req.URL != "" && !v.IsDestroyed() {
+				popupURL := req.URL
+				// WebKit ignores a load issued before its create-web-view
+				// delegate has returned the child view.
+				time.AfterFunc(25*time.Millisecond, func() {
+					if !v.IsDestroyed() && !v.Page().IsLoading() && (v.Page().URL() == "" || v.Page().URL() == "about:blank") {
+						if err := v.Page().LoadURL(popupURL); err != nil {
+							log.Printf("mygo: web view open handler: %v", err)
+						}
+					}
+				})
+			}
+			return v.w.native
+		}
+		return nil
+	}
 	if handler == nil {
 		if h.w.untrusted {
 			return nil
@@ -1991,8 +2044,10 @@ func (h *windowHandler) NewWindow(req platform.NewWindowRequest) platform.Window
 }
 
 func (h *windowHandler) ClosedByPage() {
-	if h.w.host == nil { // a web view's page does not close its window
+	if h.w.host == nil {
 		h.w.close()
+	} else {
+		fire(&h.w.onClosedByPage)
 	}
 }
 

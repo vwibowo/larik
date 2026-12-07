@@ -2363,11 +2363,10 @@ func registerWindowClasses() {
 					UserInitiated: userInitiated(action, sendInt(action, "navigationType")),
 					Native:        uintptr(cfg),
 				}
-				child, ok := w.h.NewWindow(req).(*window)
-				if !ok || child == nil {
-					return 0
+				if child := w.h.NewWindow(req); child != nil {
+					return id(child.WebViewHandle())
 				}
-				return child.web
+				return 0
 			}),
 			method("webViewDidClose:", func(self id, _ objc.SEL, web id) {
 				if w := b().windowFor(self); w != nil {

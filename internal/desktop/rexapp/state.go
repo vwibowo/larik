@@ -120,6 +120,7 @@ type App struct {
 	closedBrowser    *savedBrowser
 	browserMenu      []browserMenuEntry
 	newTabMenu       *mygo.MenuItem
+	closePaneMenu    *mygo.MenuItem
 	appearanceMenus  map[string]*mygo.MenuItem
 	dbStore          *databaseStore
 	dbSecretsLoading bool
