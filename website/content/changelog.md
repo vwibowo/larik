@@ -9,6 +9,7 @@
 ### Fixed
 
 - Rebuilding or reinstalling Larik no longer ends live Desktop terminal sessions when the app reopens.
+- On macOS, a background service now owns Desktop terminal sessions so quitting the app does not end their shells and running programs.
 
 ## v0.41.0
 

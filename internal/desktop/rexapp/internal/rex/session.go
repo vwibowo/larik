@@ -139,13 +139,18 @@ func newSession(id string, o CreateOptions) (*session, error) {
 	return s, nil
 }
 
-// sessionEnv returns the environment of a session's shell: the server's,
-// without what other terminals set, and what terminal apps set.
+// sessionEnv returns the environment of a session's shell. When the window
+// supplies its environment, use it so a launchd-owned server still gives new
+// panes the same login environment as the window.
 func sessionEnv(id string, extra []string) []string {
 	secretVars := databaseEnvNames()
 	var env []string
 	hasLang := false
-	for _, kv := range os.Environ() {
+	source := extra
+	if source == nil {
+		source = os.Environ()
+	}
+	for _, kv := range source {
 		k, _, _ := strings.Cut(kv, "=")
 		switch {
 		case secretVars[k]:
@@ -172,12 +177,6 @@ func sessionEnv(id string, extra []string) []string {
 	)
 	if !hasLang {
 		env = append(env, "LANG=en_US.UTF-8")
-	}
-	for _, kv := range extra {
-		key, _, _ := strings.Cut(kv, "=")
-		if !secretVars[key] {
-			env = append(env, kv)
-		}
 	}
 	return env
 }

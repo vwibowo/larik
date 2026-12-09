@@ -230,7 +230,7 @@ func (a *App) startTerminalCommand(p *Pane, cols, rows int, command []string) {
 		cols, rows = 80, 24
 	}
 	dir := p.startDir
-	info, err := a.client.Create(rex.CreateOptions{Dir: dir, Cols: cols, Rows: rows, Command: command})
+	info, err := a.client.Create(rex.CreateOptions{Dir: dir, Cols: cols, Rows: rows, Command: command, Env: os.Environ()})
 	if err != nil {
 		log.Printf("creating a session: %v", err)
 		a.err = err.Error()
