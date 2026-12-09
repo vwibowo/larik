@@ -1,5 +1,11 @@
 # Go dependency audit — 2026-11-07
 
+## Upgrade follow-up — 2026-12-09
+
+Upgraded the Larik, website, and local MyGo modules with `go get -u ./...` and `go mod tidy`. The Larik module now changes 73 module requirements, including seven newly selected modules; the website changes one and MyGo changes five. The full test suites for Larik and MyGo pass, and the website builds.
+
+Three direct modules remain below the newest upstream version: `github.com/openai/openai-go/v3` stays at `v3.68.0` for plain-HTTP LAN compatibility; `github.com/dop251/goja` stays at its prior version because the newer parser changes reported syntax error locations; and `github.com/egoist/mygo` is a locally patched replacement, so changing its upstream version number alone would not upgrade its code. The inventory below records the earlier 2026-11-07 snapshot.
+
 Generated from `go list -m -u -json all` against the public Go module proxy. “Available” is the newest version reported by that command, not a recommendation to upgrade automatically. This is a version inventory; no dependency was changed.
 
 31 direct and 199 transitive modules are in the build list. 15 direct and 98 transitive modules have a newer version available.
