@@ -16,6 +16,9 @@ type File struct {
 	// PID is the process that has the session open, or 0 once it let go.
 	PID      int    `json:"pid,omitempty"`
 	FrontEnd string `json:"front_end,omitempty"` // "tui", "headless" or "serve"
+	// DesktopSession is the Desktop terminal session this process runs in.
+	// It lets Desktop reopen an interrupted agent conversation after a reboot.
+	DesktopSession string `json:"desktop_session,omitempty"`
 	// Tab is the larik desktop tab the process runs in, from TabEnv, so
 	// the window knows which session a new tab went on to open.
 	Tab     string    `json:"tab,omitempty"`
@@ -93,9 +96,10 @@ func Read(sessionPath string) (f File, ok bool) {
 
 // Writer keeps one session's status file up to date for this process.
 type Writer struct {
-	path     string
-	frontEnd string
-	tab      string
+	path           string
+	frontEnd       string
+	tab            string
+	desktopSession string
 
 	mu       sync.Mutex
 	last     Report
@@ -111,7 +115,7 @@ func NewWriter(sessionPath, frontEnd string) *Writer {
 	if sessionPath == "" {
 		return nil
 	}
-	return &Writer{path: Path(sessionPath), frontEnd: frontEnd, tab: os.Getenv(TabEnv)}
+	return &Writer{path: Path(sessionPath), frontEnd: frontEnd, tab: os.Getenv(TabEnv), desktopSession: os.Getenv("LARIK_DESKTOP_SESSION")}
 }
 
 // Set records r if it differs from the last report. Errors are dropped:
@@ -162,7 +166,7 @@ func (w *Writer) Release() {
 
 // write replaces the file in one rename, so a reader never sees half of it.
 func (w *Writer) write(pid int) {
-	data, err := json.Marshal(File{Report: w.last, PID: pid, FrontEnd: w.frontEnd, Tab: w.tab, Updated: time.Now().UTC(), Reported: w.reported, Usage: w.usage})
+	data, err := json.Marshal(File{Report: w.last, PID: pid, FrontEnd: w.frontEnd, Tab: w.tab, DesktopSession: w.desktopSession, Updated: time.Now().UTC(), Reported: w.reported, Usage: w.usage})
 	if err != nil {
 		return
 	}

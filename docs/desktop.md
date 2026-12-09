@@ -1,6 +1,8 @@
 # Larik Desktop
 
-`larik desktop` opens the pane-based app built with MyGo. It offers terminal, browser, Files, and Database panes. Tabs, splits, pane settings, and focus are saved and restored. Terminal sessions run in a separate local server so they can continue when the window closes.
+`larik desktop` opens the pane-based app built with MyGo. It offers terminal, browser, Files, and Database panes. Tabs, splits, pane settings, and focus are saved and restored. Terminal sessions run in a separate local server so they can continue when the window closes. If the server is gone after a computer restart, Desktop starts new shells in the panes' saved directories. A Larik conversation interrupted in a Desktop terminal resumes from its saved transcript in that pane; when it exits, the pane returns to a shell. Other programs, shell process state, and terminal scrollback do not return after a restart. Conversations that were closed normally stay closed.
+
+Rebuilding or reinstalling Larik does not stop a running session server, so live terminal sessions remain attached when Desktop reopens. The server keeps running its original build until all sessions are ended explicitly or the computer restarts. If a new Desktop build requires an incompatible server protocol, Desktop reports that mismatch instead of ending sessions automatically.
 
 Terminal panes use `libghostty-vt` for emulation. On macOS, `larik desktop --install` copies the matching library into the app bundle so the launcher and its session server can use it without a cache dependency. A custom shared library can be selected with `MYGO_GHOSTTY_VT`; it must provide the API expected by this build.
 

@@ -23,10 +23,11 @@ const scrollback = 8 << 20
 
 // session is a pseudo-terminal of the server and its shell.
 type session struct {
-	id      string
-	shell   string
-	created time.Time
-	p       *pty
+	id         string
+	shell      string
+	loginShell bool
+	created    time.Time
+	p          *pty
 
 	mu sync.Mutex
 	// vt is the session's screen, kept by the terminal emulator of the
@@ -95,7 +96,7 @@ func newSession(id string, o CreateOptions) (*session, error) {
 		return nil, err
 	}
 	s := &session{
-		id: id, shell: name, created: time.Now(), p: p,
+		id: id, shell: name, loginShell: len(o.Command) == 0, created: time.Now(), p: p,
 		clients: map[*attached]struct{}{},
 		cols:    cols, rows: rows, done: make(chan struct{}),
 	}
@@ -349,7 +350,7 @@ func (s *session) info() SessionInfo {
 	if fg <= 0 {
 		fg = in.PID
 	}
-	in.Idle = fg == in.PID
+	in.Idle = fg == in.PID && s.loginShell
 	p := inspect(fg)
 	in.Program, in.Args, in.Dir = p.programName(), p.args, p.dir
 	if in.Program == "" {

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Larik Desktop resumes interrupted Larik conversations in their terminal panes after a computer restart. Terminal panes reopen shells in their saved directories; running processes and terminal scrollback cannot survive a restart.
+
+### Fixed
+
+- Rebuilding or reinstalling Larik no longer ends live Desktop terminal sessions when the app reopens.
+
 ## v0.41.0
 
 <p class="release-meta"><time datetime="2026-12-07">December 7, 2026</time></p>

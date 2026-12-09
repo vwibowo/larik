@@ -297,6 +297,7 @@ func (s *Server) do(req Request) (any, error) {
 		}
 		return nil, nil
 	case "shutdown":
+		log.Print("larik desktop: session server shutdown requested")
 		go func() {
 			time.Sleep(50 * time.Millisecond)
 			s.shutdown()

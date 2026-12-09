@@ -48,10 +48,11 @@ func TestStatusFile(t *testing.T) {
 		t.Fatal("no file yet")
 	}
 	t.Setenv(TabEnv, "tab-1")
+	t.Setenv("LARIK_DESKTOP_SESSION", "terminal-1")
 	w := NewWriter(session, "tui")
 	w.Set(Report{State: Working})
 	f, ok := Read(session)
-	if !ok || f.PID != os.Getpid() || f.FrontEnd != "tui" || f.Tab != "tab-1" || !f.Running() || f.Current().State != Working {
+	if !ok || f.PID != os.Getpid() || f.FrontEnd != "tui" || f.Tab != "tab-1" || f.DesktopSession != "terminal-1" || !f.Running() || f.Current().State != Working {
 		t.Fatalf("after Set: %+v", f)
 	}
 	if info, err := os.Stat(Path(session)); err != nil || info.Mode().Perm() != 0o600 {

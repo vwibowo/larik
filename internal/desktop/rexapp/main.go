@@ -73,19 +73,6 @@ func (a *App) open() {
 	}
 	a.client = client
 	a.hello, err = client.Hello()
-	if err == nil && mygo.IsDev() && staleServer(a.hello) {
-		// A server a build before this one started runs that build's
-		// code: start one of this build's, ending its sessions.
-		if client, err = client.Restart(a.hello.PID); err == nil {
-			a.client = client
-			a.hello, err = client.Hello()
-		} else {
-			log.Print(err)
-			mygo.Dialog.Error("Larik Desktop could not restart its session server", err.Error())
-			mygo.App.Quit()
-			return
-		}
-	}
 	if err == nil && a.hello.Version != rex.ProtocolVersion {
 		a.err = "The session server is of another version of Larik Desktop: quit and end all sessions to restart it."
 	}
@@ -178,11 +165,4 @@ func (a *App) reset() {
 	a.sidebarSearch = ""
 	a.paletteOpen, a.hostOpen, a.renaming = false, false, nil
 	a.saveDue, a.quitting, a.lastSnapshot, a.title = false, false, "", ""
-}
-
-// staleServer reports whether the server runs another build of the app
-// than this one, as after mygo dev rebuilt it.
-func staleServer(h rex.Hello) bool {
-	exe, at := rex.Executable()
-	return h.Exe != exe || !h.ExeTime.Equal(at)
 }

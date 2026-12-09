@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
+	"larik/internal/config"
 	"larik/internal/desktop/rexapp/internal/filespane"
 	"larik/internal/desktop/rexapp/internal/rex"
 )
@@ -75,7 +76,10 @@ type Pane struct {
 	// restored tells that the session was made anew for a pane of a
 	// saved layout whose session was gone.
 	restored bool
-	startDir string
+	// resumedAgent returns this pane to a shell when its recovered Larik
+	// conversation exits.
+	resumedAgent bool
+	startDir     string
 }
 
 // App is the state of Larik Desktop's window.
@@ -215,6 +219,10 @@ func (a *App) newPane(dir string, cols, rows int) *Pane {
 // startTerminal turns an empty pane into a terminal without changing its
 // identity in its tab's split tree, focus history or zoom state.
 func (a *App) startTerminal(p *Pane, cols, rows int) {
+	a.startTerminalCommand(p, cols, rows, nil)
+}
+
+func (a *App) startTerminalCommand(p *Pane, cols, rows int, command []string) {
 	if p == nil || p.closed || !p.empty {
 		return
 	}
@@ -222,13 +230,14 @@ func (a *App) startTerminal(p *Pane, cols, rows int) {
 		cols, rows = 80, 24
 	}
 	dir := p.startDir
-	info, err := a.client.Create(rex.CreateOptions{Dir: dir, Cols: cols, Rows: rows})
+	info, err := a.client.Create(rex.CreateOptions{Dir: dir, Cols: cols, Rows: rows, Command: command})
 	if err != nil {
 		log.Printf("creating a session: %v", err)
 		a.err = err.Error()
 		info = rex.SessionInfo{ID: "", Exited: true}
 	}
 	p.empty, p.SID, p.info = false, info.ID, info
+	p.resumedAgent = len(command) > 0 && info.ID != ""
 	if p.info.Dir == "" {
 		p.info.Dir = dir
 	}
@@ -252,7 +261,8 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		}
 		return
 	}
-	p.stream = a.client.Stream(p.SID, cols, rows)
+	sid := p.SID
+	p.stream = a.client.Stream(sid, cols, rows)
 	p.stream.OnData = func(int) { p.lastData.Store(time.Now().UnixNano()) }
 	// The terminal's callbacks change the state on the main thread, in
 	// the window that made the pane, as long as it is open.
@@ -284,9 +294,18 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		},
 		OnExit: func(int) {
 			update(func() {
-				if !p.closed && !a.quitting {
-					a.closePane(p)
+				if p.closed || a.quitting || p.SID != sid {
+					return
 				}
+				if p.resumedAgent && p.term != nil {
+					cols, rows := p.term.Size()
+					old := p.term
+					p.SID, p.stream, p.term, p.empty, p.resumedAgent = "", nil, nil, true, false
+					old.Close()
+					a.startTerminal(p, cols, rows)
+					return
+				}
+				a.closePane(p)
 			})
 		},
 	})
@@ -849,6 +868,8 @@ func (a *App) restore() bool {
 		}
 	}
 	used := map[string]bool{}
+	var resumeAgents map[string]agentResume
+	loadedResumeAgents := false
 	var load func(s *savedNode, t *Tab, parent *Node) *Node
 	load = func(s *savedNode, t *Tab, parent *Node) *Node {
 		n := &Node{ID: a.id(), Parent: parent}
@@ -876,7 +897,23 @@ func (a *App) restore() bool {
 				if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 					dir, _ = os.UserHomeDir()
 				}
-				p = a.newPane(dir, s.Cols, s.Rows)
+				p = a.newEmptyPane(dir)
+				if !loadedResumeAgents {
+					resumeAgents = resumableAgentSessions(config.DataDir())
+					loadedResumeAgents = true
+				}
+				agent, ok := resumeAgents[s.SID]
+				agentExe, _ := os.Executable()
+				if ok && agentExe != "" {
+					if st, err := os.Stat(agent.Dir); err == nil && st.IsDir() {
+						p.startDir = agent.Dir
+						a.startTerminalCommand(p, s.Cols, s.Rows, []string{agentExe, "-resume", agent.ID})
+					} else {
+						a.startTerminal(p, s.Cols, s.Rows)
+					}
+				} else {
+					a.startTerminal(p, s.Cols, s.Rows)
+				}
 				if s.FontSize >= 6 && s.FontSize <= 40 {
 					p.fontSize = s.FontSize
 					font := termFont
