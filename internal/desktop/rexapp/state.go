@@ -84,16 +84,22 @@ type Pane struct {
 
 // App is the state of Larik Desktop's window.
 type App struct {
-	win               *mygo.Window
-	settingsWin       *mygo.Window
-	settingsSection   int
-	settingsSearch    string
-	settingsAgentName string
-	settingsError     string
-	settingsNotice    string
-	client            *rex.Client
-	hello             rex.Hello
-	err               string
+	win                    *mygo.Window
+	settingsWin            *mygo.Window
+	settingsSection        int
+	settingsSearch         string
+	settingsThemeSearch    string
+	settingsThemeLimit     int
+	settingsThemes         []themeChoice
+	settingsShortcutSearch string
+	settingsRecording      string
+	menuCommands           map[*command][]*mygo.MenuItem
+	settingsAgentName      string
+	settingsError          string
+	settingsNotice         string
+	client                 *rex.Client
+	hello                  rex.Hello
+	err                    string
 
 	tabs            []*Tab
 	active          int
@@ -253,8 +259,14 @@ func (a *App) attach(p *Pane, cols, rows int) {
 	}
 	font := termFont
 	font.Size = p.fontSize
+	light, dark := selectedTerminalThemes()
+	copyMode := terminal.CopyOnSelectNone
+	if prefs.CopyOnSelect {
+		copyMode = terminal.CopyOnSelectClipboard
+	}
+	scroll := terminal.ScrollMultiplier{Precision: prefs.ScrollSpeed, Discrete: 3 * prefs.ScrollSpeed}
 	if p.SID == "" {
-		term, err := terminal.New(terminal.Options{Conn: nopConn{}, Transparent: true, Font: font, Theme: lightTerm, DarkTheme: darkTerm})
+		term, err := terminal.New(terminal.Options{Conn: nopConn{}, Transparent: true, Font: font, Theme: light, DarkTheme: dark, CopyOnSelect: copyMode, ScrollMultiplier: scroll})
 		if err == nil {
 			term.Feed([]byte("\x1b[31mCould not start a session: " + a.err + "\x1b[0m\r\n"))
 			p.term = term
@@ -275,10 +287,22 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		}
 	}
 	term, err := terminal.New(terminal.Options{
-		Conn:        p.stream,
-		Font:        font,
-		Theme:       lightTerm,
-		DarkTheme:   darkTerm,
+		Conn:             p.stream,
+		Font:             font,
+		Theme:            light,
+		DarkTheme:        dark,
+		CopyOnSelect:     copyMode,
+		ScrollMultiplier: scroll,
+		OpenLink: func(link string) bool {
+			if !prefs.TerminalLinksInApp || !prefs.browserOn() || !(strings.HasPrefix(link, "https://") || strings.HasPrefix(link, "http://")) || !browserAllowed(link) {
+				return false
+			}
+			a.laterService(func() {
+				t := a.newTab(a.currentDir())
+				a.startBrowserSaved(t.Focus, &savedBrowser{URL: link})
+			})
+			return true
+		},
 		Transparent: true,
 		OnTitle: func(title string) {
 			update(func() { p.title = title })
@@ -341,6 +365,9 @@ func (a *App) newTab(dir string) *Tab {
 	p.Tab, p.Node = t, t.Root
 	t.setFocus(p)
 	at := min(a.active+1, len(a.tabs))
+	if prefs.NewTabPlacement == "end" {
+		at = len(a.tabs)
+	}
 	a.tabs = slices.Insert(a.tabs, at, t)
 	a.active = at
 	a.focusReq = p
@@ -374,6 +401,9 @@ func (a *App) split(vertical bool) {
 	right := &Node{ID: a.id(), Pane: p, Parent: n}
 	old.Node, p.Node = left, right
 	n.Pane, n.A, n.B, n.Vertical, n.Ratio = nil, left, right, vertical, 0.5
+	if prefs.EqualizeOnSplit {
+		equalizeNode(t.Root)
+	}
 	t.setFocus(p)
 	a.focusReq = p
 	a.changed()
@@ -578,6 +608,11 @@ func (a *App) equalize() {
 	if t == nil {
 		return
 	}
+	equalizeNode(t.Root)
+	a.changed()
+}
+
+func equalizeNode(root *Node) {
 	var walk func(n *Node) (cols, rows int)
 	walk = func(n *Node) (int, int) {
 		if n.Pane != nil {
@@ -592,8 +627,7 @@ func (a *App) equalize() {
 		n.Ratio = float32(ac) / float32(ac+bc)
 		return ac + bc, max(ar, br)
 	}
-	walk(t.Root)
-	a.changed()
+	walk(root)
 }
 
 func (a *App) toggleZoom() {
@@ -898,7 +932,7 @@ func (a *App) restore() bool {
 					dir, _ = os.UserHomeDir()
 				}
 				p = a.newEmptyPane(dir)
-				if !loadedResumeAgents {
+				if !loadedResumeAgents && prefs.resumeAgentsOn() {
 					resumeAgents = resumableAgentSessions(config.DataDir())
 					loadedResumeAgents = true
 				}

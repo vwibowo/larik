@@ -75,9 +75,12 @@ func (a *App) updateBrowserMenu() {
 		}
 	}
 	if runtime.GOOS != "darwin" && a.newTabMenu != nil {
-		accel := cmdNewTab.Accel
-		if on {
+		accel := effectiveAccel(&cmdNewTab)
+		if on && prefs.Shortcuts[cmdNewTab.Title] == "" {
 			accel = "Ctrl+T"
+		}
+		if a.settingsRecording != "" {
+			accel = ""
 		}
 		if a.newTabMenu.Accelerator != accel {
 			a.newTabMenu.SetAccelerator(accel)
@@ -113,7 +116,7 @@ func (a *App) updateBrowserMenu() {
 
 var (
 	cmdNewTab = command{Title: "New Tab", Accel: "CmdOrCtrl+T", Keys: "⌘T", Other: ctrlShift(ui.KeyT), Run: func(a *App) {
-		if a.focusedBrowser() != nil {
+		if a.focusedBrowser() != nil && prefs.browserOn() {
 			a.newBrowserTab()
 		} else {
 			a.newTab(a.currentDir())
@@ -266,9 +269,14 @@ func (s shortcut) String() string {
 // menu builds the menu bar, whose items run commands in the window.
 func (a *App) menu() *mygo.Menu {
 	item := func(cmd *command) *mygo.MenuItem {
-		return &mygo.MenuItem{Label: cmd.Title, Accelerator: cmd.Accel, Click: func(*mygo.MenuItem, *mygo.Window) {
+		it := &mygo.MenuItem{Label: cmd.Title, Accelerator: effectiveAccel(cmd), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.run(cmd)
 		}}
+		if a.menuCommands == nil {
+			a.menuCommands = map[*command][]*mygo.MenuItem{}
+		}
+		a.menuCommands[cmd] = append(a.menuCommands[cmd], it)
+		return it
 	}
 	a.newTabMenu = item(&cmdNewTab)
 	a.closePaneMenu = item(&cmdClosePane)
@@ -305,6 +313,11 @@ func (a *App) menu() *mygo.Menu {
 		{Role: mygo.RoleServices}, mygo.Separator(), {Role: mygo.RoleHide},
 		{Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(), {Role: mygo.RoleQuit},
 	}}
+	viewSettings := &mygo.MenuItem{Label: "Settings…", Hidden: runtime.GOOS == "darwin", Click: func(*mygo.MenuItem, *mygo.Window) { a.run(&cmdSettings) }}
+	if runtime.GOOS != "darwin" {
+		viewSettings.Accelerator = effectiveAccel(&cmdSettings)
+		a.menuCommands[&cmdSettings] = append(a.menuCommands[&cmdSettings], viewSettings)
+	}
 	return mygo.NewMenu([]*mygo.MenuItem{
 		appMenu,
 		{Label: "Shell", Submenu: []*mygo.MenuItem{
@@ -331,12 +344,7 @@ func (a *App) menu() *mygo.Menu {
 			item(&cmdClear),
 		}},
 		{Label: "View", Submenu: []*mygo.MenuItem{
-			{Label: "Settings…", Accelerator: func() string {
-				if runtime.GOOS != "darwin" {
-					return cmdSettings.Accel
-				}
-				return ""
-			}(), Hidden: runtime.GOOS == "darwin", Click: func(*mygo.MenuItem, *mygo.Window) { a.run(&cmdSettings) }},
+			viewSettings,
 			mygo.Separator(),
 			item(&cmdPalette),
 			item(&cmdPalette2),
@@ -515,7 +523,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		if c.Shortcut(0, ui.KeyT) {
 			a.later(c, func() { a.startTerminal(p, 0, 0) })
 		}
-		if c.Shortcut(0, ui.KeyB) {
+		if prefs.browserOn() && c.Shortcut(0, ui.KeyB) {
 			a.later(c, func() { a.startBrowser(p) })
 		}
 		if c.Shortcut(0, ui.KeyF) {
@@ -535,16 +543,30 @@ func (a *App) shortcuts(c *ui.Context) {
 		a.cycleTab(-1)
 	}
 	if runtime.GOOS != "windows" {
+		for _, cmd := range commands {
+			if len(a.menuCommands[cmd]) > 0 {
+				continue
+			}
+			if acc := prefs.Shortcuts[cmd.Title]; acc != "" {
+				if mods, key, ok := parseCustomShortcut(acc); ok && c.Shortcut(mods, key) {
+					a.later(c, func() { cmd.Run(a) })
+				}
+			}
+		}
 		return
 	}
 	for _, cmd := range commands {
-		if a.focusedBrowser() != nil {
+		if a.focusedBrowser() != nil && prefs.Shortcuts[cmd.Title] == "" {
 			switch cmd {
 			case &cmdNewTab, &cmdRenameTab, &cmdFocusLeft, &cmdFocusRight, &cmdBigger, &cmdSmaller, &cmdActualSize:
 				continue // the browser handled these keys above
 			}
 		}
-		if cmd.Other != (shortcut{}) && c.Shortcut(cmd.Other.Mods, cmd.Other.Key) {
+		if acc := prefs.Shortcuts[cmd.Title]; acc != "" {
+			if mods, key, ok := parseCustomShortcut(acc); ok && c.Shortcut(mods, key) {
+				a.later(c, func() { cmd.Run(a) })
+			}
+		} else if cmd.Other != (shortcut{}) && c.Shortcut(cmd.Other.Mods, cmd.Other.Key) {
 			a.later(c, func() { cmd.Run(a) })
 		}
 	}
@@ -590,7 +612,7 @@ func (a *App) paletteItems() []paletteItem {
 			continue
 		}
 		cmd := cmd
-		items = append(items, paletteItem{title: cmd.Title, keys: cmd.Keys, glyph: "command", run: func() { cmd.Run(a) }})
+		items = append(items, paletteItem{title: cmd.Title, keys: effectiveKeys(cmd), glyph: "command", run: func() { cmd.Run(a) }})
 	}
 	return items
 }

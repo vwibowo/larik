@@ -193,10 +193,10 @@ var closeRed = ui.Hex("#c42b1c")
 // tip is the tooltip of a button that runs a command: its label and its
 // keys.
 func tip(label string, cmd *command) string {
-	if cmd.Keys == "" {
+	if effectiveKeys(cmd) == "" {
 		return label
 	}
-	return label + "  " + cmd.Keys
+	return label + "  " + effectiveKeys(cmd)
 }
 
 // iconButton is a borderless button of an icon, with a face on hover;

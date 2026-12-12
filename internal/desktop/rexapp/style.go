@@ -136,3 +136,18 @@ var darkTerm = &terminal.Theme{
 		ui.Hex("#8ec5ff"), ui.Hex("#d7a8f2"), ui.Hex("#7fe3ea"), ui.Hex("#ffffff"),
 	},
 }
+
+func selectedTerminalThemes() (*terminal.Theme, *terminal.Theme) {
+	light, dark := lightTerm, darkTerm
+	if prefs.LightTerminalTheme != "" {
+		if theme, err := terminal.GhosttyTheme(prefs.LightTerminalTheme); err == nil {
+			light = theme
+		}
+	}
+	if prefs.DarkTerminalTheme != "" {
+		if theme, err := terminal.GhosttyTheme(prefs.DarkTerminalTheme); err == nil {
+			dark = theme
+		}
+	}
+	return light, dark
+}

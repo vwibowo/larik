@@ -42,10 +42,17 @@ func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 					})
 					ui.Column(c).Gap(4).Children(func() {
 						for i, choice := range paneChoices {
+							if i == 1 && !prefs.browserOn() {
+								continue
+							}
 							a.paneChoice(c, k, t, p, i, choice.name, choice.detail, choice.glyph)
 						}
 					})
-					ui.Text(c, "Enter or T for Terminal · B for Browser · F for Files · D for Database").FontSize(11).TextColor(k.textFaint).
+					hint := "Enter or T for Terminal · B for Browser · F for Files · D for Database"
+					if !prefs.browserOn() {
+						hint = "Enter or T for Terminal · F for Files · D for Database"
+					}
+					ui.Text(c, hint).FontSize(11).TextColor(k.textFaint).
 						TextAlign(ui.Center).FillWidth().Margin(6, 0, 0, 0)
 				})
 			})

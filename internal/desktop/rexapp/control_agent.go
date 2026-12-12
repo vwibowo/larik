@@ -188,6 +188,9 @@ func (a *App) controlOpen(request controlRequest) controlResponse {
 	if request.Kind == "browser" && request.URL != "" && !browserAllowed(browserURL(request.URL)) {
 		return controlResponse{Error: "invalid browser URL"}
 	}
+	if request.Kind == "browser" && !prefs.browserOn() {
+		return controlResponse{Error: "Browser is disabled in Desktop Settings"}
+	}
 	dir := request.Dir
 	if dir == "" {
 		dir = a.currentDir()

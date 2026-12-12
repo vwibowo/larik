@@ -9,19 +9,28 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
 
-var settingsSections = []string{"Window", "Appearance", "Terminal", "Browser", "Files", "Database", "Agents"}
-var settingsGroups = []string{"General", "General", "Panes", "Panes", "Panes", "Panes", "Integrations"}
+var settingsSections = []string{"App", "Themes", "Terminal", "Workspace", "Browser", "Files", "Database", "Agents", "Keyboard Shortcuts"}
+var settingsGroups = []string{"General", "General", "Terminal", "Workspace", "Browser & Files", "Browser & Files", "Browser & Files", "Agents", "Keyboard & Advanced"}
 var settingsKeywords = []string{
-	"window blur translucent transparent background",
-	"appearance theme system light dark",
-	"terminal font text size",
-	"browser zoom downloads cookies website data",
+	"window blur translucent transparent background sidebar",
+	"appearance theme system light dark ghostty color palette",
+	"terminal font text size copy selection scroll speed agent resume restore",
+	"tab placement after current end split equalize",
+	"browser enable search engine duckduckgo google bing terminal links downloads prompt zoom cookies website data",
 	"files hidden ignored wrap preview",
 	"database rows page schema object sidebar",
 	"agents skills codex claude install integration grant access",
+	"keyboard shortcut keys commands reset customize binding",
+}
+
+type themeChoice struct {
+	name  string
+	theme *terminal.Theme
+	dark  bool
 }
 
 func (a *App) openSettings() {
@@ -33,8 +42,8 @@ func (a *App) openSettings() {
 		a.settingsWin.Focus()
 		return
 	}
-	opts := mygo.WindowOptions{Title: "Settings", Width: 920, Height: 630,
-		MinWidth: 700, MinHeight: 500, MaxWidth: 1100, MaxHeight: 800,
+	opts := mygo.WindowOptions{Title: "Settings", Width: 1000, Height: 700,
+		MinWidth: 700, MinHeight: 500, MaxWidth: 1400, MaxHeight: 950,
 		DisableFullScreen: true, Hidden: true, StateKey: "settings-v3", Transparent: true,
 		Vibrancy: windowVibrancy(), Content: ui.View(a.settingsView)}
 	if runtime.GOOS == "darwin" {
@@ -47,6 +56,8 @@ func (a *App) openSettings() {
 	w.OnBlur(func() { a.keepMainVibrant(false) })
 	w.OnClosed(func() {
 		a.keepMainVibrant(false)
+		a.settingsRecording = ""
+		a.refreshMenuShortcuts()
 		if a.settingsWin == w {
 			a.settingsWin = nil
 		}
@@ -95,48 +106,52 @@ func (a *App) settingsView(c *ui.Context) {
 						}
 					}
 				})
-			group, visible := "", 0
-			for i, title := range settingsSections {
-				if !settingsMatches(i, a.settingsSearch) {
-					continue
-				}
-				visible++
-				currentGroup := settingsGroups[i]
-				if a.settingsSearch != "" {
-					currentGroup = "Results"
-				}
-				if currentGroup != group {
-					group = currentGroup
-					ui.Text(c, group).FontSize(11).Bold().TextColor(t.TextMuted).Padding(18, 8, 6, 8)
-				}
-				row := ui.Box(c.Key("settings-section-"+title)).FillWidth().Padding(7, 10).
-					Radius(6).Focusable().Role(ui.RoleButton).Label(title)
-				if i == a.settingsSection {
-					if t.Dark {
-						row.Background(ui.Hex("#20568e"))
-					} else {
-						row.Background(ui.Hex("#c7dcf7"))
+			ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+				group, visible := "", 0
+				for i, title := range settingsSections {
+					if !settingsMatches(i, a.settingsSearch) {
+						continue
 					}
-				} else if row.Hovered() {
-					row.Background(t.Text.Alpha(0.07))
-				}
-				row.Children(func() {
-					color := t.Text
-					if i == a.settingsSection && t.Dark {
-						color = ui.Hex("#ffffff")
+					visible++
+					currentGroup := settingsGroups[i]
+					if a.settingsSearch != "" {
+						currentGroup = "Results"
 					}
-					ui.Text(c, title).FontSize(13).FontWeight(550).TextColor(color)
-				})
-				if row.Clicked() {
-					a.settingsSection = i
+					if currentGroup != group {
+						group = currentGroup
+						ui.Text(c, group).FontSize(11).Bold().TextColor(t.TextMuted).Padding(18, 8, 6, 8)
+					}
+					row := ui.Box(c.Key("settings-section-"+title)).FillWidth().Padding(7, 10).
+						Radius(6).Focusable().Role(ui.RoleButton).Label(title)
+					if i == a.settingsSection {
+						if t.Dark {
+							row.Background(ui.Hex("#20568e"))
+						} else {
+							row.Background(ui.Hex("#c7dcf7"))
+						}
+					} else if row.Hovered() {
+						row.Background(t.Text.Alpha(0.07))
+					}
+					row.Children(func() {
+						color := t.Text
+						if i == a.settingsSection && t.Dark {
+							color = ui.Hex("#ffffff")
+						}
+						ui.Text(c, title).FontSize(13).FontWeight(550).TextColor(color)
+					})
+					if row.Clicked() {
+						a.settingsSection = i
+					}
 				}
-			}
-			if visible == 0 {
-				settingsHint(c, "No matching settings")
-			}
+				if visible == 0 {
+					settingsHint(c, "No matching settings")
+				}
+			})
 		})
 		ui.Scroll(c).Grow(1).FillHeight().MinWidth(0).Children(func() {
 			ui.Column(c).FillWidth().Padding(20, 28).Gap(16).Children(func() {
+				ui.Text(c, "Settings").FontSize(17).Bold()
+				ui.Text(c, settingsSections[a.settingsSection]).FontSize(12).Bold().TextColor(t.TextMuted)
 				switch a.settingsSection {
 				case 0:
 					a.windowSettings(c)
@@ -145,13 +160,17 @@ func (a *App) settingsView(c *ui.Context) {
 				case 2:
 					a.terminalSettings(c)
 				case 3:
-					a.browserSettings(c)
+					a.workspaceSettings(c)
 				case 4:
-					a.filesSettings(c)
+					a.browserSettings(c)
 				case 5:
-					a.databaseSettings(c)
+					a.filesSettings(c)
 				case 6:
+					a.databaseSettings(c)
+				case 7:
 					a.agentSettings(c)
+				case 8:
+					a.shortcutSettings(c)
 				}
 				if a.settingsError != "" {
 					ui.Text(c, a.settingsError).FontSize(12).TextColor(t.Danger)
@@ -233,13 +252,100 @@ func (a *App) windowSettings(c *ui.Context) {
 
 func (a *App) appearanceSettings(c *ui.Context) {
 	settingsGroup(c, "", func() {
-		settingsRow(c, "Theme", "Choose the app’s color scheme.", func() {
+		settingsRow(c, "Appearance", "Choose the app’s color scheme.", func() {
 			appearance := map[string]string{"": "System", "light": "Light", "dark": "Dark"}[prefs.Appearance]
 			if ui.Select(c.Key("appearance"), &appearance, []string{"System", "Light", "Dark"}).Width(150).Changed() {
 				v := map[string]string{"System": "", "Light": "light", "Dark": "dark"}[appearance]
 				a.setAppearance(v)
 			}
 		})
+	})
+	settingsGroup(c, "Terminal themes", func() {
+		settingsRow(c, "Search themes", "Bundled Ghostty themes and themes installed in your Ghostty folder.", func() {
+			ui.SearchField(c.Key("theme-search"), &a.settingsThemeSearch).Width(210).Placeholder("Search themes")
+		})
+		settingsDivider(c)
+		a.themeGallery(c, false)
+		settingsDivider(c)
+		a.themeGallery(c, true)
+	})
+}
+
+func (a *App) themeGallery(c *ui.Context, dark bool) {
+	if a.settingsThemes == nil {
+		for _, name := range terminal.GhosttyThemes() {
+			th, err := terminal.GhosttyTheme(name)
+			if err != nil {
+				continue
+			}
+			isDark := 299*int(th.Background.R)+587*int(th.Background.G)+114*int(th.Background.B) < 128000
+			a.settingsThemes = append(a.settingsThemes, themeChoice{name, th, isDark})
+		}
+		if a.settingsThemes == nil {
+			a.settingsThemes = []themeChoice{}
+		}
+	}
+	label, selected := "Light themes", &prefs.LightTerminalTheme
+	if dark {
+		label, selected = "Dark themes", &prefs.DarkTerminalTheme
+	}
+	ui.Column(c).Padding(12, 16).Gap(9).Children(func() {
+		ui.Text(c, label).FontSize(12).Bold()
+		shown, available := 0, 0
+		limit := a.settingsThemeLimit
+		if limit == 0 {
+			limit = 24
+		}
+		ui.Grid(c).Columns(3).Gap(8).FillWidth().Children(func() {
+			choices := append([]themeChoice{{name: "Larik default", theme: lightTerm}}, a.settingsThemes...)
+			if dark {
+				choices[0].theme = darkTerm
+				choices[0].dark = true
+			}
+			for _, choice := range choices {
+				name, theme := choice.name, choice.theme
+				if a.settingsThemeSearch != "" && !strings.Contains(strings.ToLower(name), strings.ToLower(a.settingsThemeSearch)) {
+					continue
+				}
+				if name != "Larik default" && choice.dark != dark {
+					continue
+				}
+				available++
+				if shown >= limit {
+					continue
+				}
+				shown++
+				value := name
+				if value == "Larik default" {
+					value = ""
+				}
+				card := ui.Column(c.Key(label + name)).Padding(8).Gap(5).Radius(7).Background(theme.Background).BorderWidth(1).BorderColor(c.Theme().Border).Focusable().Role(ui.RoleButton).Label(name)
+				if *selected == value {
+					card.BorderWidth(2).BorderColor(ui.Hex("#0a84ff"))
+				}
+				card.Children(func() {
+					ui.Text(c, name).FontSize(11).TextColor(theme.Foreground).SingleLine().Ellipsis("…")
+					for row := 0; row < 2; row++ {
+						ui.Row(c).Gap(2).Children(func() {
+							for _, color := range theme.Palette[row*8 : row*8+8] {
+								ui.Box(c).Size(8, 8).Radius(2).Background(color)
+							}
+						})
+					}
+				})
+				if card.Clicked() {
+					*selected = value
+					a.applyTerminalSettings()
+					a.savePreferences()
+				}
+			}
+		})
+		if shown == 0 {
+			settingsHint(c, "No matching themes")
+		}
+		if available > shown && ui.Button(c.Key("more-"+label), fmt.Sprintf("Show more (%d remaining)", available-shown)).Clicked() {
+			a.settingsThemeLimit = limit + 24
+		}
 	})
 }
 
@@ -254,11 +360,80 @@ func (a *App) terminalSettings(c *ui.Context) {
 				ui.Text(c, fmt.Sprintf("%.1f pt", prefs.FontSize)).FontSize(12)
 			})
 		})
+		settingsDivider(c)
+		settingsRow(c, "Copy on selection", "Copy terminal text when selection ends.", func() {
+			if ui.Switch(c.Key("copy-on-select"), &prefs.CopyOnSelect).Changed() {
+				a.applyTerminalSettings()
+				a.savePreferences()
+			}
+		})
+		settingsDivider(c)
+		settingsRow(c, "Scroll speed", "Adjust wheel and trackpad scrolling.", func() {
+			value := float64(prefs.ScrollSpeed)
+			if ui.Slider(c.Key("scroll-speed"), &value, 0.25, 4).Width(160).Changed() {
+				prefs.ScrollSpeed = float32(value)
+				a.applyTerminalSettings()
+				a.savePreferences()
+			}
+			ui.Text(c, fmt.Sprintf("%.1f×", prefs.ScrollSpeed)).FontSize(12)
+		})
+		settingsDivider(c)
+		settingsRow(c, "Resume agent conversations after restart", "Recover interrupted Larik conversations after a computer restart. Live sessions remain attached after a normal Quit.", func() {
+			v := prefs.resumeAgentsOn()
+			if ui.Switch(c.Key("resume-agents"), &v).Changed() {
+				prefs.ResumeAgents = &v
+				a.savePreferences()
+			}
+		})
 	})
 	settingsHint(c, "Use View ▸ Bigger Text or Smaller Text to adjust the focused terminal.")
 }
 
+func (a *App) workspaceSettings(c *ui.Context) {
+	settingsGroup(c, "Tabs and splits", func() {
+		settingsRow(c, "New tab placement", "Place a new tab after the current tab or at the end.", func() {
+			choice := map[string]string{"after-current": "After current", "end": "At end"}[prefs.NewTabPlacement]
+			if ui.Select(c.Key("tab-placement"), &choice, []string{"After current", "At end"}).Width(140).Changed() {
+				prefs.NewTabPlacement = map[string]string{"After current": "after-current", "At end": "end"}[choice]
+				a.savePreferences()
+			}
+		})
+		settingsDivider(c)
+		settingsRow(c, "Equalize splits on create", "Make every split in the tab equal when creating a new pane.", func() {
+			if ui.Switch(c.Key("equalize-splits"), &prefs.EqualizeOnSplit).Changed() {
+				a.savePreferences()
+			}
+		})
+	})
+}
+
 func (a *App) browserSettings(c *ui.Context) {
+	settingsGroup(c, "Browsing", func() {
+		settingsRow(c, "Enable Browser", "Show Browser as a choice for new panes. Existing browser panes stay available.", func() {
+			v := prefs.browserOn()
+			if ui.Switch(c.Key("browser-enabled"), &v).Changed() {
+				prefs.BrowserEnabled = &v
+				a.savePreferences()
+				if a.win != nil {
+					a.win.Invalidate()
+				}
+			}
+		})
+		settingsDivider(c)
+		settingsRow(c, "Default search engine", "Used when the address bar contains search terms.", func() {
+			choice := map[string]string{"duckduckgo": "DuckDuckGo", "google": "Google", "bing": "Bing"}[prefs.SearchEngine]
+			if ui.Select(c.Key("search-engine"), &choice, []string{"DuckDuckGo", "Google", "Bing"}).Width(150).Changed() {
+				prefs.SearchEngine = map[string]string{"DuckDuckGo": "duckduckgo", "Google": "google", "Bing": "bing"}[choice]
+				a.savePreferences()
+			}
+		})
+		settingsDivider(c)
+		settingsRow(c, "Open terminal links in Larik", "Command-click a web link in a terminal to open a new Browser tab.", func() {
+			if ui.Switch(c.Key("terminal-links"), &prefs.TerminalLinksInApp).Changed() {
+				a.savePreferences()
+			}
+		})
+	})
 	settingsGroup(c, "New browser panes", func() {
 		settingsRow(c, "Default zoom", "Initial page scale.", func() {
 			zoom := strconv.Itoa(int(prefs.BrowserZoom*100+0.5)) + "%"
@@ -294,6 +469,12 @@ func (a *App) browserSettings(c *ui.Context) {
 					a.savePreferences()
 				}
 			})
+		})
+		settingsDivider(c)
+		settingsRow(c, "Ask where to save downloads", "Show a save dialog for every browser download.", func() {
+			if ui.Switch(c.Key("ask-downloads"), &prefs.AskDownloadLocation).Changed() {
+				a.savePreferences()
+			}
 		})
 	})
 	settingsGroup(c, "Website data", func() {
@@ -430,6 +611,83 @@ func (a *App) agentSettings(c *ui.Context) {
 		})
 		settingsDivider(c)
 		settingsRow(c, "4. Grant access", "Ask the agent to use Larik Desktop. Its first control command asks you to allow access in Desktop. Revoke it with larik desktop control --agent NAME access revoke.", func() {})
+	})
+}
+
+func (a *App) shortcutSettings(c *ui.Context) {
+	settingsGroup(c, "Commands", func() {
+		settingsRow(c, "Search shortcuts", "Choose a command, then press a Command or Control key combination.", func() {
+			ui.SearchField(c.Key("shortcut-search"), &a.settingsShortcutSearch).Width(220).Placeholder("Search commands")
+		})
+		settingsDivider(c)
+		settingsRow(c, "Reset all shortcuts", "Restore Larik’s default bindings.", func() {
+			if ui.Button(c.Key("shortcuts-reset-all"), "Reset all").Clicked() {
+				prefs.Shortcuts = nil
+				a.settingsRecording = ""
+				a.refreshMenuShortcuts()
+				a.savePreferences()
+			}
+		})
+		for _, cmd := range shortcutCommandList() {
+			if a.settingsShortcutSearch != "" && !strings.Contains(strings.ToLower(cmd.Title+" "+effectiveKeys(cmd)), strings.ToLower(a.settingsShortcutSearch)) {
+				continue
+			}
+			settingsDivider(c)
+			cmd := cmd
+			settingsRow(c, cmd.Title, "", func() {
+				ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
+					label := effectiveKeys(cmd)
+					if label == "" {
+						label = "Add shortcut"
+					}
+					if a.settingsRecording == cmd.Title {
+						label = "Press keys…"
+					}
+					recorder := ui.ButtonBase(c.Key("record-"+cmd.Title)).Padding(5, 10).Radius(6).Background(c.Theme().Surface).Focusable().Role(ui.RoleButton).Label("Change shortcut for " + cmd.Title)
+					recorder.Children(func() { ui.Text(c, label).FontSize(11) })
+					if recorder.Clicked() {
+						a.settingsRecording = cmd.Title
+						a.settingsError = ""
+						a.refreshMenuShortcuts()
+						recorder.Focus()
+					}
+					recorder.HandleInput(func(ev ui.InputEvent) bool {
+						if a.settingsRecording != cmd.Title || ev.Kind != ui.InputKeyDown {
+							return false
+						}
+						if ev.Key == ui.KeyEscape {
+							a.settingsRecording = ""
+							a.refreshMenuShortcuts()
+							return true
+						}
+						acc, err := capturedShortcut(ev.Mods, ev.Key)
+						if err == nil {
+							if other := a.shortcutConflict(cmd, acc); other != "" {
+								err = fmt.Errorf("Shortcut already used by %s", other)
+							}
+						}
+						if err != nil {
+							a.settingsError = err.Error()
+							return true
+						}
+						if prefs.Shortcuts == nil {
+							prefs.Shortcuts = map[string]string{}
+						}
+						prefs.Shortcuts[cmd.Title] = acc
+						a.settingsRecording, a.settingsError = "", ""
+						a.refreshMenuShortcuts()
+						a.savePreferences()
+						return true
+					})
+					if prefs.Shortcuts[cmd.Title] != "" && ui.Button(c.Key("reset-"+cmd.Title), "Reset").Clicked() {
+						delete(prefs.Shortcuts, cmd.Title)
+						a.settingsRecording = ""
+						a.refreshMenuShortcuts()
+						a.savePreferences()
+					}
+				})
+			})
+		}
 	})
 }
 

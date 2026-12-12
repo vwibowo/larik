@@ -123,6 +123,15 @@ func releaseDownloadPath(path string) {
 	downloadNames.Unlock()
 }
 
+func browserDownloadDestination(ask bool, folder, suggested string, choose func(string) (string, error)) (path string, canceled bool, err error) {
+	if ask {
+		path, err = choose(suggested)
+		return path, path == "" || err != nil, err
+	}
+	path, err = downloadPath(folder, suggested)
+	return path, false, err
+}
+
 func (p *Pane) browserSnapshot() *savedBrowser {
 	if p.browser == nil {
 		return nil
@@ -216,7 +225,14 @@ func (a *App) bindBrowserView(p *Pane, tab *browserTab, v *mygo.WebView) {
 	page.SetZoomFactor(tab.zoom)
 	a.configureBrowserPage(p, tab, page)
 	page.OnWillDownload(func(e *mygo.DownloadEvent) {
-		if path, err := downloadPath(tab.downloadFolder, e.SuggestedName); err == nil && path != "" {
+		path, canceled, err := browserDownloadDestination(prefs.AskDownloadLocation, tab.downloadFolder, e.SuggestedName, func(name string) (string, error) {
+			return mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: a.win, Title: "Save download", DefaultPath: name})
+		})
+		if canceled {
+			e.PreventDefault()
+			return
+		}
+		if err == nil && path != "" {
 			e.Path = path
 		} else if err != nil {
 			tab.downloadText = "Download folder unavailable; using Downloads"
@@ -379,7 +395,11 @@ func browserURL(input string) string {
 		}
 		return scheme + input
 	}
-	return "https://duckduckgo.com/?q=" + url.QueryEscape(input)
+	base := map[string]string{"google": "https://www.google.com/search?q=", "bing": "https://www.bing.com/search?q="}[prefs.SearchEngine]
+	if base == "" {
+		base = "https://duckduckgo.com/?q="
+	}
+	return base + url.QueryEscape(input)
 }
 
 func (a *App) browserNavigate(p *Pane) {
@@ -700,7 +720,7 @@ func (a *App) browserTabStrip(c *ui.Context, k *colors, p *Pane) {
 				}
 			}
 		})
-		if browserButton(c, k, "+", "New browser tab", false).Clicked() {
+		if prefs.browserOn() && browserButton(c, k, "+", "New browser tab", false).Clicked() {
 			a.later(c, func() { a.openBrowserTab(p) })
 		}
 	})
@@ -774,7 +794,7 @@ func (a *App) browserShortcuts(c *ui.Context) {
 	if c.Shortcut(0, ui.KeyEscape) && page.IsLoading() {
 		page.Stop()
 	}
-	if c.Shortcut(cmd|ui.Shift, ui.KeyR) {
+	if prefs.Shortcuts[cmdRenameTab.Title] == "" && c.Shortcut(cmd|ui.Shift, ui.KeyR) {
 		page.ReloadIgnoringCache()
 	}
 	if c.Shortcut(cmd, ui.KeyF) {
@@ -794,15 +814,15 @@ func (a *App) browserShortcuts(c *ui.Context) {
 			page.GoForward()
 		}
 	} else {
-		if c.Shortcut(ui.Alt, ui.KeyLeft) {
+		if prefs.Shortcuts[cmdFocusLeft.Title] == "" && c.Shortcut(ui.Alt, ui.KeyLeft) {
 			page.GoBack()
 		}
-		if c.Shortcut(ui.Alt, ui.KeyRight) {
+		if prefs.Shortcuts[cmdFocusRight.Title] == "" && c.Shortcut(ui.Alt, ui.KeyRight) {
 			page.GoForward()
 		}
 	}
 	if runtime.GOOS == "windows" {
-		if c.Shortcut(cmd, ui.KeyT) {
+		if prefs.browserOn() && prefs.Shortcuts[cmdNewTab.Title] == "" && c.Shortcut(cmd, ui.KeyT) {
 			a.later(c, func() { a.newBrowserTab() })
 		}
 		if c.Shortcut(cmd, ui.KeyW) {
@@ -811,19 +831,22 @@ func (a *App) browserShortcuts(c *ui.Context) {
 		if c.Shortcut(cmd, ui.KeyP) {
 			page.Print()
 		}
-		if c.Shortcut(cmd, ui.KeyEqual) {
+		if prefs.Shortcuts[cmdBigger.Title] == "" && c.Shortcut(cmd, ui.KeyEqual) {
 			a.browserZoom(0.1)
 		}
-		if c.Shortcut(cmd, ui.KeyMinus) {
+		if prefs.Shortcuts[cmdSmaller.Title] == "" && c.Shortcut(cmd, ui.KeyMinus) {
 			a.browserZoom(-0.1)
 		}
-		if c.Shortcut(cmd, ui.Key0) {
+		if prefs.Shortcuts[cmdActualSize.Title] == "" && c.Shortcut(cmd, ui.Key0) {
 			a.browserZoom(0)
 		}
 	}
 }
 
 func (a *App) newBrowserTab() {
+	if !prefs.browserOn() {
+		return
+	}
 	if runtime.GOOS == "darwin" {
 		if p := a.focusedBrowser(); p != nil {
 			a.openBrowserTab(p)
