@@ -2,7 +2,7 @@
 
 `larik desktop` opens the pane-based app built with MyGo. It offers terminal, browser, Files, and Database panes. Tabs, splits, pane settings, and focus are saved and restored. Terminal sessions run in a separate local server. On macOS, a background service owns the server so a normal Quit leaves terminal programs and their pane state running for the next launch. If the server is gone after a computer restart, Desktop starts new shells in the panes' saved directories. A Larik conversation interrupted in a Desktop terminal resumes from its saved transcript in that pane; when it exits, the pane returns to a shell. Other programs, shell process state, and terminal scrollback do not return after a restart. Conversations that were closed normally stay closed.
 
-Desktop panes are built-in plugins. The Desktop host manages tabs, splits, focus, and agent grants; each pane kind owns its content and settings. Terminal is the default pane kind.
+Desktop panes are built-in plugins. The Desktop host manages tabs, splits, focus, and agent grants; each pane kind owns its content and settings. Terminal is the default pane kind. Empty panes use the Larik Desktop mark in the tab strip, sidebar, and pane header.
 
 Rebuilding or reinstalling Larik does not stop a running session server, so live terminal sessions remain attached when Desktop reopens. The server keeps running its original build until all sessions are ended explicitly or the computer restarts. If a new Desktop build requires an incompatible server protocol, Desktop reports that mismatch instead of ending sessions automatically.
 

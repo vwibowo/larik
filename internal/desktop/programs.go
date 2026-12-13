@@ -50,7 +50,7 @@ type program struct {
 
 var (
 	shellTile = program{Glyph: "square-terminal", TileGlyph: "terminal", TileBg: ui.Hex("#1d2420"), TileFg: ui.Hex("#5fd38d"), Shell: true}
-	emptyTile = program{Glyph: "plus", TileBg: ui.Hex("#17324d"), TileFg: ui.Hex("#6cb2ff")}
+	emptyTile = program{Glyph: "larik", TileBg: ui.Hex(larikIconBackground), TileFg: ui.Hex(larikIconForeground)}
 
 	programs = map[string]program{
 		"codex":     {Name: "Codex", Glyph: "brand:openai", TileBg: ui.Hex("#f7f7f7"), TileFg: ui.Hex("#1a1a1a"), TileBorder: true},

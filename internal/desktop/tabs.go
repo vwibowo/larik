@@ -292,7 +292,14 @@ func drawTile(p *ui.Painter, k *colors, r ui.Rect, prog program, glyph bool) {
 		g = prog.Glyph
 	}
 	s := float32(11)
-	p.Icon(icon(g), ui.Rect{X: r.X + (r.W-s)/2, Y: r.Y + (r.H-s)/2, W: s, H: s}, prog.TileFg)
+	p.Icon(programIcon(g), ui.Rect{X: r.X + (r.W-s)/2, Y: r.Y + (r.H-s)/2, W: s, H: s}, prog.TileFg)
+}
+
+func programIcon(glyph string) *ui.SVG {
+	if glyph == "larik" {
+		return iconMark
+	}
+	return icon(glyph)
 }
 
 // fadeText draws spans on a line, fading the end out when they do not

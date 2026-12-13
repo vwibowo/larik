@@ -12,6 +12,11 @@ import (
 var iconMark = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">` +
 	`<path d="M2 16 6.5 8h3L5 16zM8.25 16l4.5-8h3l-4.5 8zM14.5 16 19 8h3l-4.5 8z"/></svg>`))
 
+const (
+	larikIconBackground = "#221d1b"
+	larikIconForeground = "#2dd4bf"
+)
+
 // iconView draws the app icon at size×size pixels, on the grid of macOS
 // icons: a rounded square 824/1024 across, centred.
 func iconView(size float32) func(c *ui.Context) {
@@ -19,9 +24,9 @@ func iconView(size float32) func(c *ui.Context) {
 	return func(c *ui.Context) {
 		c.Root().Background(ui.Transparent)
 		ui.Column(c).Fill().Center().Children(func() {
-			ui.Column(c).Size(824*s, 824*s).Radius(185*s).Background(ui.Hex("#221d1b")).Border(max(1, 6*s), ui.Hex("#3d3532")).Center().
+			ui.Column(c).Size(824*s, 824*s).Radius(185*s).Background(ui.Hex(larikIconBackground)).Border(max(1, 6*s), ui.Hex("#3d3532")).Center().
 				Shadow(0, 10*s, 24*s, 0, ui.RGBA(0, 0, 0, 0.35)).Children(func() {
-				ui.Icon(c, iconMark).FontSize(560 * s).TextColor(ui.Hex("#2dd4bf"))
+				ui.Icon(c, iconMark).FontSize(560 * s).TextColor(ui.Hex(larikIconForeground))
 			})
 		})
 	}

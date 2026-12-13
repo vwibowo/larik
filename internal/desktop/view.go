@@ -368,7 +368,11 @@ func (a *App) paneHeader(c *ui.Context, k *colors, t *Tab, p *Pane, hovered bool
 		a.focusReq = p
 	}
 	h.Children(func() {
-		ui.Icon(c, icon(prog.Glyph)).Size(14.5, 14.5).TextColor(k.text)
+		iconColor := k.text
+		if p.empty {
+			iconColor = prog.TileFg
+		}
+		ui.Icon(c, programIcon(prog.Glyph)).Size(14.5, 14.5).TextColor(iconColor)
 		ui.Row(c).Grow(1).MinWidth(0).Gap(5).AlignItems(ui.Center).ClipX().Children(func() {
 			ui.Text(c, name).FontSize(12.5).FontWeight(600).TextColor(k.text).SingleLine().Ellipsis("…").Shrink(0).MaxWidthPercent(80)
 			if detail != "" {
