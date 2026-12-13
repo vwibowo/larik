@@ -1150,7 +1150,6 @@ internal/worktree   git worktrees for isolated subagents and desktop sessions
 internal/lsp        language server client, edit diagnostics, lsp tool
 internal/sandbox    Seatbelt / bubblewrap confinement for bash
 internal/web        web_fetch (HTML to Markdown) and web_search backends
-internal/pageoutline shared page snapshot helpers used by Desktop
 internal/audio       local STT/TTS through OpenAI-compatible HTTP or commands, and OS audio commands
 internal/permission rules and modes
 internal/session    append-only JSONL transcripts

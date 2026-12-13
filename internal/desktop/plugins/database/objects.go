@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	database "larik/internal/desktop/plugins/database/data"
-	// "larik/internal/desktop/databasepane"
 
 	"github.com/egoist/mygo/ui"
 )
