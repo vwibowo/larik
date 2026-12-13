@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.1.0
+
+<p class="release-meta"><time datetime="2026-12-13">December 13, 2026</time></p>
+
+### Added
+
+- Desktop Settings now has an opacity control from 30% to 100% for the entire Desktop window, including pane content. The choice persists across restarts; the Settings window remains fully opaque.
+- With window blur enabled, reducing Desktop opacity extends the system blur behind the panes on macOS and Windows.
+
+### Fixed
+
+- Light appearance with window blur off now uses a soft gray canvas, white pane cards, and visible borders instead of dark and gray backgrounds.
+
 ## v1.0.0
 
 <p class="release-meta"><time datetime="2026-12-13">December 13, 2026</time></p>

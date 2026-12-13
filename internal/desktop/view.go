@@ -23,25 +23,16 @@ func (a *App) view(c *ui.Context) {
 	k := colorsOf(c)
 	a.focusedWin = a.win == nil || a.win.IsFocused()
 	a.sidebarFocused = false
-	c.Root().Background(ui.Transparent)
+	background := ui.Transparent
 	if !c.Vibrancy() {
-		c.Root().Background(ui.DarkTheme().Background)
+		background = ui.DarkTheme().Background
+		if !c.Theme().Dark {
+			background = ui.Hex("#f5f5f7")
+		}
 	}
-	// if c.Vibrancy() {
-	// 	c.Root().Background(ui.Transparent)
-	// } else {
-	// 	if c.Theme().Dark {
-	// 		c.Root().Background(ui.Hex("#26262a"))
-	// 	} else {
-	// 		c.Root().Background(ui.Hex("#fcfcfd"))
-	// 	}
-	// }
+	c.Root().Background(background)
 	windowWidth, _ := c.Size()
 	showSidebar := a.sidebarVisible(windowWidth)
-	// contentBackground := ui.Hex("#fcfcfd")
-	// if c.Theme().Dark {
-	// 	contentBackground = ui.Hex("#26262a")
-	// }
 	mainContent := func() {
 		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
 			a.titleBar(c, k, showSidebar, windowWidth)
@@ -54,7 +45,7 @@ func (a *App) view(c *ui.Context) {
 	}
 	if showSidebar {
 		width := min(prefs.SidebarWidth, sidebarWidthLimit(windowWidth))
-		split := ui.SplitBorderless(c, &width, k.iconMuted.Alpha(0.6), func() { a.sidebarView(c, k, c.Vibrancy()) }, mainContent).Fill()
+		split := ui.SplitBorderless(c, &width, k.iconMuted.Alpha(0.6), func() { a.sidebarView(c, k) }, mainContent).Fill()
 		if split.Changed() {
 			prefs.SidebarWidth = min(max(width, sidebarMinWidth), sidebarWidthLimit(windowWidth))
 			a.sidebarWidthDue = c.Now().Add(350 * time.Millisecond)
@@ -284,14 +275,20 @@ func (a *App) node(c *ui.Context, k *colors, t *Tab, n *Node) ui.Element {
 // paneCard draws a pane: a card with a header over its picker or terminal.
 func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 	card := ui.Column(c.Key(p.ID)).Radius(cardR).Clip().MinWidth(0).MinHeight(0)
-	contentOpacity := float32(k.card.A) / 255
-	card.Background(k.card).Border(1.5, a.paneBorder(k, t, p)).
+	fill, border := k.card, a.paneBorder(k, t, p)
+	contentOpacity := float32(fill.A) / 255
+	if c.Vibrancy() {
+		fill = ui.Transparent
+	} else if !c.Theme().Dark {
+		fill, contentOpacity = ui.Hex("#ffffff"), 1
+		if border != k.focusBorder {
+			border = c.Theme().Border
+		}
+	}
+	card.Background(fill).Border(1.5, border).
 		Shadow(0, 1, 2, 0, k.shadow).
 		Shadow(0, 6, 22, -2, k.shadow)
 	hovered := card.Hovered()
-	if c.Vibrancy() {
-		card.Background(ui.Transparent)
-	}
 	// The whole card accepts pane moves, so native and plugin content does
 	// not need to know about the host's split tree.
 	x, y, _ := card.PointerPosition()

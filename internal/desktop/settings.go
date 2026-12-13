@@ -3,6 +3,7 @@ package desktop
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -23,6 +24,7 @@ type settings struct {
 	ScrollSpeed         float32           `json:"scrollSpeed,omitempty"`
 	ResumeAgents        *bool             `json:"resumeAgents,omitempty"`
 	WindowBlur          bool              `json:"windowBlur"`
+	DesktopOpacity      float64           `json:"desktopOpacity"`
 	NewTabPlacement     string            `json:"newTabPlacement,omitempty"`
 	EqualizeOnSplit     bool              `json:"equalizeOnSplit,omitempty"`
 	SidebarHidden       bool              `json:"sidebarHidden,omitempty"`
@@ -47,7 +49,7 @@ var prefs = defaultSettings()
 
 func defaultSettings() settings {
 	resume, browser := true, true
-	return settings{FontSize: defaultFontSize, WindowBlur: true, SidebarWidth: defaultSidebarWidth, BrowserZoom: 1,
+	return settings{FontSize: defaultFontSize, WindowBlur: true, DesktopOpacity: 1, SidebarWidth: defaultSidebarWidth, BrowserZoom: 1,
 		DatabasePageSize: 100, DatabaseShowBrowser: true, ScrollSpeed: 1, ResumeAgents: &resume,
 		BrowserEnabled: &browser, SearchEngine: "duckduckgo", NewTabPlacement: "after-current"}
 }
@@ -91,6 +93,9 @@ func decodeSettings(b []byte) (settings, error) {
 	}
 	if p.ScrollSpeed < 0.25 || p.ScrollSpeed > 4 {
 		p.ScrollSpeed = 1
+	}
+	if math.IsNaN(p.DesktopOpacity) || p.DesktopOpacity < 0.3 || p.DesktopOpacity > 1 {
+		p.DesktopOpacity = 1
 	}
 	if p.ResumeAgents == nil {
 		v := true
@@ -215,6 +220,16 @@ func (a *App) setWindowBlur(on bool) {
 	a.savePreferences()
 }
 
+func (a *App) setDesktopOpacity(opacity float64) {
+	prefs.DesktopOpacity = math.Round(min(max(opacity, 0.3), 1)*100) / 100
+	if a.win != nil {
+		a.win.SetVibrancy(desktopWindowVibrancy())
+		a.win.SetOpacity(prefs.DesktopOpacity)
+		a.win.Invalidate()
+	}
+	a.savePreferences()
+}
+
 func windowVibrancy() mygo.Vibrancy {
 	if prefs.WindowBlur && runtime.GOOS != "linux" {
 		return mygo.VibrancyUnderWindow
@@ -223,7 +238,19 @@ func windowVibrancy() mygo.Vibrancy {
 }
 
 func desktopWindowVibrancy() mygo.Vibrancy {
-	if prefs.WindowBlur && runtime.GOOS != "linux" {
+	if !prefs.WindowBlur {
+		return mygo.VibrancyNone
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		if prefs.DesktopOpacity < 1 {
+			return mygo.VibrancyUnderWindow
+		}
+		return mygo.VibrancySidebar
+	case "windows":
+		if prefs.DesktopOpacity < 1 {
+			return mygo.VibrancyAcrylic
+		}
 		return mygo.VibrancySidebar
 	}
 	return mygo.VibrancyNone

@@ -90,6 +90,7 @@ func (a *App) open() {
 		TitleBarHeight:       titleH,
 		TrafficLightPosition: &mygo.Point{X: 16, Y: 15},
 		Transparent:          true,
+		Opacity:              prefs.DesktopOpacity,
 		Vibrancy:             desktopWindowVibrancy(),
 		Content:              ui.View(a.view),
 	}

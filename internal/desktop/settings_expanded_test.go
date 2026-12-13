@@ -124,19 +124,27 @@ func TestShortcutRecorder(t *testing.T) {
 }
 
 func TestExpandedSettingsDefaultsAndValidation(t *testing.T) {
-	p, err := decodeSettings([]byte(`{"fontSize":13,"browserEnabled":false,"resumeAgents":false,"searchEngine":"invalid","scrollSpeed":20,"newTabPlacement":"invalid","shortcuts":{"Missing":"CmdOrCtrl+K"}}`))
+	p, err := decodeSettings([]byte(`{"fontSize":13,"browserEnabled":false,"resumeAgents":false,"searchEngine":"invalid","scrollSpeed":20,"desktopOpacity":2,"newTabPlacement":"invalid","shortcuts":{"Missing":"CmdOrCtrl+K"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.FontSize != 13 || p.browserOn() || p.resumeAgentsOn() || p.SearchEngine != "duckduckgo" || p.ScrollSpeed != 1 || p.NewTabPlacement != "after-current" || len(p.Shortcuts) != 0 {
+	if p.FontSize != 13 || p.browserOn() || p.resumeAgentsOn() || p.SearchEngine != "duckduckgo" || p.ScrollSpeed != 1 || p.DesktopOpacity != 1 || p.NewTabPlacement != "after-current" || len(p.Shortcuts) != 0 {
 		t.Fatalf("decoded settings: %+v", p)
 	}
 	legacy, err := decodeSettings([]byte(`{"fontSize":12}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !legacy.browserOn() || !legacy.resumeAgentsOn() || legacy.ScrollSpeed != 1 {
+	if !legacy.browserOn() || !legacy.resumeAgentsOn() || legacy.ScrollSpeed != 1 || legacy.DesktopOpacity != 1 {
 		t.Fatalf("legacy defaults: %+v", legacy)
+	}
+	transparent, err := decodeSettings([]byte(`{"desktopOpacity":0.65}`))
+	if err != nil || transparent.DesktopOpacity != 0.65 {
+		t.Fatalf("desktop opacity: %+v, %v", transparent, err)
+	}
+	tooLow, err := decodeSettings([]byte(`{"desktopOpacity":0.2}`))
+	if err != nil || tooLow.DesktopOpacity != 1 {
+		t.Fatalf("invalid desktop opacity: %+v, %v", tooLow, err)
 	}
 	b, err := json.Marshal(p)
 	if err != nil {

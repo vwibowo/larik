@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"image/color"
 	"os"
 	"runtime"
 	"testing"
@@ -37,9 +38,37 @@ func TestSidebarMaterialAndOpaqueFallback(t *testing.T) {
 	if got := alpha(100, 550); got != 255 {
 		t.Fatalf("fallback sidebar alpha = %d, want opaque", got)
 	}
+	for _, point := range [][2]int{{100, 550}, {600, 550}} {
+		if got := tt.Image().RGBAAt(point[0], point[1]); got != (color.RGBA{R: 245, G: 245, B: 247, A: 255}) {
+			t.Fatalf("light opaque Desktop at %v = %v, want soft gray", point, got)
+		}
+	}
 	tt.SetDark(true)
 	if got := alpha(100, 550); got != 255 {
 		t.Fatalf("dark fallback sidebar alpha = %d, want opaque", got)
+	}
+	if got := tt.Image().RGBAAt(100, 550); got != (color.RGBA{R: 24, G: 24, B: 27, A: 255}) {
+		t.Fatalf("dark opaque Desktop = %v, want existing dark canvas", got)
+	}
+}
+
+func TestLightOpaquePaneCard(t *testing.T) {
+	sidebarTestPrefs(t)
+	a := &App{}
+	a.newTab(t.TempDir())
+	tt := ui.NewTester(a.view, 1000, 600)
+	tt.SetVibrancy(false)
+	tt.SetDark(false)
+	tt.Frame()
+	r := a.tab().Focus.bounds
+	if r.W == 0 || r.H == 0 {
+		t.Fatal("pane bounds are empty")
+	}
+	if got := tt.Image().RGBAAt(int(r.X+20), int(r.Y+70)); got != (color.RGBA{R: 255, G: 255, B: 255, A: 255}) {
+		t.Fatalf("light opaque pane = %v, want white", got)
+	}
+	if got := tt.Image().RGBAAt(100, 550); got != (color.RGBA{R: 245, G: 245, B: 247, A: 255}) {
+		t.Fatalf("light opaque sidebar = %v, want soft gray", got)
 	}
 }
 
@@ -306,6 +335,21 @@ func TestDesktopSidebarVibrancyPreference(t *testing.T) {
 	sidebarTestPrefs(t)
 	if runtime.GOOS != "linux" && desktopWindowVibrancy() != mygo.VibrancySidebar {
 		t.Fatal("blurred Desktop should request sidebar material")
+	}
+	prefs.DesktopOpacity = 0.7
+	switch runtime.GOOS {
+	case "darwin":
+		if got := desktopWindowVibrancy(); got != mygo.VibrancyUnderWindow {
+			t.Fatalf("translucent Desktop vibrancy = %s, want under-window blur", got)
+		}
+	case "windows":
+		if got := desktopWindowVibrancy(); got != mygo.VibrancyAcrylic {
+			t.Fatalf("translucent Desktop vibrancy = %s, want acrylic blur", got)
+		}
+	case "linux":
+		if got := desktopWindowVibrancy(); got != mygo.VibrancyNone {
+			t.Fatalf("Linux vibrancy = %s, want none", got)
+		}
 	}
 	prefs.WindowBlur = false
 	if got := desktopWindowVibrancy(); got != mygo.VibrancyNone {

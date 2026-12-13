@@ -29,7 +29,7 @@ var settingsEntries = buildSettingsEntries()
 
 func buildSettingsEntries() []settingsEntry {
 	entries := []settingsEntry{
-		{"App", "General", "window blur translucent transparent background sidebar", 0, (*App).windowSettings},
+		{"App", "General", "window blur translucent transparent background sidebar opacity", 0, (*App).windowSettings},
 		{"Themes", "General", "appearance theme system light dark ghostty color palette", 1, (*App).appearanceSettings},
 		{"Workspace", "Workspace", "tab placement after current end split equalize", 3, (*App).workspaceSettings},
 		{"Agents", "Agents", "agents skills codex claude install integration grant access", 7, (*App).agentSettings},
@@ -264,10 +264,20 @@ func settingsChrome(c *ui.Context) pane.SettingsChrome {
 
 func (a *App) windowSettings(c *ui.Context) {
 	settingsGroup(c, "", func() {
-		settingsRow(c, "Blurred window background", "Show a translucent Desktop sidebar and Settings background where supported.", func() {
+		settingsRow(c, "Blurred window background", "Blur the Desktop background where supported; with reduced opacity, blur extends behind the panes.", func() {
 			if runtime.GOOS != "linux" && ui.Switch(c.Key("window-blur"), &prefs.WindowBlur).Label("Blurred window background").Changed() {
 				a.setWindowBlur(prefs.WindowBlur)
 			}
+		})
+		settingsDivider(c)
+		settingsRow(c, "Desktop opacity", "Set transparency for the entire Desktop window, including pane content.", func() {
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				value := prefs.DesktopOpacity
+				if ui.Slider(c.Key("desktop-opacity"), &value, 0.3, 1).Width(160).Changed() {
+					a.setDesktopOpacity(value)
+				}
+				ui.Text(c, fmt.Sprintf("%.0f%%", prefs.DesktopOpacity*100)).FontSize(12)
+			})
 		})
 	})
 }
