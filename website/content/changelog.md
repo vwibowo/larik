@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.0.0
+
+<p class="release-meta"><time datetime="2026-12-13">December 13, 2026</time></p>
+
+### Added
+
+- Drag a Desktop pane by its header handle to dock it beside another pane or swap their positions. Pane state and running terminal sessions move with it, and the arrangement returns after restart.
+- Desktop Settings has expanded pane options and searchable, customizable keyboard shortcuts.
+
+### Changed
+
+- Desktop now uses built-in Terminal, Browser, Files, and Database pane plugins, with the Desktop host managing tabs, splits, and agent grants. Empty panes use the Larik Desktop mark in the header, sidebar, and tabs.
+- The JSON control CLI now uses `larik desktop control workspace list|focus|close`, `pane open <kind>`, and `pane <id> <action>`. The older command forms have been removed.
+
+### Compatibility
+
+- On first launch from pre-plugin Desktop state, Desktop stops the old session server, ending its running terminal programs, then starts a fresh layout, preferences, and Database profiles. Old files and OS credentials remain available for manual recovery.
+
+### Fixed
+
+- The empty macOS title-bar toolbar no longer leaves a large band above Desktop content in full screen.
+
 ## v0.42.0
 
 <p class="release-meta"><time datetime="2026-12-09">December 9, 2026</time></p>
