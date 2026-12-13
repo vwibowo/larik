@@ -386,7 +386,7 @@ From the command line, `larik -c --fork` or `larik --resume <id> --fork` continu
 
 `/db` in the TUI and `larik desktop open --database [dir]` open a Database pane in the running app. They fill a focused empty pane or split beside the focused pane. If the window is closed, start `larik desktop` first. `larik desktop cleanup-classic` reports obsolete classic hooks, skills, app launcher, and host. Use `--apply` to remove verified Larik-managed items; an active classic host also requires `--force-host`. Classic layouts, browser data, and connection files stay on disk. See [the Desktop guide](docs/desktop.md).
 
-`larik desktop control` is a JSON CLI for agents and scripts to use Desktop's terminal, browser, Files, and Database panes. Each agent integration gets a revocable grant in Desktop, and database profiles still need agent access enabled. Larik includes a `larik-desktop` skill. For other coding agents, Settings › Agents shows installation steps and copies a skill template; see [the shared control guide](docs/desktop-control.md).
+`larik desktop control` is a JSON CLI for agents and scripts to use Desktop's terminal, browser, Files, and Database panes. Use `workspace list`, `pane open <kind>`, and `pane <id> <action>`; the older control command forms have been removed. Each agent integration gets a revocable grant in Desktop, and database profiles still need agent access enabled. Larik includes a `larik-desktop` skill. For other coding agents, Settings › Agents shows installation steps and copies a skill template; see [the shared control guide](docs/desktop-control.md).
 
 ### Undo
 
@@ -564,7 +564,7 @@ Larik Desktop has native browser panes with a shared browser session, normal nav
 
 ## Databases
 
-The Database pane shows saved connections, schemas, a read-only SQL editor, and paged results. `/db` or `larik desktop open --database [dir]` opens it in the running Desktop window. Table browsing starts with an empty SQL editor collapsed; expand it to write a query. Table data supports cross-page column sorting and one equality or `IS NULL` filter at a time. The SQL More menu can run or analyze selected SQL and keeps up to 20 successful queries per connection until Desktop closes. Database connection definitions live in Larik Desktop's `database-connections.json` under the user config directory; saved passwords remain in the operating system credential store. On first launch after the classic interface is removed, missing connection names are imported from `~/.config/larik/desktop-databases.json`. Existing new-app names win; the classic file stays on disk. If the classic file is invalid, the app reports an error and retries the next launch. Classic `desktop_db_*` agent tools have been retired.
+The Database pane shows saved connections, schemas, a read-only SQL editor, and paged results. `/db` or `larik desktop open --database [dir]` opens it in the running Desktop window. Table browsing starts with an empty SQL editor collapsed; expand it to write a query. Table data supports cross-page column sorting and one equality or `IS NULL` filter at a time. The SQL More menu can run or analyze selected SQL and keeps up to 20 successful queries per connection until Desktop closes. New Database connection definitions live in Larik Desktop's `database-connections-v2.json` under the user config directory; saved passwords remain in the operating system credential store. The first plugin-based Desktop launch resets connection profiles while retaining the old file for manual recovery. Classic `desktop_db_*` agent tools have been retired.
 
 ## Sandbox
 
@@ -1159,6 +1159,10 @@ internal/headless   -p mode
 internal/server     HTTP + SSE API (larik serve)
 internal/bench      self-checking tasks for comparing models (larik bench)
 internal/tui        Bubble Tea UI
+internal/desktop    Desktop window, workspace and control host
+  pane/             built-in pane registry
+  plugins/          Terminal, Browser, Files and Database panes
+  rex/              persistent terminal session service
 ```
 
 `agent.Run` returns a channel of events. The TUI, headless mode and the HTTP server all consume it, so none of them needs changes to the loop.

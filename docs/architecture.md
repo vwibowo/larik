@@ -55,6 +55,10 @@ internal/{permission,checkpoint}/ authorization and undo policy
 internal/{tools,subagent,worktree}/ execution capabilities
 internal/{config,sandbox,mcp,lsp,web,...}/ infrastructure adapters
 internal/{tui,headless,server}/    presentation adapters
+internal/desktop/                 Desktop host, installer and control socket
+internal/desktop/pane/            built-in pane registry and contract
+internal/desktop/plugins/         terminal, browser, Files and Database pane packages
+internal/desktop/rex/             persistent terminal session service
 ```
 
 Dependency rule: front ends and `app` may depend on the core; the core may
@@ -64,6 +68,14 @@ or HTTP request type. The neutral `llm` package remains free of vendor SDKs.
 Keep provider-specific error heuristics in each adapter. Avoid a new generic
 `core` package or a repository-wide rename: moving packages without changing
 ownership adds import churn without simplifying dependencies.
+
+Desktop is another presentation adapter: the host owns workspace layout,
+focus and control authorization. Its pane plugins are registered at build time
+in a fixed order; Terminal is the default. Each plugin owns its pane state,
+view, settings section, shortcuts, and pane-specific control actions. The
+terminal session service is in `internal/desktop/rex` and remains independent
+of the agent loop. A source
+import test prevents core packages from depending on Desktop or TUI packages.
 
 Session lookup reads directory entries without parsing transcripts; listing
 still extracts titles and fork origins. The pure-Go grep fallback processes

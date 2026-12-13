@@ -7,16 +7,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"larik/internal/config"
 	"larik/internal/desktop"
-	"larik/internal/desktop/rexapp"
 )
 
 func runDesktop(args []string) error {
 	if len(args) == 1 && args[0] == "-rex-server" {
-		return rexapp.Serve()
+		return desktop.Serve()
 	}
 	if len(args) > 0 {
 		switch args[0] {
@@ -37,7 +37,7 @@ func runDesktop(args []string) error {
 			if fs.NArg() == 1 {
 				dir = fs.Arg(0)
 			}
-			return rexapp.OpenDatabase(dir)
+			return desktop.OpenDatabase(dir)
 		case "cleanup-classic":
 			fs := flag.NewFlagSet("desktop cleanup-classic", flag.ContinueOnError)
 			apply := fs.Bool("apply", false, "remove verified classic integrations")
@@ -93,7 +93,7 @@ func runDesktop(args []string) error {
 		return err
 	}
 	if *foreground {
-		return rexapp.Run()
+		return desktop.Run()
 	}
 	logDir := filepath.Join(config.DataDir(), "logs")
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
@@ -119,7 +119,7 @@ func runDesktop(args []string) error {
 // from an owner-only file, never accepted on the command line.
 func runDesktopControl(args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Println("Usage: larik desktop control [--agent name] list|open|focus|close|terminal read|terminal send|browser navigate|browser snapshot|browser click|browser type|database profiles|database schema|database rows|database query|files list|files preview|access revoke [flags]")
+		fmt.Println(desktop.ControlHelp())
 		return nil
 	}
 	agent := "larik"
@@ -130,51 +130,66 @@ func runDesktopControl(args []string) error {
 		agent, args = args[1], args[2:]
 	}
 	if args[0] == "-h" || args[0] == "--help" {
-		fmt.Println("Usage: larik desktop control [--agent name] list|open|focus|close|terminal read|terminal send|browser navigate|browser snapshot|browser click|browser type|database profiles|database schema|database rows|database query|files list|files preview|access revoke [flags]")
+		fmt.Println(desktop.ControlHelp())
 		return nil
 	}
 	if len(args) == 0 {
 		return fmt.Errorf("a Desktop control operation is required")
 	}
-	req := rexapp.ControlRequest{Agent: agent}
+	req := desktop.ControlRequest{Agent: agent}
 	if args[0] == "access" && len(args) > 1 && args[1] == "revoke" {
 		req.Op = "access.revoke"
-		if _, err := rexapp.Control(req); err != nil {
+		if _, err := desktop.Control(req); err != nil {
 			return err
 		}
-		if err := rexapp.RemoveAgentToken(agent); err != nil {
+		if err := desktop.RemoveAgentToken(agent); err != nil {
 			return err
 		}
 		fmt.Println(`{"revoked":true}`)
 		return nil
 	}
-	token, err := rexapp.AgentToken(agent)
+	token, err := desktop.AgentToken(agent)
 	if err != nil {
 		return err
 	}
 	req.Token = token
-	op := args[0]
-	if op == "terminal" || op == "browser" || op == "database" || op == "files" {
-		if len(args) < 2 {
-			return fmt.Errorf("%s needs an operation", op)
+	var op string
+	switch args[0] {
+	case "workspace":
+		if len(args) < 2 || (args[1] != "list" && args[1] != "focus" && args[1] != "close") {
+			return fmt.Errorf("workspace needs list, focus, or close")
 		}
-		op += "." + args[1]
-		args = args[2:]
-	} else {
-		args = args[1:]
+		op, args = args[1], args[2:]
+	case "pane":
+		if len(args) < 3 {
+			return fmt.Errorf("pane needs open <kind> or <id> <action>")
+		}
+		if args[1] == "open" {
+			op, req.Kind, args = "open", args[2], args[3:]
+			if !desktop.ControlOpenKindKnown(req.Kind) {
+				return fmt.Errorf("unknown pane kind %q", req.Kind)
+			}
+		} else {
+			id, err := strconv.Atoi(args[1])
+			if err != nil || id <= 0 {
+				return fmt.Errorf("pane needs a positive numeric ID")
+			}
+			req.Pane, op, args = id, "pane."+args[2], args[3:]
+		}
+	default:
+		return fmt.Errorf("unknown Desktop control command %q", args[0])
 	}
-	allowed := map[string]bool{"list": true, "open": true, "focus": true, "close": true,
-		"terminal.read": true, "terminal.send": true, "browser.navigate": true, "browser.snapshot": true,
-		"browser.click": true, "browser.type": true, "database.profiles": true, "database.schema": true,
-		"database.rows": true, "database.query": true, "files.list": true, "files.preview": true}
-	if !allowed[op] {
-		return fmt.Errorf("unknown Desktop control operation %q", op)
+	if strings.HasPrefix(op, "pane.") {
+		if !desktop.ControlActionKnown(strings.TrimPrefix(op, "pane.")) {
+			return fmt.Errorf("unknown pane action %q", op)
+		}
 	}
 	req.Op = op
 	fs := flag.NewFlagSet("desktop control "+strings.ReplaceAll(op, ".", " "), flag.ContinueOnError)
-	fs.StringVar(&req.Kind, "kind", "", "pane kind for open")
 	fs.IntVar(&req.Tab, "tab", 0, "tab ID for open")
-	fs.IntVar(&req.Pane, "pane", 0, "pane ID")
+	if op == "focus" || op == "close" {
+		fs.IntVar(&req.Pane, "pane", 0, "pane ID")
+	}
 	fs.StringVar(&req.Dir, "dir", "", "directory for open")
 	fs.StringVar(&req.URL, "url", "", "browser URL")
 	fs.StringVar(&req.Ref, "ref", "", "element ref from a browser snapshot")
@@ -200,19 +215,19 @@ func runDesktopControl(args []string) error {
 		req.Dir = abs
 	}
 	if token == "" {
-		grant, err := rexapp.Control(rexapp.ControlRequest{Op: "access.request", Agent: agent})
+		grant, err := desktop.Control(desktop.ControlRequest{Op: "access.request", Agent: agent})
 		if err != nil {
 			return err
 		}
 		if grant.Token == "" {
 			return fmt.Errorf("Desktop did not issue an agent credential")
 		}
-		if err := rexapp.SaveAgentToken(agent, grant.Token); err != nil {
+		if err := desktop.SaveAgentToken(agent, grant.Token); err != nil {
 			return err
 		}
 		req.Token = grant.Token
 	}
-	response, err := rexapp.Control(req)
+	response, err := desktop.Control(req)
 	if err != nil {
 		return err
 	}

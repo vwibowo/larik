@@ -2,6 +2,8 @@
 
 `larik desktop` opens the pane-based app built with MyGo. It offers terminal, browser, Files, and Database panes. Tabs, splits, pane settings, and focus are saved and restored. Terminal sessions run in a separate local server. On macOS, a background service owns the server so a normal Quit leaves terminal programs and their pane state running for the next launch. If the server is gone after a computer restart, Desktop starts new shells in the panes' saved directories. A Larik conversation interrupted in a Desktop terminal resumes from its saved transcript in that pane; when it exits, the pane returns to a shell. Other programs, shell process state, and terminal scrollback do not return after a restart. Conversations that were closed normally stay closed.
 
+Desktop panes are built-in plugins. The Desktop host manages tabs, splits, focus, and agent grants; each pane kind owns its content and settings. Terminal is the default pane kind.
+
 Rebuilding or reinstalling Larik does not stop a running session server, so live terminal sessions remain attached when Desktop reopens. The server keeps running its original build until all sessions are ended explicitly or the computer restarts. If a new Desktop build requires an incompatible server protocol, Desktop reports that mismatch instead of ending sessions automatically.
 
 Terminal panes use `libghostty-vt` for emulation. On macOS, `larik desktop --install` copies the matching library into the app bundle so the launcher and its session server can use it without a cache dependency. A custom shared library can be selected with `MYGO_GHOSTTY_VT`; it must provide the API expected by this build.
@@ -40,7 +42,9 @@ The old `--classic` mode, classic host and scripting commands, and `desktop_*` a
 
 ## Data migration and cleanup
 
-On the first launch of this version, Desktop reads classic `desktop-databases.json` and imports connection names missing from the pane app's `database-connections.json`. Names already in the pane app win. Both versions use the same system credential service, so saved passwords remain available. Import writes the new file atomically with owner-only permissions and records completion; removing a connection later will not reimport it. A malformed classic file leaves the new store untouched, shows an error in the app, and is retried on the next launch.
+The first launch of the plugin-based Desktop resets the old layout, settings, and Database connection profiles. It shuts down the old session server automatically, ending any terminal programs it still runs, then starts a fresh server. The old layout, settings, and connection files and operating-system credentials remain on disk for manual recovery; the new version writes separate settings and connection files. Subsequent normal quits still leave terminal sessions running.
+
+The older classic `desktop-databases.json` import is no longer run. To recover a connection, recreate it in the new Database pane or copy details manually from the old file.
 
 Cleanup only removes hooks and skills with Larik ownership markers and the old `Larik.app` launcher when its bundle identifier matches the classic app. It leaves classic layouts, browser data, connection files, and unrelated agent configuration untouched. The default command only reports findings. `--apply` refuses to stop a host with running tabs unless `--force-host` is also given.
 

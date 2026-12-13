@@ -1,0 +1,129 @@
+package desktop
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"larik/internal/desktop/pane"
+	browserplugin "larik/internal/desktop/plugins/browser"
+	databaseplugin "larik/internal/desktop/plugins/database"
+	filesplugin "larik/internal/desktop/plugins/files"
+	terminalplugin "larik/internal/desktop/plugins/terminal"
+)
+
+// Built-ins are registered explicitly so their order is stable in the chooser.
+var panePlugins = mustPaneRegistry()
+
+// Host bindings connect registered plugin instances to the Desktop window.
+// Plugins render their pane content and use host callbacks for workspace actions.
+type desktopPluginBinding struct {
+	open    func(*App, *Pane)
+	restore func(*App, *Pane, *savedNode)
+	render  func(*App, *ui.Context, *colors, *Tab, *Pane, float32)
+	keys    func(*App, *ui.Context)
+}
+
+var paneBindings = mustPaneBindings()
+
+// ControlActionKnown lets the CLI reject unknown actions using the same
+// catalog the running Desktop host uses.
+func ControlActionKnown(action string) bool { return panePlugins.KnownAction(action) }
+
+// ControlOpenKindKnown includes the host-owned empty chooser as well as plugins.
+func ControlOpenKindKnown(kind string) bool {
+	_, registered := panePlugins.Get(kind)
+	return kind == "empty" || registered
+}
+
+// ControlHelp keeps CLI documentation aligned with the registered plugins.
+func ControlHelp() string {
+	var b strings.Builder
+	b.WriteString("Usage: larik desktop control [--agent name] workspace list|focus|close | pane open <kind> | pane <id> <action> | access revoke\n")
+	b.WriteString("Pane kinds: empty")
+	for _, plugin := range panePlugins.All() {
+		b.WriteString(" ")
+		b.WriteString(plugin.Kind)
+	}
+	b.WriteString("\nPane actions:\n")
+	for _, plugin := range panePlugins.All() {
+		fmt.Fprintf(&b, "  %s: %s\n", plugin.Kind, strings.Join(plugin.Actions, ", "))
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func mustPaneRegistry() *pane.Registry {
+	r, err := pane.NewRegistry(terminalplugin.Plugin(), browserplugin.Plugin(), filesplugin.Plugin(), databaseplugin.Plugin())
+	if err != nil {
+		panic(err)
+	}
+	return r
+}
+
+func mustPaneBindings() map[string]desktopPluginBinding {
+	bindings := map[string]desktopPluginBinding{
+		"terminal": {
+			open: func(a *App, p *Pane) { a.startTerminal(p, 0, 0) },
+			render: func(a *App, c *ui.Context, _ *colors, t *Tab, p *Pane, _ float32) {
+				a.renderTerminal(c, t, p)
+			},
+		},
+		"browser": {
+			open: func(a *App, p *Pane) { a.startBrowser(p) },
+			keys: (*App).browserShortcuts,
+			restore: func(a *App, p *Pane, node *savedNode) {
+				a.startBrowserSaved(p, decodePaneData(node.Data, node.Browser))
+			},
+			render: func(a *App, c *ui.Context, k *colors, t *Tab, p *Pane, _ float32) {
+				a.browserView(c, k, t, p)
+			},
+		},
+		"files": {
+			open: func(a *App, p *Pane) { a.startFiles(p) },
+			keys: (*App).filesShortcuts,
+			restore: func(a *App, p *Pane, node *savedNode) {
+				a.startFilesSaved(p, decodePaneData(node.Data, node.Files))
+			},
+			render: func(a *App, c *ui.Context, _ *colors, _ *Tab, p *Pane, opacity float32) {
+				a.filesView(c, p, opacity)
+			},
+		},
+		"database": {
+			open: func(a *App, p *Pane) { a.startDatabase(p) },
+			keys: (*App).databaseRefreshShortcut,
+			restore: func(a *App, p *Pane, node *savedNode) {
+				a.startDatabaseSaved(p, decodePaneData(node.Data, node.Database))
+			},
+			render: func(a *App, c *ui.Context, _ *colors, _ *Tab, p *Pane, opacity float32) {
+				a.databaseView(c, p, opacity)
+			},
+		},
+	}
+	for _, plugin := range panePlugins.All() {
+		binding, ok := bindings[plugin.Kind]
+		if !ok || binding.open == nil || binding.render == nil || plugin.Kind != "terminal" && binding.restore == nil {
+			panic(fmt.Sprintf("pane plugin %q has no Desktop binding", plugin.Kind))
+		}
+	}
+	if len(bindings) != len(panePlugins.All()) {
+		panic("Desktop has bindings for unregistered pane kinds")
+	}
+	return bindings
+}
+
+func decodePaneData[T any](raw json.RawMessage, legacy *T) *T {
+	if len(raw) == 0 {
+		return legacy
+	}
+	saved := new(T)
+	_ = json.Unmarshal(raw, saved)
+	return saved
+}
+
+func (a *App) startRegisteredPane(p *Pane, kind string) {
+	if binding, ok := paneBindings[kind]; ok {
+		binding.open(a, p)
+	}
+}
