@@ -10,6 +10,8 @@ Terminal panes use `libghostty-vt` for emulation. On macOS, `larik desktop --ins
 
 On macOS, holding a character key in a terminal pane repeats that key. Input method composition remains available.
 
+In macOS full screen, the empty title-bar toolbar hides even when the menu bar remains visible, leaving only the menu bar above the Desktop content.
+
 The active pane has an accent border, dimmed when the window is inactive. Switching panes by click or keyboard shortcut puts the keyboard in that pane: the terminal input, browser page (or address field for a blank page), Files tree, or new-pane chooser. Switching to a connected Database pane reveals its SQL editor and places the caret at the existing cursor position. Connection forms keep their own input focus. Clicked controls, dialogs, and the command palette keep focus while in use.
 
 On macOS, each Browser pane has its own page tabs above the address bar. ⌘T opens a page tab, ⌘W closes the selected page tab, and ⇧⌘T reopens the last closed page tab in that pane; closing its last page closes the pane. The tab strip and menus still control Larik workspace tabs. Browser page tabs, their selected page, and available navigation state return when the app reopens. Links that request a new window open a page tab in the same pane. An automatic popup asks for permission before opening. HTTP redirects follow in the system webview and the address bar shows the committed destination. Browser panes on Linux and Windows keep their existing single-page behavior for now.

@@ -958,7 +958,7 @@ func TestWindowButtonsTheme(t *testing.T) {
 }
 
 // The toolbar that insets the traffic lights holds no items: in full screen
-// it must hide with the menu bar instead of covering the top of the page.
+// it must hide even if the menu bar stays visible instead of covering the page.
 func TestFullScreenToolbar(t *testing.T) {
 	w := newWindow(t, mygo.WindowOptions{Width: 300, Height: 200, TitleBarStyle: mygo.TitleBarHiddenInset})
 	hides, ok := fullScreenHidesToolbar(w)

@@ -2116,12 +2116,11 @@ func registerWindowClasses() {
 					w.h.Restored()
 				}
 			}),
-			// The toolbar that insets the traffic lights holds no items: in
-			// full screen it hides with the menu bar instead of covering the
-			// top of the page.
+			// The toolbar that insets the traffic lights holds no items. Hide
+			// it in full screen even when the menu bar is set to stay visible,
+			// so it does not cover the top of the page.
 			method("window:willUseFullScreenPresentationOptions:", func(self id, _ objc.SEL, win id, proposed uint) uint {
-				const autoHide = presentationFullScreen | presentationAutoHideMenuBar
-				if send(win, "toolbar") != 0 && proposed&autoHide == autoHide {
+				if send(win, "toolbar") != 0 && proposed&presentationFullScreen != 0 {
 					return proposed | presentationAutoHideToolbar
 				}
 				return proposed

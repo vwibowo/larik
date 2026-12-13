@@ -742,15 +742,20 @@ func TestRecentDocuments() []string {
 }
 
 // TestFullScreenHidesToolbar reports whether a window asks to hide its
-// toolbar with the menu bar when it enters full screen.
+// toolbar in full screen with either a visible or hidden menu bar.
 func TestFullScreenHidesToolbar(handle uintptr) bool {
 	win := id(handle)
 	delegate := send(win, "delegate")
 	if !respondsTo(delegate, "window:willUseFullScreenPresentationOptions:") {
 		return false
 	}
-	options := send(delegate, "window:willUseFullScreenPresentationOptions:", uintptr(win), presentationFullScreen|presentationAutoHideMenuBar)
-	return options&presentationAutoHideToolbar != 0
+	for _, proposed := range []uint{presentationFullScreen, presentationFullScreen | presentationAutoHideMenuBar} {
+		options := send(delegate, "window:willUseFullScreenPresentationOptions:", uintptr(win), uintptr(proposed))
+		if options&presentationAutoHideToolbar == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 var (
