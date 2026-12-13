@@ -104,6 +104,6 @@ func (m *model) memoryList(store *memory.Store) string {
 			b.WriteString("  (none)\n")
 		}
 	}
-	b.WriteString("/memory show <name> · /memory add [--user] <text> · /memory delete <name>\nThe notes are Markdown files you can edit. The model sees the list at the start of each context (a new session or /clear).")
+	b.WriteString("/memory show <name> · /memory add [--user] <text> · /memory delete <name>\nThe notes are Markdown files you can edit. The model sees the list when this session selects the memory add-on.")
 	return b.String()
 }

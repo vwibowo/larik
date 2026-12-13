@@ -39,12 +39,10 @@ type SpawnOptions struct {
 	MaxTurns int
 
 	// Cwd, when set, runs the child in another directory, such as its own
-	// git worktree: paths and path rules resolve there, bash uses Sandbox
-	// (which should be confined to that directory), and its file changes
+	// git worktree: paths and path rules resolve there, and its file changes
 	// are neither checkpointed nor sent to the parent's language servers,
 	// which belong to the parent's tree.
-	Cwd     string
-	Sandbox tools.Sandbox
+	Cwd string
 
 	// Label names the child in a debug trace, and TraceParent is the task
 	// call that started it.
@@ -108,7 +106,6 @@ func (a *Agent) Spawn(o SpawnOptions) *Agent {
 		AutoApprove:          a.autoApprover(),
 		Hooks:                a.opts.Hooks,
 		LSP:                  a.opts.LSP,
-		Sandbox:              a.opts.Sandbox,
 		SecretPaths:          a.opts.SecretPaths,
 		SecretEnv:            a.opts.SecretEnv,
 		SanitizeEnv:          a.opts.SanitizeEnv,
@@ -121,7 +118,6 @@ func (a *Agent) Spawn(o SpawnOptions) *Agent {
 		if opts.Perms != nil {
 			opts.Perms = opts.Perms.WithCwd(o.Cwd)
 		}
-		opts.Sandbox = o.Sandbox
 		opts.Checkpoints, opts.LSP = nil, nil
 	}
 	child := New(opts)
@@ -131,6 +127,14 @@ func (a *Agent) Spawn(o SpawnOptions) *Agent {
 	child.tokenSaver = a.tokenSaver
 	child.env.TokenSaver = a.tokenSaver
 	child.env.RawOutputDir = a.env.RawOutputDir
+	if a.opts.Freehand || a.env.DisableRawOutputTool || a.env.KeepTruncatedBashOutput {
+		var raw bool
+		if o.Tools != nil {
+			_, raw = o.Tools.Get(tools.AddonRawOutput)
+		}
+		child.env.DisableRawOutputTool = !raw
+		child.env.KeepTruncatedBashOutput = raw && a.env.KeepTruncatedBashOutput
+	}
 	a.beginCheckpointUnit(child, label)
 	return child
 }

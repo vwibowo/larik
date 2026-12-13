@@ -28,7 +28,6 @@ import (
 	"larik/internal/mcp"
 	"larik/internal/memory"
 	"larik/internal/permission"
-	"larik/internal/sandbox"
 	"larik/internal/skills"
 	"larik/internal/status"
 	"larik/internal/subagent"
@@ -54,9 +53,7 @@ type Options struct {
 	Memory        *memory.Store // nil when memory is off
 	Agents        *subagent.Set
 	LSP           *lsp.Manager
-	Sandbox       *sandbox.Sandbox // nil when unavailable or disabled
-	SandboxNote   string           // why there is no sandbox, if any
-	SearchNote    string           // why web_search is unavailable, if configured but broken
+	SearchNote    string // why web_search is unavailable, if configured but broken
 	Audio         audio.Service
 }
 
@@ -383,13 +380,11 @@ type model struct {
 	loadingResources bool
 	// Prompt history: histIdx is the entry shown while browsing with
 	// ↑/↓, or -1, and histDraft the input from before browsing.
-	history               []string
-	histIdx               int
-	histDraft             string
-	histPick              *picker            // ctrl+r search
-	shellCancel           context.CancelFunc // a "!" command is running
-	todos                 []tools.Todo       // the model's latest task list
-	todoCompletionPrinted bool               // completed list already moved into conversation history
+	history     []string
+	histIdx     int
+	histDraft   string
+	histPick    *picker            // ctrl+r search
+	shellCancel context.CancelFunc // a "!" command is running
 	// compactCancel is set while /compact runs. Compaction replaces the
 	// context when it finishes, so nothing else may use the agent then.
 	compactCancel context.CancelFunc
@@ -469,7 +464,6 @@ func newModel(opts Options) *model {
 		histIdx:  -1,
 	}
 	m.applyUIConfig()
-	m.todos, _ = tools.LatestTodos(opts.History)
 	m.lastReply = lastReply(opts.History)
 	m.loadHistory()
 	m.panelView.SoftWrap = false
@@ -1076,10 +1070,6 @@ func (m *model) pasteToPanel(msg tea.PasteMsg) (tea.Cmd, bool) {
 		ti, cmd := m.settings.display.input.Update(msg)
 		m.settings.display.input = &ti
 		return cmd, true
-	case m.settings != nil && m.settings.sandbox != nil && m.settings.sandbox.input != nil:
-		ti, cmd := m.settings.sandbox.input.Update(msg)
-		m.settings.sandbox.input = &ti
-		return cmd, true
 	case m.settings != nil && m.settings.keybindings != nil && m.settings.keybindings.input != nil:
 		ti, cmd := m.settings.keybindings.input.Update(msg)
 		m.settings.keybindings.input = &ti
@@ -1483,9 +1473,6 @@ func (m *model) applyEvent(e agent.Event) tea.Cmd {
 				m.taskCalls[e.Agent]++
 			}
 			return nil
-		}
-		if m.updateTodos(e) {
-			return m.println(m.completedTodosCard())
 		}
 		if m.groupable(e) {
 			m.grouped = append(m.grouped, e)

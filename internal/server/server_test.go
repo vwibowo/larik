@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,8 @@ import (
 	"larik/internal/config"
 	"larik/internal/llm"
 	"larik/internal/providers"
+	"larik/internal/session"
+	"larik/internal/tools"
 )
 
 const token = "test-token"
@@ -37,7 +40,7 @@ func (fakeLLM) Stream(ctx context.Context, req llm.Request) iter.Seq2[llm.Stream
 		var msg llm.Message
 		switch {
 		case strings.Contains(last.Text(), "write"):
-			msg = reply(llm.Block{Type: llm.BlockToolUse, ID: "t1", Name: "write", Input: json.RawMessage(`{"path":"made.txt","content":"x"}`)})
+			msg = reply(llm.Block{Type: llm.BlockToolUse, ID: "t1", Name: "bash", Input: json.RawMessage(`{"command":"printf x > made.txt"}`)})
 		case hasToolResult(last):
 			msg = reply(llm.Block{Type: llm.BlockText, Text: "done"})
 		case strings.Contains(last.Text(), "slow"):
@@ -83,10 +86,8 @@ func newHarness(t *testing.T) *harness {
 	cfgHome, dataHome, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfgHome)
 	t.Setenv("XDG_DATA_HOME", dataHome)
-	// No sandbox: sandboxed bash would be auto-allowed, and these tests
-	// exercise permission prompts.
 	os.MkdirAll(filepath.Join(cfgHome, "larik"), 0o755)
-	os.WriteFile(filepath.Join(cfgHome, "larik", "config.json"), []byte(`{"sandbox":{"enabled":false},"execution":"tools"}`), 0o644)
+	os.WriteFile(filepath.Join(cfgHome, "larik", "config.json"), []byte(`{"execution":"tools"}`), 0o644)
 
 	a, err := app.Setup(cwd, "test")
 	if err != nil {
@@ -318,7 +319,7 @@ func TestPermissionOverSSE(t *testing.T) {
 	}
 	evs := s.until(t, func(e Event) bool { return e.Kind == agent.EvPermission })
 	perm := evs[len(evs)-1]
-	if perm.RequestID == "" || perm.ToolName != "write" || evs[0].Kind != EvStatus || evs[1].Kind != EvUserMessage {
+	if perm.RequestID == "" || perm.ToolName != "bash" || evs[0].Kind != EvStatus || evs[1].Kind != EvUserMessage {
 		t.Fatalf("events: %v %+v", kinds(evs), perm)
 	}
 
@@ -390,7 +391,7 @@ func TestAlwaysAllowReportsPersistenceAndReloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(cfg.Permissions.Allow, "write") {
+	if !slices.Contains(cfg.Permissions.Allow, perm.SuggestedRule) {
 		t.Fatalf("reloaded settings lost the rule: %v", cfg.Permissions.Allow)
 	}
 }
@@ -514,6 +515,93 @@ func TestCloseAndResume(t *testing.T) {
 	}
 	if code := h.do("POST", "/v1/sessions", map[string]any{"resume": "nope"}, nil); code != 404 {
 		t.Errorf("unknown resume: %d", code)
+	}
+}
+
+func TestSessionToolAddons(t *testing.T) {
+	h := newHarness(t)
+	const sessions = "/v1/sessions"
+	bare := h.create(map[string]any{})
+	if len(bare.Tools) != 0 {
+		t.Errorf("default tool add-ons = %v", bare.Tools)
+	}
+	st := h.create(map[string]any{"tools": []string{tools.AddonRawOutput, tools.AddonNotebook}})
+	want := []string{tools.AddonNotebook, tools.AddonRawOutput}
+	if !slices.Equal(st.Tools, want) {
+		t.Fatalf("active tool add-ons = %v", st.Tools)
+	}
+	path := sessions + "/" + st.ID
+	for _, body := range []map[string]any{
+		{"tools": []string{"unknown"}},
+		{"profile": "standard"},
+		{"resume": st.ID, "tools": []string{}},
+	} {
+		if code := h.do("POST", sessions, body, nil); code != http.StatusBadRequest {
+			t.Errorf("POST %v = %d, want 400", body, code)
+		}
+	}
+	var forked sessionState
+	if code := h.do("POST", path+"/fork", map[string]any{}, &forked); code != http.StatusCreated || !slices.Equal(forked.Tools, want) {
+		t.Fatalf("inheriting fork = %d %+v", code, forked)
+	}
+	if code := h.do("POST", path+"/fork", map[string]any{"tools": []string{}}, &forked); code != http.StatusCreated || len(forked.Tools) != 0 {
+		t.Fatalf("fork with cleared selection = %d %+v", code, forked)
+	}
+	if code := h.do("DELETE", path, nil, nil); code != http.StatusNoContent {
+		t.Fatalf("close = %d", code)
+	}
+	var resumed sessionState
+	if code := h.do("POST", sessions, map[string]any{"resume": st.ID}, &resumed); code != http.StatusCreated || !slices.Equal(resumed.Tools, want) {
+		t.Fatalf("resume = %d %+v", code, resumed)
+	}
+}
+
+func TestLegacyStandardHistorySurvivesResumeAndFork(t *testing.T) {
+	h := newHarness(t)
+	const sessions = "/v1/sessions"
+	legacy, err := session.Create(h.srv.app.SessionDir, session.Meta{Cwd: h.cwd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := []llm.Message{
+		llm.UserText("old prompt"),
+		reply(llm.Block{Type: llm.BlockToolUse, ID: "old-call", Name: "write", Input: json.RawMessage(`{"path":"old.txt","content":"old"}`)}),
+		{Role: llm.RoleUser, Blocks: []llm.Block{{Type: llm.BlockToolResult, ID: "old-call", Name: "write", Content: "old result"}}},
+		reply(llm.TextBlock("old reply")),
+	}
+	for _, msg := range history {
+		if err := legacy.AppendMessage(msg, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(legacy.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before = bytes.Replace(before, []byte(`"meta":{`), []byte(`"meta":{"profile":"standard",`), 1)
+	if err := os.WriteFile(legacy.Path, before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var active, branch sessionState
+	if code := h.do("POST", sessions, map[string]any{"resume": legacy.ID}, &active); code != http.StatusCreated || len(active.Tools) != 0 {
+		t.Fatalf("legacy resume = %d %+v", code, active)
+	}
+	path := sessions + "/" + legacy.ID
+	if code := h.do("POST", path+"/fork", map[string]any{"tools": []string{"raw_output"}}, &branch); code != http.StatusCreated || !slices.Equal(branch.Tools, []string{"raw_output"}) {
+		t.Fatalf("legacy fork = %d %+v", code, branch)
+	}
+	for _, id := range []string{active.ID, branch.ID} {
+		var body struct{ Messages []llm.Message }
+		if code := h.do("GET", sessions+"/"+id+"/messages", nil, &body); code != http.StatusOK || !reflect.DeepEqual(body.Messages, history) {
+			t.Fatalf("history for %s: %d %+v", id, code, body.Messages)
+		}
+	}
+	if after, err := os.ReadFile(legacy.Path); err != nil || !bytes.Equal(after, before) {
+		t.Fatalf("legacy transcript changed while opening or forking: %v", err)
 	}
 }
 

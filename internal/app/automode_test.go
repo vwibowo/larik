@@ -50,16 +50,16 @@ func TestParseAutoVerdict(t *testing.T) {
 
 func TestAutoPrompt(t *testing.T) {
 	p := autoPrompt(agent.AutoCall{
-		Tool: "bash", Input: json.RawMessage(`{"command":"git push","sandbox":false}`), Cwd: "/w/proj",
-		Prompts: []string{"fix the bug", "now ship it"}, Task: "push the branch", Sandboxed: true,
+		Tool: "bash", Input: json.RawMessage(`{"command":"git push"}`), Cwd: "/w/proj",
+		Prompts: []string{"fix the bug", "now ship it"}, Task: "push the branch",
 	})
 	for _, want := range []string{
 		"Working directory: /w/proj",
-		"runs outside the OS sandbox",
+		"run with the developer’s own access",
 		"<developer-prompt n=\"1\">\nfix the bug\n</developer-prompt>",
 		"<developer-prompt n=\"2\">\nnow ship it\n</developer-prompt>",
 		"The main agent (not the developer) gave it this task:\n<subagent-task>\npush the branch",
-		"<tool-call tool=\"bash\">\n{\"command\":\"git push\",\"sandbox\":false}\n</tool-call>",
+		"<tool-call tool=\"bash\">\n{\"command\":\"git push\"}\n</tool-call>",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, p)
@@ -76,8 +76,8 @@ func TestAutoPrompt(t *testing.T) {
 	if !strings.Contains(long, "(none)") {
 		t.Error("no prompts should be said plainly")
 	}
-	if none := autoPrompt(agent.AutoCall{Tool: "bash", Input: json.RawMessage(`{}`)}); !strings.Contains(none, "No OS sandbox is active") {
-		t.Errorf("without a sandbox: %s", none)
+	if none := autoPrompt(agent.AutoCall{Tool: "bash", Input: json.RawMessage(`{}`)}); !strings.Contains(none, "developer’s own access") {
+		t.Errorf("shell access: %s", none)
 	}
 }
 

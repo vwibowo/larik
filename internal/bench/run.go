@@ -94,8 +94,9 @@ type Result struct {
 
 // Options tune a run.
 type Options struct {
-	Execution tools.Execution // empty means tools.DefaultExecution
-	Timeout   time.Duration
+	ToolAddons tools.Addons
+	Execution  tools.Execution // empty means tools.DefaultExecution
+	Timeout    time.Duration
 	// KeepFailed keeps a failed run's directory and transcript instead of
 	// deleting it, to see why it failed.
 	KeepFailed bool
@@ -127,6 +128,9 @@ type Options struct {
 // Setup and agent failures return a failing Result, so a run can continue.
 func RunWith(ctx context.Context, task Task, provider llm.Provider, model string, o Options) (res Result) {
 	exec, _ := tools.ParseExecution(string(o.Execution))
+	if o.Agent == nil {
+		exec = tools.ExecTools
+	}
 	res = Result{Task: task.Name, Model: model, Execution: exec}
 	root, err := os.MkdirTemp("", "larik-bench-")
 	if err != nil {
@@ -155,7 +159,8 @@ func RunWith(ctx context.Context, task Task, provider llm.Provider, model string
 
 	var sess *session.Session
 	if o.KeepFailed {
-		if sess, err = session.Create(filepath.Join(root, "session"), session.Meta{Cwd: dir, Provider: provider.Name(), Model: model}); err != nil {
+		meta := session.Meta{Cwd: dir, Provider: provider.Name(), Model: model, ToolAddons: o.ToolAddons}
+		if sess, err = session.Create(filepath.Join(root, "session"), meta); err != nil {
 			res.Detail = "creating the transcript: " + err.Error()
 			return res
 		}
@@ -171,16 +176,17 @@ func RunWith(ctx context.Context, task Task, provider llm.Provider, model string
 	}
 	registry := tools.Default()
 	var skillsIndex string
+	var skillTool tools.Tool
 	roots := o.SkillRoots
 	if roots == nil && o.ConfigDir != "" {
 		roots = []skills.Root{{Dir: filepath.Join(o.ConfigDir, "skills"), Scope: "user"}}
 	}
-	if task.compaction == nil && roots != nil {
+	if task.compaction == nil && roots != nil && (o.Agent != nil || o.ToolAddons.Has(tools.AddonSkills)) {
 		// Only the variant's own skills: built-in commands are not
 		// model-invocable, so a variant without skills/ adds nothing.
 		set := skills.Discover(roots)
 		if skillsIndex = set.Index(); skillsIndex != "" {
-			registry = registry.With(skills.Tool{Set: set})
+			skillTool = skills.Tool{Set: set}
 		}
 	}
 	prompt, verify := task.Prompt, func() (bool, string) { return task.Verify(dir) }
@@ -192,6 +198,9 @@ func RunWith(ctx context.Context, task Task, provider llm.Provider, model string
 			return res
 		}
 		// As the task tool builds a child's prompt (subagent.runChild).
+		if skillTool != nil {
+			registry = registry.With(skillTool)
+		}
 		registry = subagent.Tools(registry, *def)
 		var shared string
 		if o.MinimalContext {
@@ -212,9 +221,11 @@ func RunWith(ctx context.Context, task Task, provider llm.Provider, model string
 			verify = func() (bool, string) { return task.VerifyReply(finalText) }
 		}
 	} else {
-		system = agent.BuildSystemPrompt(dir, configDir)
-		if skillsIndex != "" {
+		system = agent.BuildFreehandPrompt(dir, agent.GitRoot(dir), configDir)
+		registry = agent.FreehandTools(o.ToolAddons)
+		if skillTool != nil {
 			system += "\n\n" + skillsIndex
+			registry = registry.Defer(skillTool)
 		}
 		system += "\n\n" + agent.DateSection()
 	}
@@ -228,17 +239,23 @@ func RunWith(ctx context.Context, task Task, provider llm.Provider, model string
 	if o.MaxTurns > 0 {
 		maxTurns = o.MaxTurns
 	}
+	var rawOutputDir string
+	if o.ToolAddons.Has(tools.AddonRawOutput) && sess == nil {
+		rawOutputDir = filepath.Join(root, "raw")
+	}
 	a := agent.New(agent.Options{
-		Provider:  provider,
-		Runtime:   o.Runtime,
-		Model:     model,
-		System:    system,
-		Cwd:       dir,
-		MaxTurns:  maxTurns,
-		Tools:     registry,
-		Execution: exec,
-		Perms:     permission.NewChecker(permission.ModeYolo, permission.Rules{}, dir),
-		Session:   sess,
+		Freehand:     o.Agent == nil,
+		Provider:     provider,
+		Runtime:      o.Runtime,
+		Model:        model,
+		System:       system,
+		Cwd:          dir,
+		MaxTurns:     maxTurns,
+		Tools:        registry,
+		Execution:    exec,
+		Perms:        permission.NewChecker(permission.ModeYolo, permission.Rules{}, dir),
+		Session:      sess,
+		RawOutputDir: rawOutputDir,
 	})
 
 	runCtx, cancel := context.WithTimeout(ctx, o.Timeout)
@@ -330,6 +347,7 @@ func RunWith(ctx context.Context, task Task, provider llm.Provider, model string
 		for e := range a.Run(runCtx, prompt) {
 			consume(e)
 		}
+		a.StopAllBackground()
 		if runCtx.Err() == nil {
 			res.Pass, res.Detail = verify()
 			if res.Pass && task.requireScriptState && exec != tools.ExecTools && !state.loaded {

@@ -193,8 +193,8 @@ func (a *Agent) resolveMentions(ctx context.Context, text string, emit func(Even
 }
 
 // Shell runs a command the user typed (a "!" prompt) and queues its output
-// for the next prompt. It runs like the bash tool, in the sandbox when
-// there is one, but without asking: only deny rules stop it.
+// for the next prompt. It runs without asking because the user typed it.
+// Bash deny rules still apply.
 func (a *Agent) Shell(ctx context.Context, command string) tools.Result {
 	raw, _ := json.Marshal(map[string]string{"command": command})
 	if reason, denied := a.userDenied("bash", map[string]any{"command": command}); denied {

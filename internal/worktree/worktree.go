@@ -103,16 +103,6 @@ func Repo(ctx context.Context, dir string) (string, error) {
 	return git(ctx, dir, "rev-parse", "--show-toplevel") // a bare repository's worktree
 }
 
-// CommonDir returns the repository's shared .git directory, which commits
-// made in the worktree write to.
-func (w *Worktree) CommonDir(ctx context.Context) string {
-	d, err := git(ctx, w.Path, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return filepath.Join(w.Repo, ".git")
-	}
-	return d
-}
-
 // Finish commits any leftover changes on the worktree's branch, then
 // removes the worktree and branch if nothing changed, or keeps both.
 func (w *Worktree) Finish(message string) (Outcome, error) {
@@ -364,9 +354,8 @@ func short(sha string) string {
 }
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {
-	// These Git processes are trusted Larik helpers and run outside the
-	// sandbox. Do not let repository configuration turn an otherwise local
-	// status/add/commit/diff into arbitrary code execution.
+	// Larik runs these Git commands directly with repository-triggered
+	// executable helpers disabled.
 	gitArgs := []string{
 		"-C", dir,
 		"-c", "core.hooksPath=" + os.DevNull,

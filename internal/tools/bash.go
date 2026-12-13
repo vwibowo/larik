@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -38,13 +37,11 @@ func (Bash) Spec() llm.ToolSpec {
 		Name: "bash",
 		Description: "Run a shell command with bash in the working directory. Output (stdout+stderr) is truncated to ~30KB; the default timeout is 120s. Avoid interactive commands. " +
 			"Changes to files git tracks (or would track) are recorded for /undo; to make other changes undoable (ignored files, or outside a repository), list those files in checkpoint_paths. " +
-			"When the system prompt has a <sandbox> section, commands run confined as it describes; " +
-			"if a command genuinely needs more (installing packages, network access, writing elsewhere), run it again with sandbox set to false, which asks the user.",
+			"Commands run with the user account’s file and network access, subject to Larik’s permission rules.",
 		Schema: schema(`{"type":"object","properties":{
 			"command":{"type":"string"},
 			"timeout":{"type":"integer","description":"Timeout in seconds (max 600)"},
 			"checkpoint_paths":{"type":"array","items":{"type":"string"},"description":"Project files to snapshot before running the command for /undo"},
-			"sandbox":{"type":"boolean","description":"Set false to run outside the sandbox; requires user approval"},
 			"raw_output":{"type":"boolean","description":"Bypass token-saver filtering for this call"},
 			"run_in_background":{"type":"boolean","description":"Return a task id at once (servers, long builds); you're told when it exits"}},
 			"required":["command"]}`),
@@ -86,7 +83,6 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	in, err := decode[struct {
 		Command         string   `json:"command"`
 		Timeout         int      `json:"timeout"`
-		Sandbox         *bool    `json:"sandbox"`
 		CheckpointPaths []string `json:"checkpoint_paths"`
 		RawOutput       bool     `json:"raw_output"`
 		Background      bool     `json:"run_in_background"`
@@ -115,7 +111,7 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 		if in.Timeout > 0 {
 			timeout = min(time.Duration(in.Timeout)*time.Second, maxBackgroundTimeout)
 		}
-		return env.runBackground(ctx, in.Command, timeout, env.Sandbox != nil && (in.Sandbox == nil || *in.Sandbox))
+		return env.runBackground(ctx, in.Command, timeout)
 	}
 	timeout := defaultBashTimeout
 	if in.Timeout > 0 {
@@ -124,15 +120,8 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	sandboxed := env.Sandbox != nil && (in.Sandbox == nil || *in.Sandbox)
-	started := time.Now()
-	var cmd *exec.Cmd
-	if sandboxed {
-		cmd = env.Sandbox.Command(in.Command, env.Cwd)
-	} else {
-		cmd = exec.Command("bash", "-c", in.Command)
-		cmd.Dir = env.Cwd
-	}
+	cmd := exec.Command("bash", "-c", in.Command)
+	cmd.Dir = env.Cwd
 	cmd.Env = env.commandEnv(cmd.Env)
 	// Note the repository's state, to make what the command changes undoable.
 	track := env.trackShell(ctx)
@@ -146,8 +135,9 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	}
 	var rawFile *os.File
 	var captureErr error
-	callID, _ := ctx.Value(callIDKey{}).(string)
-	if env.TokenSaver != nil && env.TokenSaver.Load() && env.RawOutputDir != "" && callID != "" {
+	callID := CallID(ctx)
+	tokenSaver := !env.DisableRawOutputTool && env.TokenSaver != nil && env.TokenSaver.Load()
+	if (tokenSaver || env.KeepTruncatedBashOutput) && env.RawOutputDir != "" && callID != "" {
 		rawFile, captureErr = env.rawOutputFile(callID)
 	}
 	var outputWriter io.Writer = &buffer
@@ -164,15 +154,7 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	// A process left running in the background ("server &", a daemon)
 	// keeps the output pipe open; don't wait for it past the command.
 	cmd.WaitDelay = PipeWaitDelay
-	// The Linux sandbox leaves placeholder files in the project while a
-	// command runs; tell it when the command is over.
-	finished := func(leftRunning bool) {
-		if f, ok := env.Sandbox.(interface{ Finished(*exec.Cmd, bool) }); ok && sandboxed {
-			f.Finished(cmd, leftRunning)
-		}
-	}
 	if err := cmd.Start(); err != nil {
-		finished(false)
 		if rawFile != nil {
 			rawFile.Close()
 			os.Remove(rawFile.Name())
@@ -194,7 +176,6 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	if leftRunning {
 		runErr = nil // the command itself succeeded
 	}
-	finished(leftRunning)
 	track.finish(ctx)
 	if out.err != nil && captureErr == nil {
 		captureErr = out.err
@@ -225,12 +206,20 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	if largeRaw && captureErr == nil {
 		output = raw
 	}
+	truncated := largeRaw || output != raw
+	if rawFile != nil && !tokenSaver && (!truncated || captureErr != nil) {
+		defer os.Remove(rawFile.Name())
+	}
 	if captureErr != nil {
-		output += "\n[token saver unavailable; command output was not filtered and raw capture may be incomplete]"
+		if tokenSaver {
+			output += "\n[token saver unavailable; command output was not filtered and raw capture may be incomplete]"
+		} else {
+			output += "\n[exact output capture unavailable]"
+		}
 	}
 	var exitErr *exec.ExitError
 	failed := errors.As(runErr, &exitErr)
-	if rawFile != nil && captureErr == nil && !largeRaw && !in.RawOutput && (runErr == nil || failed) && len(raw) > 0 {
+	if tokenSaver && rawFile != nil && captureErr == nil && !largeRaw && !in.RawOutput && (runErr == nil || failed) && len(raw) > 0 {
 		if filtered, ok := filterCommandOutput(in.Command, raw, failed); ok {
 			marker := fmt.Sprintf("\n[token saver: %d -> %d bytes of command output (estimate); exact output: raw_output tool_call_id=%s]", len(raw), len(filtered), callID)
 			if len(filtered)+len(marker) < len(output) {
@@ -244,15 +233,11 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 		output += "\n" + s
 		notes = append(notes, s)
 	}
+	if env.KeepTruncatedBashOutput && rawFile != nil && captureErr == nil && truncated {
+		note(fmt.Sprintf("[exact output: raw_output tool_call_id=%s]", callID))
+	}
 	if leftRunning {
 		note("[a process the command started is still running in the background; its later output isn't captured]")
-	}
-	if sandboxed {
-		if nb, ok := env.Sandbox.(interface{ NetworkBlocked(time.Time) []string }); ok {
-			if hosts := nb.NetworkBlocked(started); len(hosts) > 0 {
-				note("[sandbox: the network proxy refused " + strings.Join(hosts, ", ") + ": not in sandbox.allowed_domains. The user can add domains to that list in their personal config; or run the command again with \"sandbox\": false, which the user will be asked to approve.]")
-			}
-		}
 	}
 	// data is what a script gets: the output, more of it than the model
 	// sees and unfiltered, and the exit code, which isn't an error to it.
@@ -283,11 +268,6 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 		return Result{Content: output + "\n[command interrupted by user]", IsError: true}
 	case errors.As(runErr, &exitErr):
 		content := fmt.Sprintf("%s\n[exit code %d]", output, exitErr.ExitCode())
-		if sandboxed && sandboxBlocked(output) {
-			hint := sandboxFailureHint
-			content += "\n" + hint
-			notes = append(notes, hint)
-		}
 		return Result{Content: content, IsError: true, Data: data(exitErr.ExitCode())}
 	case runErr != nil:
 		return errorf("%v", runErr)
@@ -370,25 +350,4 @@ func rawPreview(path, callID string) (string, bool, error) {
 		tail = tail[1:]
 	}
 	return fmt.Sprintf("%s\n\n... [%d bytes truncated] ...\n\n%s", head, fi.Size()-int64(n+m), tail), true, nil
-}
-
-// sandboxMarkers are error texts typical of a denied write or network call.
-var sandboxMarkers = []string{
-	"Operation not permitted", "Read-only file system", "Permission denied",
-	"Could not resolve host", "Couldn't connect to server", "Network is unreachable", "network is unreachable",
-	"Temporary failure in name resolution", "nodename nor servname", "no such host", "getaddrinfo",
-	"ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "dial tcp", "Failed to establish a new connection",
-}
-
-const sandboxFailureHint = "[sandbox: this looks blocked by the sandbox (writes outside the project and temp dirs, and network access, are not allowed). " +
-	"If the command really needs that, run it again with \"sandbox\": false; the user will be asked to approve it.]"
-
-func sandboxBlocked(output string) bool {
-	output = strings.ToLower(output)
-	for _, m := range sandboxMarkers {
-		if strings.Contains(output, strings.ToLower(m)) {
-			return true
-		}
-	}
-	return false
 }

@@ -50,7 +50,7 @@ func (p *credentialProvider) Stream(_ context.Context, req llm.Request) iter.Seq
 		msg := llm.Message{Role: llm.RoleAssistant, Model: req.Model, Blocks: []llm.Block{llm.TextBlock("done")}}
 		stop := llm.StopEnd
 		if p.calls == 0 {
-			msg.Blocks = []llm.Block{{Type: llm.BlockToolUse, ID: "probe", Name: "credential_probe", Input: json.RawMessage(`{}`)}}
+			msg.Blocks = []llm.Block{{Type: llm.BlockToolUse, ID: "probe", Name: tools.CallToolName, Input: json.RawMessage(`{"tool":"credential_probe","arguments":{}}`)}}
 			stop = llm.StopToolUse
 		}
 		p.calls++
@@ -58,8 +58,8 @@ func (p *credentialProvider) Stream(_ context.Context, req llm.Request) iter.Seq
 	}
 }
 
-func TestAppActivatesCredentialPolicyWithoutSandbox(t *testing.T) {
-	cwd := telemetryEnv(t, `{`+localProvider+`,"execution":"tools","sandbox":{"enabled":false,"env_passthrough":["KEPT_API_KEY"]}}`)
+func TestAppActivatesCredentialPolicy(t *testing.T) {
+	cwd := telemetryEnv(t, `{`+localProvider+`,"execution":"tools","shell_env_passthrough":["KEPT_API_KEY"]}`)
 	a, err := Setup(cwd, "test")
 	if err != nil {
 		t.Fatal(err)
@@ -70,12 +70,11 @@ func TestAppActivatesCredentialPolicyWithoutSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	ran := false
-	a.tools = append(a.tools, credentialProbe{t: t, secret: secret, ran: &ran})
-	a.MCP.Base = a.tools
+	a.toolGroups[tools.AddonWeb] = []tools.Tool{credentialProbe{t: t, secret: secret, ran: &ran}}
 	a.Resolve = func(*config.Config, string) (providers.Resolved, error) {
 		return providers.Resolved{Provider: &credentialProvider{}, Model: "test"}, nil
 	}
-	s, err := a.Open(Options{})
+	s, err := a.Open(Options{ToolAddons: tools.Addons{tools.AddonWeb}})
 	if err != nil {
 		t.Fatal(err)
 	}

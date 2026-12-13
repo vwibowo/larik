@@ -15,8 +15,7 @@ import (
 var inlineCmd = regexp.MustCompile("!`([^`\n]+)`")
 
 // runInline replaces each !`command` in a skill or command the user ran
-// with that command's output, so it arrives as context. Each runs like the
-// bash tool, in the sandbox when there is one, but only when the
+// with that command’s output, so it arrives as context. Each runs only when the
 // permission rules allow it without asking: the text may come from a
 // repository, and there is nobody to ask before the prompt is sent.
 func (a *Agent) runInline(ctx context.Context, name, text string, emit func(Event)) string {

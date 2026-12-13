@@ -30,7 +30,6 @@ import (
 	"larik/internal/llm"
 	"larik/internal/lsp"
 	"larik/internal/permission"
-	"larik/internal/sandbox"
 	"larik/internal/tools"
 	"larik/internal/web"
 )
@@ -201,9 +200,9 @@ type Config struct {
 	// processes and sends microphone data to a configured server.
 	Audio audio.Config `json:"audio,omitempty"`
 
-	// Sandbox configures the OS sandbox for bash. Shared project files may
-	// only tighten it (enable it); loosening needs a personal file.
-	Sandbox sandbox.Config `json:"sandbox,omitempty"`
+	// ShellEnvPassthrough names credential variables allowed in shell commands.
+	// Only personal settings may grant access.
+	ShellEnvPassthrough []string `json:"shell_env_passthrough,omitempty"`
 
 	// LSP configures language servers. Shared project files may only
 	// disable servers; commands are honored from personal files only.
@@ -471,8 +470,6 @@ func (c *Config) merge(path string, trusted bool) error {
 	if err != nil {
 		return err
 	}
-	// An empty file is no settings: the Linux sandbox leaves empty
-	// placeholders (.mcp.json) in the project while a command runs.
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil
 	}
@@ -480,6 +477,9 @@ func (c *Config) merge(path string, trusted bool) error {
 		Config
 		MCPServersCompat map[string]MCPServer `json:"mcpServers"` // .mcp.json / Claude Code format
 		StatusLineCompat *StatusLine          `json:"statusLine"` // Claude Code format
+		Sandbox          struct {
+			EnvPassthrough []string `json:"env_passthrough"`
+		} `json:"sandbox"` // legacy credential passthrough
 	}
 	if err := json.Unmarshal(data, &o); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
@@ -525,17 +525,8 @@ func (c *Config) merge(path string, trusted bool) error {
 		c.Audio = audio.Config{}
 	}
 	if trusted {
-		if o.Sandbox.Enabled != nil {
-			c.Sandbox.Enabled = o.Sandbox.Enabled
-		}
-		if o.Sandbox.Network {
-			c.Sandbox.Network = true
-		}
-		c.Sandbox.Writable = append(c.Sandbox.Writable, o.Sandbox.Writable...)
-		c.Sandbox.AllowedDomains = append(c.Sandbox.AllowedDomains, o.Sandbox.AllowedDomains...)
-		c.Sandbox.EnvPassthrough = append(c.Sandbox.EnvPassthrough, o.Sandbox.EnvPassthrough...)
-	} else if o.Sandbox.Enabled != nil && *o.Sandbox.Enabled {
-		c.Sandbox.Enabled = o.Sandbox.Enabled // a shared file may only switch it on
+		c.ShellEnvPassthrough = append(c.ShellEnvPassthrough, o.ShellEnvPassthrough...)
+		c.ShellEnvPassthrough = append(c.ShellEnvPassthrough, o.Sandbox.EnvPassthrough...)
 	}
 	for name, srv := range o.LSP {
 		if c.LSP == nil {
@@ -854,24 +845,6 @@ func AudioEndpointAt(path, kind string) (audio.EndpointConfig, error) {
 		return file.Audio.STT, nil
 	}
 	return file.Audio.TTS, nil
-}
-
-// SandboxAt reads only the sandbox section declared in one settings file.
-func SandboxAt(path string) (sandbox.Config, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return sandbox.Config{}, nil
-	}
-	if err != nil {
-		return sandbox.Config{}, err
-	}
-	var file struct {
-		Sandbox sandbox.Config `json:"sandbox"`
-	}
-	if err := json.Unmarshal(data, &file); err != nil {
-		return sandbox.Config{}, err
-	}
-	return file.Sandbox, nil
 }
 
 // StatusLineAt reads one command-backed display from one settings file. The

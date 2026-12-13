@@ -35,7 +35,7 @@ func TestSessionStatusFile(t *testing.T) {
 
 	h.do("POST", "/v1/sessions/"+st.ID+"/prompt", map[string]any{"text": "write it"}, nil)
 	f = waitFor("permission prompt", func(f status.File) bool { return f.State == status.Blocked })
-	if f.Kind != status.Permission || f.Msg != "needs your permission to use write" {
+	if f.Kind != status.Permission || f.Msg != "needs your permission to use bash" {
 		t.Fatalf("permission prompt: %+v", f)
 	}
 

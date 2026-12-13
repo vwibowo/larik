@@ -12,7 +12,7 @@ The comparisons describe publicly documented behavior at a high level. These pro
 | Model providers | Anthropic, OpenAI, Gemini, Ollama, any OpenAI-compatible, ChatGPT plan, Claude Code CLI | Anthropic (incl. via cloud platforms) | OpenAI-first, others configurable | Gemini-first | Many | Many |
 | Tool calling | Native function calling | Native | Native | Native | Native | Mostly edit formats parsed from text |
 | Multi-step work | One call per step, or scripts that call tools (`run_code`), set per model | One call per step | One call per step | One call per step | One call per step | — |
-| OS sandbox for shell | Seatbelt / bubblewrap, on by default | Available (Seatbelt / bubblewrap) | Seatbelt / Landlock, central to its design | Optional containers / Seatbelt | No | No |
+| OS sandbox for shell | No | Available (Seatbelt / bubblewrap) | Seatbelt / Landlock, central to its design | Optional containers / Seatbelt | No | No |
 | Hooks, skills, custom commands, subagents, `.mcp.json` format | Claude Code–compatible | Native | Own formats | Own formats | Own formats | — |
 | Subagents in git worktrees | Built in, per task | Available | — | — | — | — |
 | LSP diagnostics fed back after edits | Built in (push and pull), plus code actions | Via plugins | — | — | Built in | Lint/test commands |
@@ -40,9 +40,9 @@ Several choices exist only to keep the prompt prefix byte-identical between requ
 
 Most harnesses benefit from caching; Larik treats cache invalidation as a bug. See [agent loop: why](agent-loop.md#why-the-loop-looks-like-this).
 
-### 3. The sandbox removes prompts instead of adding them
+### 3. Shell permission modes
 
-In many harnesses, safety means asking before every command. Larik runs bash in the OS sandbox by default and **auto-allows sandboxed commands**; only a command that explicitly opts out (`"sandbox": false`) asks. The sandbox also protects `.git/hooks`, `.git/config` (and the git files that could point at another config), `.larik/`, `.claude/` and `.mcp.json` inside the writable project, closing the "plant a hook, escape later" path. Codex CLI is the closest in spirit (sandbox-first); Larik combines that with Claude Code–style rules, modes and hooks. See [security](security.md#the-os-sandbox).
+Larik checks permission rules and mode before a model-requested shell command runs with the user account’s access. [Shell command access](security.md#shell-command-access)
 
 ### 4. One event stream, many front ends
 
@@ -54,7 +54,7 @@ Hooks (same events, stdin payload, exit codes, JSON output; `CLAUDE_PROJECT_DIR`
 
 ### 6. Shared config can't loosen security
 
-Settings from the repo (`.larik/settings.json`, `.mcp.json`) can only make things stricter: switch the sandbox on, disable LSP servers or web tools. Anything that loosens (network in the sandbox, extra writable paths, new LSP commands, the search backend, approvals) is honored only from personal files. Cloning a repo can't widen what the agent may do. See [state: config layers](state-and-persistence.md#configuration-layers).
+Settings from the repo (`.larik/settings.json`, `.mcp.json`) can only make things stricter: disable LSP servers or web tools. Broader access (shell credential passthrough, new LSP commands, the search backend, approvals) is honored only from personal files. Cloning a repo can't widen what the agent may do. See [state: config layers](state-and-persistence.md#configuration-layers).
 
 ### 7. Compiler feedback in the edit result
 
@@ -72,7 +72,7 @@ The Ollama adapter uses the native API to request a usable context window (Ollam
 
 A tool-calling loop spends a model turn on every step and keeps every result in the context, even when the model only needed a count or one line out of a hundred. The alternative, often called Code Mode or CodeAct, is to let the model write a short program that calls the tools and returns just the answer.
 
-Larik offers both and lets you choose per model. Under the `hybrid` execution setting the model gets `run_code` next to the normal tools and picks per step; under `code` it uses scripts for ordinary tools, and calls whole-file writes, plan approval and conversation-level tools such as subagent tasks and memory directly. A script's tool calls are not a side channel: each one goes through the same permission rules, mode, hooks, auto mode and `/undo` checkpoints as a direct call, and the script itself runs in a separate, sandboxed process with no file, network or process access of its own. Because how well a model writes scripts varies, the setting is per model (`model_execution`), and `larik bench --execution tools,hybrid,code` measures which one suits a model before you commit to it. See [tools and permissions](tools-and-permissions.md#scripts-run_code) and [security](security.md#lariks-own-helpers-the-run_code-script-runner).
+Larik’s main session uses direct calls. Subagents support both execution styles, with a setting per model. Under the `hybrid` execution setting the model gets `run_code` next to the normal tools and picks per step; under `code` it uses scripts for ordinary tools, and calls whole-file writes, plan approval and conversation-level tools such as subagent tasks and memory directly. A script's tool calls are not a side channel: each one goes through the same permission rules, mode, hooks, auto mode and `/undo` checkpoints as a direct call, and the script itself runs in a separate process with a minimal environment and an interpreter that routes tool calls through Larik. Because how well a model writes scripts varies, the setting is per model (`model_execution`), and `larik bench --as worker --execution tools,hybrid,code` measures which one suits a model before you commit to it. See [tools and permissions](tools-and-permissions.md#scripts-run_code) and [security](security.md#lariks-own-helpers-the-run_code-script-runner).
 
 ## Trade-offs
 
@@ -85,4 +85,3 @@ Choices that cost something:
 - **Scripts are not free.** Each script runs in a new process (about 20 ms), a weak model can write a script that is wrong where a direct call would not be, and in `hybrid` the extra tool definition and the model's choice can cost more tokens than they save. `code` is the default because strong models do better with it, which is also why the setting is per model: give a weak model `tools`.
 - **Prompt changes wait for a fresh context.** Edits to `AGENTS.md`/`CLAUDE.md` and new skills take effect after `/clear` or in a new session, not mid-conversation.
 - **Compaction is lossy.** One summary replaces the whole context and nothing from before it is replayed. The summary names the transcript file so the model can grep it for exact details, but it has to think to look.
-- **No sandbox on Windows.** Larik runs on macOS, Linux and Windows, but the OS sandbox is macOS (Seatbelt) and Linux (bubblewrap) only. On Windows, and on Linux without `bwrap`, every shell command asks, and Windows needs Bash (for example Git Bash).

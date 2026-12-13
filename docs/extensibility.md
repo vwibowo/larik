@@ -42,14 +42,14 @@ The `task` tool ([task.go](../internal/subagent/task.go)) lets the model delegat
 **What the child gets:**
 
 - A fresh context (it can't see the conversation, so the prompt must be self-contained).
-- A system prompt: the definition's body + a footer asking for a complete final report + the skills index, when the definition allows the `skill` tool + the shared context: the main prompt's safety rules, the env block, instructions, the `<sandbox>` summary and the date.
+- A system prompt: the definition's body + a footer asking for a complete final report + the skills index, when the definition allows the `skill` tool + the shared context: the main prompt's safety rules, the env block, instructions and the date.
 - The parent's tools filtered by the definition's `tools` list, minus `task`, `task_wait` and `task_stop` (no nesting).
 - A model chosen by the task's `model` input, else the definition's `model`, else the parent's ([`Tool.model`](../internal/subagent/task.go)). Either can name a role (`worker`, `explore`, …) or a `provider/model`. The built-ins default to the `worker` and `explore` roles, and an unset role inherits. The task tool reads roles through `Tool.Roles` on every request, so `/routing` changes apply without a restart, and offers the `model` input only once some role has a model. Unmapped `opus`/`sonnet`/`haiku` aliases resolve only on Anthropic; elsewhere the child falls back to the parent's model with a notice.
 - At most 100 model turns, or the role's `max_turns`. When the cap is hit, or the loop guard ([loop.go](../internal/agent/loop.go)) sees the same calls with the same results 4 times in 8 turns, the parent gets an error result telling it to check the child's changes, followed by the child's last message.
 - Its own worktree when its role has `isolation: "worktree"` and neither the task nor the definition sets isolation. Only inside a git repository; elsewhere it works in place, with a notice.
-- A smaller shared context when its role has `context: "minimal"`: `Tool.MinimalContextFunc` ([app.go](../internal/app/app.go)) in place of `ContextFunc`, built from `agent.MinimalContextSections` ([prompt.go](../internal/agent/prompt.go)) — the safety rules, the env block, this project's own `AGENTS.md`/`CLAUDE.md` and the `<sandbox>` summary, without the user's global instruction file or the skills index.
+- A smaller shared context when its role has `context: "minimal"`: `Tool.MinimalContextFunc` ([app.go](../internal/app/app.go)) in place of `ContextFunc`, built from `agent.MinimalContextSections` ([prompt.go](../internal/agent/prompt.go)) — the safety rules, the env block, this project's own `AGENTS.md`/`CLAUDE.md` with project scope for the instruction files.
 
-**What it shares with the parent:** the permission checker (same mode and rules), hooks (with `SubagentStop` instead of `Stop`), the checkpoint store, language servers and the sandbox. Its usage is added to the parent's totals, priced for the model that served each request (`UsageInfo.Model`). A transcript is saved under `<session>-agents/`. The parent's session budget covers it too: `checkBudget` ([budget.go](../internal/agent/budget.go)) walks up to the root agent, whose cost already includes every subagent's spend.
+**What it shares with the parent:** the permission checker (same mode and rules), hooks (with `SubagentStop` instead of `Stop`), the checkpoint store, language servers and the shell credential filter. Its usage is added to the parent's totals, priced for the model that served each request (`UsageInfo.Model`). A transcript is saved under `<session>-agents/`. The parent's session budget covers it too: `checkBudget` ([budget.go](../internal/agent/budget.go)) walks up to the root agent, whose cost already includes every subagent's spend.
 
 **What comes back:** only the child's final text message, truncated to the tool output cap. Tool calls and permission prompts are forwarded as events labelled `Agent: "explore: find auth"`, so the UI can nest them, but they never enter the parent's context.
 
@@ -66,7 +66,7 @@ sequenceDiagram
     opt isolation = worktree
         T->>W: Create(repo): git worktree add -b larik/task-xxxxxx at HEAD
         W-->>T: path, branch, base
-        Note over T: cwd, perms.WithCwd, sandbox.ForWorktree,<br/>no checkpoints, no lsp tool
+        Note over T: cwd, perms.WithCwd,<br/>no checkpoints, no lsp tool
     end
     T->>C: parent.Spawn(opts).Run(ctx, prompt)
     loop child turn
@@ -91,7 +91,6 @@ With `isolation: "worktree"` (or `isolation: worktree` in the definition), the c
 
 - Created under `~/.local/share/larik/worktrees/` from the current `HEAD`, on branch `larik/task-xxxxxx`. Uncommitted changes in your checkout are not included.
 - The child's cwd, relative paths and path rules point into the worktree. Writes elsewhere ask for permission like any path outside cwd.
-- The sandbox is re-derived with `ForWorktree`: writable are the worktree and the repo's shared `.git` (so commits work), while `.git/hooks`, `.git/config` and the other git files that choose which code git runs stay read-only.
 - On finish, leftover changes are committed (with `--no-verify`, falling back to a Larik identity). No commits → worktree and branch are deleted. Otherwise both are kept and the result tells the parent how to review (`git diff base...branch`) and merge.
 - Git operations on the shared repo are serialized with a per-repo lock, so parallel tasks can start and finish safely.
 
@@ -131,10 +130,10 @@ Files are `<name>.md` with YAML frontmatter (`name`, `description`, `tools`, `mo
 [mcp.go](../internal/mcp/mcp.go) uses the official Go SDK over stdio, streamable HTTP or SSE.
 
 - `NewManager(cfg).Start()` in `app.Setup` connects every enabled, approved server **in the background**, so startup isn't blocked.
-- `Manager.Registry` is the agent's `LoadTools`: at the first prompt of a context it waits (bounded by the connect timeout) and returns built-in tools plus all connected servers' tools, sorted by name for a stable prompt prefix. Servers still starting, failed, or unapproved are reported as notices.
+- When the session selects `mcp`, the app waits for server startup at the first prompt of the context, bounded by the connect timeout. It adds the connected servers' tools to the deferred registry. Servers still starting, failed, or unapproved are reported as notices.
 - Each server tool becomes a `tools.Tool` named `mcp__<server>__<tool>` (sanitized, de-duplicated). It is read-only only if the server declares `readOnlyHint: true` **and** `openWorldHint: false`: an open-world tool could leak data through its inputs.
 - Text results pass through. Images (PNG, JPEG, GIF or WebP, up to 5 MB and 4 per call) go to the model with the result; other images, audio and binary resources are summarized.
-- **Deferred tools** ([deferred.go](../internal/tools/deferred.go)). When `deferTools` says the MCP set is large (more than `DeferCount` tools or `DeferChars` of definitions, or `tool_search: "on"`), `Registry` returns the built-in tools with the MCP ones deferred: `tools.Registry.Defer` keeps them in `byName` but out of `Specs`, and adds `tool_search` and `call_tool`.
+- **Deferred tools** ([deferred.go](../internal/tools/deferred.go)). The app collects the selected specialized tools, including MCP tools and resources, in one deferred registry. `tools.Registry.Defer` keeps them in `byName` and adds `tool_search` and `call_tool` to the declared schemas.
   - `tool_search` carries the index of deferred tools in its description (names with short descriptions; past 8 KB names grouped by server, then counts), and returns definitions as text for keywords or `select:<names>`.
   - `call_tool` takes `{tool, arguments}`. `runTools` unwraps it with `Registry.ResolveCall` before `authorize`, so `permission.Decide`, hooks, auto mode, the trace and the events all see the deferred tool's own name, input and read-only flag. Only the result block keeps the name the model called, which providers match results by.
   - The alternative, adding a tool to the request once it's found, would change the tool list mid-context and invalidate the prompt cache each time. Two fixed tools keep the prefix byte-identical and work with every provider; the cost is that arguments aren't schema-constrained by the API, so the model follows the schema it read. Larik closes the gap itself: `tools.InputValidator` checks the arguments against the server's `inputSchema` before the permission prompt, and a mismatch goes back to the model as `INVALID_ARGUMENTS` (see [tools](tools-and-permissions.md#argument-validation)).
@@ -149,7 +148,7 @@ Files are `<name>.md` with YAML frontmatter (`name`, `description`, `tools`, `mo
 [skills.go](../internal/skills/skills.go) implements [Agent Skills](https://agentskills.io) with **progressive disclosure**:
 
 1. At startup, `Discover` scans the skill roots (user dirs, then `.agents/skills`, `.claude/skills`, `.larik/skills` from repo root to cwd; later overrides earlier).
-2. Only `name: description` lines go into the system prompt (`Set.Index`). The index is rebuilt at each fresh context (`App.SystemPrompt` calls `Set.Reload`), so a new or edited skill is picked up after `/clear`.
+2. Sessions with the `skills` add-on include `name: description` lines in the system prompt (`Set.Index`). The app reloads the index for each fresh context, so a new or edited skill is picked up after `/clear`.
 3. When a task matches, the model calls the read-only `skill` tool to load the full body, then reads bundled files with normal tools.
 4. The user can run a skill directly with `/name args`; `Set.Expand` replaces the prompt with the body (`$ARGUMENTS` substituted).
 
@@ -157,7 +156,7 @@ Frontmatter flags: `disable-model-invocation` removes a skill from the index; `u
 
 **Custom commands** (`commands/<name>.md` under `~/.claude`, the config dir, and `.claude` or `.larik` from repo root to cwd) are loaded into the same `Set` by `parseCommand`, with `Skill.Command` set. Their roots come first in `Roots`, so a skill overrides a command of the same name. Frontmatter is optional (the first body line stands in for a missing description); only commands with a `description` are model-invocable. `argument-hint` is read as a raw line, because Claude Code's `[a] [b]` style isn't valid YAML. When the user runs one, the agent replaces each `` !`cmd` `` with the bash tool's output, but only for commands `permission.Decide` allows without asking ([inline.go](../internal/agent/inline.go)); the rest are left out with a note. `allowed-tools` isn't honored, because a repository's file must not grant itself permissions.
 
-**Built-in commands** ([builtin.go](../internal/skills/builtin.go)): `/review` and `/security-review` are command files embedded in the binary (`internal/skills/builtin/*.md`), added to the `Set` before any root, so a command or skill of the same name on disk replaces them (without counting as shadowed). They are user-invocable only, so the skills index, and with it the system prompt, is unchanged. Their body has a `{{CHANGES}}` marker, which `runWith` fills with `Agent.reviewChanges` ([review.go](../internal/agent/review.go)) instead of passing the text through `runInline`: the diff would otherwise have any `` !`command` `` it quotes executed. `collectChanges` picks the scope from the arguments (a PR number through `gh`, a revision or range checked with `rev-parse --verify --end-of-options`, otherwise the working tree, the branch's commits since the default branch, or the last commit) and runs git directly, without a shell, with `--no-ext-diff --no-textconv` and `core.fsmonitor=false` so the repository can't make it run a program. It doesn't go through `permission.Decide` or the sandbox: the commands are fixed and read-only, which is what lets a review run in plan mode.
+**Built-in commands** ([builtin.go](../internal/skills/builtin.go)): `/review` and `/security-review` are command files embedded in the binary (`internal/skills/builtin/*.md`), added to the `Set` before any root, so a command or skill of the same name on disk replaces them (without counting as shadowed). They are user-invocable only, so the skills index, and with it the system prompt, is unchanged. Their body has a `{{CHANGES}}` marker, which `runWith` fills with `Agent.reviewChanges` ([review.go](../internal/agent/review.go)) instead of passing the text through `runInline`: the diff would otherwise have any `` !`command` `` it quotes executed. `collectChanges` picks the scope from the arguments (a PR number through `gh`, a revision or range checked with `rev-parse --verify --end-of-options`, otherwise the working tree, the branch's commits since the default branch, or the last commit) and runs git directly, without a shell, with `--no-ext-diff --no-textconv` and `core.fsmonitor=false` so the repository can't make it run a program. The fixed, read-only Git commands work in Plan mode.
 
 ## Hooks
 

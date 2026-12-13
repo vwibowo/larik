@@ -91,7 +91,6 @@ func (m *model) clearForSetting() {
 	}
 	m.agent.Clear()
 	m.stats = m.agent.Stats()
-	m.todos = nil
 	m.resetConversation()
 }
 

@@ -24,6 +24,7 @@ import (
 	"larik/internal/permission"
 	"larik/internal/providers"
 	"larik/internal/session"
+	"larik/internal/tools"
 )
 
 // Options configure a Server.
@@ -189,7 +190,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		"version":   s.app.Version,
 		"cwd":       s.app.Cwd,
 		"providers": providers.Names(),
-		"sandbox":   s.app.Sandbox != nil,
+		"sandbox":   false, // retained for HTTP clients that expect this field
 	})
 }
 
@@ -220,11 +221,12 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 type createReq struct {
-	Model    string `json:"model"`
-	Effort   string `json:"effort"`
-	Mode     string `json:"mode"`
-	Resume   string `json:"resume"`
-	Continue bool   `json:"continue"`
+	Model    string       `json:"model"`
+	Effort   string       `json:"effort"`
+	Mode     string       `json:"mode"`
+	Tools    tools.Addons `json:"tools"`
+	Resume   string       `json:"resume"`
+	Continue bool         `json:"continue"`
 }
 
 // createSession starts a new session, or loads (resume/continue) an
@@ -234,7 +236,12 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	o := app.Options{Model: req.Model, Effort: req.Effort, Mode: req.Mode, Unattended: true}
+	addons, err := tools.ParseAddons(req.Tools)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	o := app.Options{Model: req.Model, Effort: req.Effort, Mode: req.Mode, ToolAddons: addons, Unattended: true}
 	var id string
 	if req.Resume != "" || req.Continue {
 		path, err := s.resolve(req.Resume, req.Continue)
@@ -247,6 +254,9 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	} else {
 		d := s.opts.Defaults
 		o.Model, o.Effort, o.Mode = or(o.Model, d.Model), or(o.Effort, d.Effort), or(o.Mode, d.Mode)
+		if o.ToolAddons == nil {
+			o.ToolAddons = d.ToolAddons
+		}
 	}
 
 	s.mu.Lock()
@@ -262,6 +272,10 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if l, ok := s.sessions[id]; ok && id != "" {
 		s.mu.Unlock()
+		if err := l.s.ToolAddons.CheckResume(o.ToolAddons); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		writeJSON(w, http.StatusOK, s.describe(l))
 		return
 	}
@@ -313,10 +327,11 @@ func (s *Server) register(w http.ResponseWriter, sess *app.Session) (*live, bool
 // current ones when it is loaded.
 func (s *Server) fork(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		At     *int   `json:"at"`
-		Model  string `json:"model"`
-		Effort string `json:"effort"`
-		Mode   string `json:"mode"`
+		At     *int         `json:"at"`
+		Model  string       `json:"model"`
+		Effort string       `json:"effort"`
+		Mode   string       `json:"mode"`
+		Tools  tools.Addons `json:"tools"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -331,7 +346,7 @@ func (s *Server) fork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
-	o := app.Options{ResumeID: id, Fork: true, ForkAt: req.At, Model: req.Model, Effort: req.Effort, Mode: req.Mode, Unattended: true}
+	o := app.Options{ResumeID: id, Fork: true, ForkAt: req.At, Model: req.Model, Effort: req.Effort, Mode: req.Mode, ToolAddons: req.Tools, Unattended: true}
 	src := s.lookup(id)
 	if src != nil {
 		eff := string(src.a.Effort())
@@ -405,6 +420,7 @@ type sessionState struct {
 	Model       string          `json:"model"`
 	Effort      string          `json:"effort,omitempty"`
 	Mode        string          `json:"mode"`
+	Tools       tools.Addons    `json:"tools"`
 	Busy        bool            `json:"busy"`
 	LastSeq     int64           `json:"last_seq"`
 	Usage       agent.UsageInfo `json:"usage"`
@@ -420,6 +436,7 @@ func (s *Server) describe(l *live) sessionState {
 		Model:       l.a.Model(),
 		Effort:      string(l.a.Effort()),
 		Mode:        string(l.a.Perms().Mode()),
+		Tools:       append(tools.Addons{}, l.s.ToolAddons...),
 		Busy:        l.isBusy(),
 		LastSeq:     l.bus.last(),
 		Usage:       l.a.Stats(),

@@ -37,7 +37,7 @@
 {{else if eq .Page.Kind "doc"}}{{template "doc" .}}
 {{else if eq .Page.Kind "download"}}{{template "download" .}}
 {{else if eq .Page.Kind "changelog"}}{{template "changelog" .}}
-{{else if eq .Page.Kind "redirect"}}<main id="main" class="notfound"><h1>Documentation moved</h1><p><a href="{{.Page.Redirect}}">Continue to the contributor docs on GitHub</a>.</p></main>
+{{else if eq .Page.Kind "redirect"}}<main id="main" class="notfound"><h1>Documentation moved</h1><p><a href="{{.Page.Redirect}}">Open the documentation</a>.</p></main>
 {{else}}
 <main id="main" class="notfound">
   <p class="eyebrow">404</p>
@@ -55,7 +55,7 @@
     </div>
     <div class="footer-cols">
       <div><h2>Docs</h2><a href="{{url "/docs/getting-started/"}}">Getting started</a><a href="{{url "/docs/model-routing/"}}">Model routing</a><a href="{{url "/docs/commands/"}}">Commands</a><a href="{{url "/docs/configuration/"}}">Configuration</a></div>
-      <div><h2>About</h2><a href="{{url "/docs/how-it-works/"}}">How Larik works</a><a href="{{url "/docs/permissions/"}}">Permissions</a><a href="{{url "/docs/sandbox/"}}">Sandbox</a></div>
+      <div><h2>About</h2><a href="{{url "/docs/how-it-works/"}}">How Larik works</a><a href="{{url "/docs/permissions/"}}">Permissions</a><a href="{{url "/docs/shell-command-access/"}}">Shell access</a></div>
       <div><h2>Project</h2><a href="{{url "/download/"}}">Download</a><a href="{{url "/changelog/"}}">Changelog</a><a href="https://github.com/vwibowo/larik/blob/main/docs/README.md">Contributor docs</a></div>
     </div>
   </div>

@@ -249,8 +249,6 @@ func (m *model) command(line string) tea.Cmd {
 		m.agent.Clear()
 		stateErr := m.agent.ClearCodeState() // a fresh start for scripts too
 		m.stats = m.agent.Stats()
-		m.todos = nil // the model no longer sees it
-		m.todoCompletionPrinted = false
 		m.resetConversation() // what is on screen matches what the model sees
 		cleared := m.println(m.st.dim.Render("── context cleared ──"))
 		if stateErr != nil {
@@ -291,9 +289,6 @@ func (m *model) command(line string) tea.Cmd {
 			return m.configCommand("editor_mode=normal")
 		}
 		return m.configCommand("editor_mode=vim")
-
-	case "/todos":
-		return m.println(m.todosCommand())
 
 	case "/info":
 		m.showInfo = !m.showInfo
@@ -363,24 +358,6 @@ func (m *model) command(line string) tea.Cmd {
 
 	case "/lsp":
 		return m.lspCommand(info)
-
-	case "/sandbox-config":
-		return m.openSandboxEditor()
-
-	case "/sandbox":
-		if m.opts.Sandbox == nil {
-			note := m.opts.SandboxNote
-			if note == "" {
-				note = "disabled in settings (\"sandbox\": {\"enabled\": false})"
-			}
-			return info("no sandbox: " + note)
-		}
-		msg := m.opts.Sandbox.Summary() + "\nwritable: " + strings.Join(m.opts.Sandbox.Writable(), ", ") +
-			"\nsandboxed commands run without asking; commands the model runs with sandbox:false ask first"
-		if m.opts.SandboxNote != "" {
-			msg += "\nnote: " + m.opts.SandboxNote
-		}
-		return info(msg)
 
 	case "/tasks":
 		return m.tasksCommand(args, info, fail)

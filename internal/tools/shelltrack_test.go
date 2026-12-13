@@ -75,7 +75,7 @@ echo brand new > created.txt
 mkdir -p deep/er && echo nested > deep/er/new.txt
 rm -rf pkg
 echo rebuilt > build/out`
-	if r := run(t, Bash{}, env, `{"command":`+quote(script)+`,"sandbox":false}`); r.IsError {
+	if r := run(t, Bash{}, env, `{"command":`+quote(script)+`}`); r.IsError {
 		t.Fatal(r.Content)
 	}
 	if read(t, dir, "clean.txt") != "overwritten\n" || read(t, dir, "pkg/x.go") != "<missing>" {
@@ -118,7 +118,7 @@ func TestShellTrackingLeavesTheRestAlone(t *testing.T) {
 	env, store, dir := trackedRepo(t)
 
 	// A command that changes nothing leaves nothing to undo.
-	if r := run(t, Bash{}, env, `{"command":"cat clean.txt && ls","sandbox":false}`); r.IsError {
+	if r := run(t, Bash{}, env, `{"command":"cat clean.txt && ls"}`); r.IsError {
 		t.Fatal(r.Content)
 	}
 	if _, err := store.Undo(); err == nil {
@@ -128,7 +128,7 @@ func TestShellTrackingLeavesTheRestAlone(t *testing.T) {
 	// Committing changes no file's content, so there is nothing to undo
 	// either (the commit itself is git's to undo).
 	store.BeginTurn()
-	if r := run(t, Bash{}, env, `{"command":"git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qam work","sandbox":false}`); r.IsError {
+	if r := run(t, Bash{}, env, `{"command":"git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qam work"}`); r.IsError {
 		t.Fatal(r.Content)
 	}
 	if _, err := store.Undo(); err == nil {
@@ -144,7 +144,7 @@ func TestShellTrackingLeavesTheRestAlone(t *testing.T) {
 	if r := run(t, Edit{}, env, `{"path":"clean.txt","old_string":"committed","new_string":"edited by the tool"}`); r.IsError {
 		t.Fatal(r.Content)
 	}
-	if r := run(t, Bash{}, env, `{"command":"echo then the shell > clean.txt","sandbox":false}`); r.IsError {
+	if r := run(t, Bash{}, env, `{"command":"echo then the shell > clean.txt"}`); r.IsError {
 		t.Fatal(r.Content)
 	}
 	if _, err := store.Undo(); err != nil {
@@ -161,7 +161,7 @@ func TestShellTrackingOutsideARepository(t *testing.T) {
 	store := checkpoint.New(filepath.Join(t.TempDir(), "ckpt"), dir)
 	env.BeforeWrite, env.RecordOriginal = store.Capture, store.Record
 	store.BeginTurn()
-	if r := run(t, Bash{}, env, `{"command":"echo x > file.txt","sandbox":false}`); r.IsError {
+	if r := run(t, Bash{}, env, `{"command":"echo x > file.txt"}`); r.IsError {
 		t.Fatalf("a command outside git should just run: %s", r.Content)
 	}
 	if _, err := store.Undo(); err == nil {
@@ -189,7 +189,7 @@ func TestShellTrackingThroughASymlink(t *testing.T) {
 	store := checkpoint.New(filepath.Join(t.TempDir(), "ckpt"), link)
 	env.BeforeWrite, env.RecordOriginal = store.Capture, store.Record
 	store.BeginTurn()
-	if r := run(t, Bash{}, env, `{"command":"echo overwritten > clean.txt","sandbox":false}`); r.IsError {
+	if r := run(t, Bash{}, env, `{"command":"echo overwritten > clean.txt"}`); r.IsError {
 		t.Fatal(r.Content)
 	}
 	if _, err := store.Undo(); err != nil {

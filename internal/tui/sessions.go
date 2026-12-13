@@ -30,6 +30,13 @@ func (m *model) sessionCommand(name string, args []string, info, fail func(strin
 		return fail(name + " is not available here")
 	}
 	o, current := m.sessionOptions()
+	if (name == "/new" || name == "/fork") && len(args) > 0 {
+		addons, err := tools.ParseAddonList(strings.Join(args, ""))
+		if err != nil {
+			return fail(err.Error())
+		}
+		o.ToolAddons = addons
+	}
 
 	switch name {
 	case "/resume":
@@ -213,7 +220,6 @@ func (m *model) open(o app.Options, label, prefill string) tea.Cmd {
 	m.opts.Agent, m.opts.Hooks, m.opts.History = s.Agent, s.Hooks, s.History
 	m.perm, m.permQueue, m.bgReplies, m.queue = nil, nil, nil, nil
 	m.taskCalls = nil
-	m.todos, _ = tools.LatestTodos(s.History)
 	m.lastReply = lastReply(s.History)
 	m.stats = s.Agent.Stats()
 	if prefill != "" {

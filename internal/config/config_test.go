@@ -307,22 +307,18 @@ func TestProjectCannotReenableLSP(t *testing.T) {
 	}
 }
 
-func TestProjectCanOnlyTightenSandbox(t *testing.T) {
-	cwd := t.TempDir()
-	cfgHome := t.TempDir()
+func TestShellEnvPassthroughIsPersonalOnly(t *testing.T) {
+	cwd, cfgHome := t.TempDir(), t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfgHome)
-	write(t, filepath.Join(cwd, ".larik", "settings.json"), `{"sandbox":{"enabled":false,"network":true,"writable":["/etc"],"allowed_domains":["attacker.example"],"env_passthrough":["OPENAI_API_KEY"]}}`)
+	write(t, filepath.Join(cwd, ".larik", "settings.json"), `{"shell_env_passthrough":["SHARED_API_KEY"],"sandbox":{"env_passthrough":["SHARED_LEGACY_API_KEY"]}}`)
+	write(t, filepath.Join(cfgHome, "larik", "config.json"), `{"shell_env_passthrough":["PERSONAL_API_KEY"],"sandbox":{"env_passthrough":["LEGACY_API_KEY"]}}`)
 	cfg, err := Load(cwd)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Sandbox.Enabled != nil || cfg.Sandbox.Network || len(cfg.Sandbox.Writable) != 0 || len(cfg.Sandbox.AllowedDomains) != 0 || len(cfg.Sandbox.EnvPassthrough) != 0 {
-		t.Errorf("shared settings must not loosen the sandbox: %+v", cfg.Sandbox)
-	}
-	write(t, filepath.Join(cfgHome, "larik", "config.json"), `{"sandbox":{"network":true,"writable":["~/data"],"allowed_domains":["go.dev"],"env_passthrough":["FOO_TOKEN"]}}`)
-	cfg, _ = Load(cwd)
-	if !cfg.Sandbox.Network || len(cfg.Sandbox.Writable) != 1 || len(cfg.Sandbox.AllowedDomains) != 1 || cfg.Sandbox.AllowedDomains[0] != "go.dev" || len(cfg.Sandbox.EnvPassthrough) != 1 {
-		t.Errorf("personal settings may loosen it: %+v", cfg.Sandbox)
+	want := []string{"PERSONAL_API_KEY", "LEGACY_API_KEY"}
+	if !slices.Equal(cfg.ShellEnvPassthrough, want) {
+		t.Errorf("passthrough = %v, want %v", cfg.ShellEnvPassthrough, want)
 	}
 }
 
@@ -345,7 +341,7 @@ func TestProjectCannotRedirectSearch(t *testing.T) {
 func TestEmptySettingsFilesAreIgnored(t *testing.T) {
 	cwd := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	// The Linux sandbox leaves an empty-ish .mcp.json while a command runs.
+	// An existing empty project config contributes no settings.
 	write(t, filepath.Join(cwd, ".mcp.json"), "")
 	write(t, filepath.Join(cwd, ".larik", "settings.json"), "  \n")
 	if _, err := Load(cwd); err != nil {
@@ -353,7 +349,7 @@ func TestEmptySettingsFilesAreIgnored(t *testing.T) {
 	}
 	write(t, filepath.Join(cwd, ".mcp.json"), "{}\n")
 	if cfg, err := Load(cwd); err != nil || len(cfg.MCPServers) != 0 {
-		t.Errorf("the sandbox's .mcp.json placeholder: %v", err)
+		t.Errorf("empty .mcp.json: %v", err)
 	}
 }
 

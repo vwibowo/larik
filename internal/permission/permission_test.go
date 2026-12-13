@@ -163,41 +163,19 @@ func TestWildcard(t *testing.T) {
 	}
 }
 
-func TestSandboxedBash(t *testing.T) {
-	c := NewChecker(ModeDefault, Rules{Deny: []string{"bash(rm -rf*)"}}, "/w")
-	c.SetSandboxed(true)
-	cases := []struct {
-		input string
-		want  Decision
-	}{
-		{`{"command":"npm test"}`, Allow}, // confined: no prompt
-		{`{"command":"npm test","sandbox":true}`, Allow},
-		{`{"command":"npm install","sandbox":false}`, Ask}, // escaping asks
-		{`{"command":"git status","sandbox":false}`, Ask},  // even safe defaults ask when escaping
-		{`{"command":"rm -rf /"}`, Deny},                   // deny rules still win
-	}
-	for _, tc := range cases {
-		if got, _ := c.Decide(call("bash", false, tc.input)); got != tc.want {
-			t.Errorf("%s: got %v want %v", tc.input, got, tc.want)
+func TestLegacySandboxArgumentCannotBypassApproval(t *testing.T) {
+	c := NewChecker(ModeDefault, Rules{}, t.TempDir())
+	for _, input := range []string{
+		`{"command":"npm test","sandbox":true}`,
+		`{"command":"npm test","sandbox":false}`,
+	} {
+		if got, _ := c.Decide(call("bash", false, input)); got != Ask {
+			t.Errorf("%s: got %v, want Ask", input, got)
 		}
-	}
-	allowed := NewChecker(ModeDefault, Rules{Allow: []string{"bash(git status*)"}}, "/w")
-	allowed.SetSandboxed(true)
-	if got, _ := allowed.Decide(call("bash", false, `{"command":"git status","sandbox":false}`)); got != Allow {
-		t.Errorf("personal allow rule should permit sandbox escape: got %v", got)
-	}
-	c.SetMode(ModePlan)
-	if got, _ := c.Decide(call("bash", false, `{"command":"npm test"}`)); got != Deny {
-		t.Error("plan mode stays read-only even with the sandbox")
-	}
-	c.SetMode(ModeDefault)
-	c.SetSandboxed(false)
-	if got, _ := c.Decide(call("bash", false, `{"command":"npm test"}`)); got != Ask {
-		t.Error("without a sandbox, commands ask as before")
 	}
 }
 
-func TestUnsandboxedMutatingLookalikesAsk(t *testing.T) {
+func TestMutatingLookalikesAsk(t *testing.T) {
 	c := NewChecker(ModeDefault, Rules{}, t.TempDir())
 	for _, command := range []string{"git branch -D topic", "git diff --output=out.patch", "go env -w GOPROXY=x", "go vet ./..."} {
 		input, _ := json.Marshal(map[string]string{"command": command})

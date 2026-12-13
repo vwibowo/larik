@@ -24,12 +24,12 @@ func permEvent(tool string, input any) *agent.Event {
 func TestPermissionPromptBash(t *testing.T) {
 	m := testModel(t)
 	m.width = 110
-	m.perm = permEvent("bash", map[string]any{"command": "go test ./...", "sandbox": false})
+	m.perm = permEvent("bash", map[string]any{"command": "go test ./..."})
 	m.perm.Agent = "reviewer"
 	m.permQueue = []agent.Event{{}}
 	v := plain(m.permissionView())
 	for _, want := range []string{
-		"Run this command?", "bash (unsandboxed) · from subagent reviewer · 1 more waiting",
+		"Run this command?", "bash · from subagent reviewer · 1 more waiting",
 		"$ go test ./...", "1. Yes", "2. Yes, and don't ask again for bash(go test*)",
 		"3. No, tell larik what to do instead", "ctrl+c deny and stop",
 	} {
@@ -195,7 +195,7 @@ func TestPermissionDenialSendsFeedback(t *testing.T) {
 
 func TestPermissionPromptShowsWhyAutoModeAsks(t *testing.T) {
 	m := testModel(t)
-	m.perm = permEvent("bash", map[string]any{"command": "git push origin main", "sandbox": false})
+	m.perm = permEvent("bash", map[string]any{"command": "git push origin main"})
 	if v := ansi.Strip(m.permissionView()); strings.Contains(v, "auto mode asks") {
 		t.Errorf("no reason to show outside auto mode:\n%s", v)
 	}

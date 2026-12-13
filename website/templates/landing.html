@@ -8,7 +8,7 @@
   <div class="lx-wrap lx-hero-inner">
     <p class="lx-eyebrow"><span class="lx-dot" aria-hidden="true"></span>Terminal coding agent · written in Go</p>
     <h1 class="lx-h1">Plan on the best.<br><span class="lx-accent">Run on the rest.</span></h1>
-    <p class="lx-lead">Larik is one terminal agent for every model. Your strongest model plans and reviews, cheap or local models do the reading and editing, and shell commands run in an OS sandbox by default.</p>
+    <p class="lx-lead">Larik is a terminal coding agent for multiple model providers. FreeHand starts with six tools and a short prompt. Select additional tools for each session.</p>
 
     <div class="lx-install">
       <div class="lx-tabs" role="tablist" aria-label="Install method">
@@ -49,7 +49,7 @@
   <div class="term" aria-label="An example Larik session" role="img">
     <div class="term-bar"><span></span><span></span><span></span><em>larik — ~/code/api</em></div>
     <div class="term-body">
-      <p class="t-line"><b class="c-acc">✻ larik</b><i> {{.Site.Version}} · ~/code/api · seatbelt sandbox</i></p>
+      <p class="t-line"><b class="c-acc">✻ larik</b><i> {{.Site.Version}} · ~/code/api · freehand</i></p>
       <p class="t-line"><i>  / commands · ? shortcuts · alt+p model · shift+tab mode</i></p>
       <p class="t-line t-gap"><b class="c-user">› fix the failing auth tests and tell me what broke</b></p>
       <p class="t-line t-gap"><i class="c-think">✻ Thought for 6s</i><i> · ctrl+o to show</i></p>
@@ -114,7 +114,7 @@
     <div>
       <p class="lx-kicker">02 / Execution</p>
       <h2 class="lx-h2">Tool calls or scripts.<br><em>Chosen per model.</em></h2>
-      <p class="lx-sub">A model can write a short script that calls your tools. Reading forty files to count something costs the context one summary, not forty results.</p>
+      <p class="lx-sub">The main session uses direct tool calls. A subagent can run a short script that turns forty file reads into a single summary.</p>
     </div>
     <a class="lx-more" href="{{url "/docs/execution/"}}">Execution guide →</a>
   </div>
@@ -134,7 +134,7 @@ top(perPkg, 5)`}}
       <li><code>tools</code><div><strong>One call per step</strong><span>The classic loop. Every result lands in context.</span></div></li>
       <li class="on"><code>hybrid</code><div><strong>The model picks</strong><span>Scripts for loops and filtering, direct calls for the rest.</span></div></li>
       <li><code>code</code><div><strong>Scripts only</strong><span>Same permissions, hooks and <code>/undo</code> for every call a script makes. No writes, no network, 256 MB cap.</span></div></li>
-      <li class="lx-modes-foot">Set per model with <code>/execution</code> · measure with <code>larik bench --execution</code></li>
+      <li class="lx-modes-foot">Set per subagent model · measure with <code>larik bench --as worker --execution</code></li>
     </ul>
   </div>
 </section>
@@ -143,14 +143,14 @@ top(perPkg, 5)`}}
   <div class="lx-head reveal">
     <div>
       <p class="lx-kicker">03 / Safety</p>
-      <h2 class="lx-h2">Read. Edit. Verify.<br><em>In a sandbox, by default.</em></h2>
+      <h2 class="lx-h2">Shell permissions</h2>
     </div>
   </div>
   <div class="lx-split">
-    <a class="lx-card lx-card-link reveal" href="{{url "/docs/sandbox/"}}">
+    <a class="lx-card lx-card-link reveal" href="{{url "/docs/shell-command-access/"}}">
       <svg class="lx-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
-      <h3>OS sandbox, on by default.</h3>
-      <p>Seatbelt on macOS, bubblewrap on Linux: write only to the project, no network but localhost, no way to rewrite git hooks. Sandboxed commands don't need to ask.</p>
+      <h3>Bash with permission checks</h3>
+      <p>Bash uses your account’s file and network access. Permission modes and rules decide which calls run or ask.</p>
       <ul class="lx-tags" aria-label="Permission modes"><li>plan</li><li>default</li><li>accept edits</li><li>auto</li><li>yolo</li></ul>
     </a>
     <a class="lx-card lx-card-link reveal" href="{{url "/docs/hooks/"}}">

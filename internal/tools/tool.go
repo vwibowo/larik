@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -76,19 +76,21 @@ type Env struct {
 	// sent a document of mediaType, so read can return a PDF whole.
 	AcceptsDocument func(mediaType string) bool
 
-	// Sandbox, if set, confines bash commands (unless a call opts out).
-	Sandbox Sandbox
 	// SecretPaths are files or directory trees built-in read/search tools must
 	// not expose. Symlinks resolving into one of these paths are protected too.
 	SecretPaths []string
-	// SecretEnv names credential variables bash commands must not inherit,
-	// including commands explicitly run outside the sandbox.
+	// SecretEnv names credential variables bash commands must not inherit.
 	SecretEnv []string
 	// SanitizeEnv overrides the default scrubber, including personal passthrough rules.
 	SanitizeEnv func([]string) []string
 	// RawOutputDir is a private directory beside the session transcript.
 	RawOutputDir string
 	TokenSaver   *atomic.Bool
+	// KeepTruncatedBashOutput retains exact output when the preview is truncated,
+	// even if token-saver filtering is disabled.
+	KeepTruncatedBashOutput bool
+	// DisableRawOutputTool suppresses captures and hints intended for raw_output.
+	DisableRawOutputTool bool
 
 	mu    sync.Mutex
 	reads map[string]readMark // path -> its state when last read
@@ -199,15 +201,19 @@ func (e *Env) commandEnv(current []string) []string {
 	if e.SanitizeEnv != nil {
 		return e.SanitizeEnv(env)
 	}
-	secret := make(map[string]bool, len(e.SecretEnv))
-	for _, name := range e.SecretEnv {
-		secret[name] = true
-	}
+	return ScrubEnv(env, e.SecretEnv, nil)
+}
+
+// ScrubEnv filters credential variables before launching a shell command.
+// Passthrough names are selected from personal settings.
+func ScrubEnv(env, secret, passthrough []string) []string {
 	out := make([]string, 0, len(env))
 	for _, entry := range env {
 		name, _, _ := strings.Cut(entry, "=")
 		upper := strings.ToUpper(name)
-		if secret[name] || strings.HasSuffix(upper, "_API_KEY") || strings.HasSuffix(upper, "_AUTH_TOKEN") || strings.HasSuffix(upper, "_ACCESS_TOKEN") {
+		credential := slices.Contains(secret, name) || strings.HasSuffix(upper, "_API_KEY") ||
+			strings.HasSuffix(upper, "_AUTH_TOKEN") || strings.HasSuffix(upper, "_ACCESS_TOKEN")
+		if credential && !slices.Contains(passthrough, name) {
 			continue
 		}
 		out = append(out, entry)
@@ -439,11 +445,6 @@ func (e *Env) afterWrite(ctx context.Context, path string, res Result) Result {
 		res.Content += "\n\n" + d
 	}
 	return res
-}
-
-// Sandbox runs a shell script confined by the OS sandbox.
-type Sandbox interface {
-	Command(script, dir string) *exec.Cmd
 }
 
 // ConcurrencySafe marks tools that aren't read-only (they still need

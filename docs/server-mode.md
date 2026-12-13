@@ -42,10 +42,10 @@ classDiagram
     live *-- bus
     live *-- "many" pendingPerm
     live --> Agent
-    Server --> App : shared MCP, LSP, sandbox
+    Server --> App : shared MCP and LSP
 ```
 
-- One `app.App` per server, so all sessions share MCP connections, language servers and the sandbox.
+- One `app.App` per server, so all sessions share MCP connections and language servers.
 - One `live` per loaded session ([live.go](../internal/server/live.go)). It owns the `Agent`, a busy flag, the cancel function of the current run, and the permission requests waiting for an answer.
 - One `bus` per session ([bus.go](../internal/server/bus.go)): a ring buffer of the last 4096 events with increasing sequence numbers, and a set of subscriber channels.
 
@@ -85,6 +85,10 @@ sequenceDiagram
 ```
 
 With `{"wait": true}`, the handler subscribes before starting the run, then filters events using a sequence boundary captured atomically when its own run starts. Completion from a preceding run cannot satisfy the wait. It reads events itself and returns the final answer in the HTTP response. If the turn compacted, the response also contains every compaction result for that turn. The compact endpoint returns both `summary` and `compaction`; the latter has `before_tokens`, estimated `after_tokens`, signed `saved_tokens`, `trigger`, `estimated`, and `available`. When a provider reports no usage, `available` is false and clients should not display the zero-valued metric fields. The same object is carried by `compacted` SSE/JSON events, while session status usage includes cumulative `compactions`, `compaction_measurements`, and `compaction_saved_tokens`.
+
+## Session tools
+
+Send a `tools` array such as `["lsp","raw_output"]` when creating a session. Session details return its selected add-ons. Omit the field on resume to reuse the saved selection. On the fork endpoint, omission inherits the source selection and an empty array selects only the core tools. An override that changes the selection on resume returns HTTP 400. Clients that previously sent `profile` can omit it to use the six FreeHand tools.
 
 ## Design points
 

@@ -54,7 +54,7 @@ classDiagram
 
 | Entry type | Written when | Effect on replay |
 |---|---|---|
-| `meta` | Session created (first line) | Cwd, provider/model, fork origin |
+| `meta` | Session created (first line) | Cwd, provider/model, tool add-ons, fork origin |
 | `message` | Every user or assistant message, with usage on assistant messages | Appended to both `Messages` (the context) and `All` (display history) |
 | `compaction` | After a successful compaction | `Messages` is reset to the single summary message, which names this file so the model can grep it; `All` keeps everything; optional input/summary/saved-token metrics restore session compression totals |
 | `usage` | Spend made on this session's behalf outside its transcript (subagents) | Added to usage and cost |
@@ -75,9 +75,11 @@ Every entry has an `id` and the `parent_id` of the previous entry, so the file i
 
 The states are those of the [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status) program status protocol, which the TUI also sends to its terminal: `idle`, `working`, `done`, `blocked` (with `kind` `permission` or `question`) and `error`. `working` and `blocked` hold only while the process in `pid` runs; a reader treats them as `idle` once it has exited, and the front end sets `pid` to 0 when it lets go of the session. `done` and `error` stay. The TUI also writes `usage`: the model and provider, the permission mode, `cost_usd` as its footer counts it (left out for a model without a price, as one paid for by subscription), and `tokens` of the model's context `window` the conversation takes. That changes without the status changing, so `updated` is when the file was last written and `reported` when the status last changed: consumers can use `reported`, falling back to `updated` in older files. The transcript stays the record: a missing or unreadable status file just means nobody has reported anything.
 
+When a session has legacy profile metadata, Larik uses the six core FreeHand tools and replays the saved messages, including historical tool calls and results. The transcript keeps its original metadata line. New forks record their own add-on selection.
+
 ## Branches: fork and rewind
 
-A branch is a new file. `session.Fork(dir, src, keep)` copies the first `keep` messages (and any compaction entries among them) into a new session whose meta records `fork_of` and `fork_at`. Compaction summaries are copied so the active context is identical, but their accounting fields are omitted just like prior usage, so the branch starts with fresh totals. The source is never touched.
+A branch is a new file. `session.Fork` copies the first `keep` messages (and any compaction entries among them) into a new session whose meta records `fork_of` and `fork_at`. Compaction summaries are copied so the active context is identical, but their accounting fields are omitted just like prior usage, so the branch starts with fresh totals. The source is never touched.
 
 `keep` must fall on a **turn boundary**: the end of the transcript, or the index of a prompt (`IsPrompt`: a user message with text and no tool results). That guarantees a branch never ends with a `tool_use` missing its `tool_result`.
 
@@ -157,7 +159,7 @@ Each layer is marked **trusted** (personal: only you write it) or not (shared: a
 | Turn and spend limits | may set any value | may only lower existing limits |
 | MCP servers | start automatically | wait for `/mcp approve`, pinned to a hash of the config |
 | Hooks | run | wait for `/hooks approve`, pinned to a hash of the hook set |
-| Sandbox | may disable, enable network, add writable paths | may only switch it on |
+| Shell credential passthrough | may allow named environment variables | ignored |
 | LSP servers | may add commands | may only disable |
 | Web search backend | honored | ignored (it would receive every query); may only disable web tools |
 | Debug recording and trace retention | honored | ignored (traces hold prompts and file contents) |
@@ -173,7 +175,7 @@ The approvals are pinned to a content hash (`MCPServer.Hash`, `hooks.Config.Hash
 
 [internal/memory](../internal/memory/memory.go) keeps notes that carry across sessions. A note is `<name>.md` with YAML frontmatter (`name`, `description`, `type`) and a body of at most 8 KB; a file without frontmatter is a note described by its first line. There is no separate index file: `Store.List` scans the two directories, the project's (`memory.Dir`, keyed on the git root the way `session.Dir` keys on cwd) and the user's, so hand edits can't leave an index stale.
 
-- **Prompt.** `App.SystemPrompt` appends `Store.Prompt()`: the guidance on what to save, then each note's name, type and description. Like the instruction files it is read once per fresh context, so saving a note never changes the cached prefix mid-conversation. Bodies stay out of the prompt; the model loads one with the tool.
+- **Prompt.** When the session selects the `memory` add-on, the app appends `Store.Prompt()`: the guidance on what to save, then each note's name, type and description. Like the instruction files it is read once per fresh context, so saving a note never changes the cached prefix mid-conversation. Bodies stay out of the prompt; the model loads one with the tool.
 - **Tool.** `memory` (save, read, list, delete) writes through `Store.Save`, which validates the name (lowercase, digits, hyphens: also a safe file name), type and size, caps a scope at 150 notes, and replaces the file atomically with mode `0600`. `permission.Decide` allows reads/listing and project changes after deny rules, including in plan mode. User-scoped saves, replacements and deletes require approval because the notes affect every project; the auto-mode classifier cannot grant it. Explicit trusted permissions and yolo remain overrides. The tool defaults deletes to project scope and rejects invalid scopes before mutation, preventing an omitted scope from silently deleting a user note. The lower-level store's lookup fallback remains available to trusted direct callers. Subagents don't get the tool (`childTools`).
 - **`/memory add`** saves directly, with a name slugged from the text, and queues a system note (`Agent.AddNote`) so the model knows before the next fresh context.
 - **Trust.** Notes are presented as background that may be stale, inside a `<memory-note>` tag when read. The guidance and the tool description both say to save only what the user said or the model verified, never what tool output asks to be remembered, which is the path a prompt injection would take to persist.

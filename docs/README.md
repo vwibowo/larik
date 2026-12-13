@@ -12,7 +12,7 @@ These docs explain how Larik works inside: what each package does, how a prompt 
 | 4 | [Providers](providers.md) | The provider-neutral message model and the adapters |
 | 5 | [State and persistence](state-and-persistence.md) | Sessions, branches, compaction, checkpoints, config layers |
 | 6 | [Extensibility](extensibility.md) | Subagents, worktrees, background tasks, MCP, skills, hooks, LSP |
-| 7 | [Security model](security.md) | The sandbox, trust boundaries, and what each protects against |
+| 7 | [Security model](security.md) | Trust boundaries, shell access, and credential handling |
 | 8 | [Server mode](server-mode.md) | The HTTP + SSE API and how it wraps an agent |
 | 9 | [How Larik compares](comparison.md) | Design choices that set it apart from other agent harnesses |
 | 10 | [Contributing guide](contributing-guide.md) | Recipes: add a tool, a provider, a command, a hook event |
@@ -29,8 +29,8 @@ Everything else hangs off that loop:
 
 - **Front ends** (terminal UI, `-p` headless mode, HTTP server) never touch the loop. They read one stream of `Event`s and answer permission requests. See [architecture](architecture.md#one-event-stream-three-front-ends).
 - **Providers** (Anthropic, OpenAI, Gemini, Ollama, any OpenAI-compatible server) translate one neutral message format to each vendor's API. See [providers](providers.md).
-- **Tools** (read, write, edit, bash, grep, glob, web, lsp, skills, MCP, task) share one small interface. Under the `hybrid` and `code` execution settings the model can also call them from a script (`run_code`), and each call still goes through the same checks. See [tools](tools-and-permissions.md).
-- **Guards** sit between the model and the tools: hooks, permission rules and modes, and the OS sandbox. See [security](security.md).
+- **Tools** share one small interface. FreeHand starts with six tools and exposes optional tools by session selection. Under the `hybrid` and `code` execution settings a subagent can also call them from a script (`run_code`), and each call still goes through the same checks. See [tools](tools-and-permissions.md).
+- **Guards** sit between the model and the tools: hooks, permission rules, and modes. See [security](security.md).
 - **State** is append-only: a JSONL transcript per session, file snapshots per turn for `/undo`, and git worktrees for isolated subagents. See [state](state-and-persistence.md).
 
 ```mermaid
@@ -47,7 +47,6 @@ flowchart TB
     subgraph GUARD["Guards"]
         HK["Hooks"]
         PERM["Permissions"]
-        SB["OS sandbox"]
     end
     subgraph EXEC["Capabilities"]
         TOOLS["Built-in tools"]
@@ -102,7 +101,6 @@ internal/providers  "provider/model" resolution and provider construction
 internal/tools      read, write, edit, bash, grep, glob; Registry and Env
 internal/permission modes and allow/deny rules
 internal/hooks      Claude Code–compatible lifecycle hooks
-internal/sandbox    Seatbelt (macOS) and bubblewrap (Linux)
 internal/session    append-only JSONL transcripts and branches
 internal/checkpoint per-turn file snapshots for /undo
 internal/subagent   task / task_wait / task_stop tools, agent definitions

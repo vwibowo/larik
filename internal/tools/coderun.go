@@ -80,27 +80,12 @@ type codeMsg struct {
 	StateDelete []string                   `json:"state_delete,omitempty"`
 }
 
-// Confiner is implemented by sandboxes that can run a program with no
-// writes, no network and no personal files, which is all the runner needs.
-type Confiner interface {
-	// Confine wraps a command line whose argv[0] is an absolute path.
-	Confine(argv []string) []string
-}
-
-// codeCommand prepares the runner, confined by env's sandbox when it has
-// one that can (with the sandbox off, it runs like any other helper).
-func codeCommand(ctx context.Context, env *Env) (*exec.Cmd, error) {
+func codeCommand(ctx context.Context) (*exec.Cmd, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
-	argv := []string{exe}
-	if env != nil {
-		if c, ok := env.Sandbox.(Confiner); ok && c != nil {
-			argv = c.Confine(argv)
-		}
-	}
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd := exec.CommandContext(ctx, exe)
 	// Nothing from Larik's environment (API keys included) is needed.
 	cmd.Env = []string{CodeChildEnv + "=1"}
 	for _, k := range []string{"SYSTEMROOT", "GOCOVERDIR"} { // Windows needs SYSTEMROOT
@@ -447,7 +432,7 @@ func (r *codeRun) callMany(calls []Call) []codeMsg {
 // run returns the child's done message, or an error when the child ended
 // without one (killed for time, out of memory, or crashed).
 func (r *codeRun) run(c codeTool, code string) (codeMsg, error) {
-	cmd, err := codeCommand(r.ctx, r.env)
+	cmd, err := codeCommand(r.ctx)
 	if err != nil {
 		return codeMsg{}, fmt.Errorf("starting the script runner: %w", err)
 	}
@@ -873,7 +858,7 @@ var (
 	nodeGlobal = regexp.MustCompile(`ReferenceError: (require|process|module|exports|__dirname|__filename|fs|os|path|subprocess|Deno|Bun) is not defined`)
 	// webGlobal are browser APIs models reach for to hash or count bytes.
 	webGlobal = regexp.MustCompile(`ReferenceError: (TextEncoder|TextDecoder|crypto|fetch|Blob|Buffer|atob|btoa|setTimeout|setInterval|URL|performance) is not defined`)
-	importUse  = regexp.MustCompile(`(^|[^\w.])import\s*[({"'\w*]`)
+	importUse = regexp.MustCompile(`(^|[^\w.])import\s*[({"'\w*]`)
 )
 
 const envHint = "Scripts are plain JavaScript, not Node.js or Python: there is no require, import, process, fs or os. " +

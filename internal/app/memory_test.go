@@ -1,12 +1,14 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"larik/internal/memory"
+	"larik/internal/tools"
 )
 
 func TestMemoryInThePromptAndTools(t *testing.T) {
@@ -23,25 +25,21 @@ func TestMemoryInThePromptAndTools(t *testing.T) {
 	if a.Memory == nil {
 		t.Fatal("memory is on by default")
 	}
-	hasTool := func(a *App) bool {
-		for _, tl := range a.tools {
-			if tl.Spec().Name == memory.ToolName {
-				return true
-			}
-		}
-		return false
+	addons := tools.Addons{tools.AddonMemory}
+	if _, offered := a.loadTools(context.Background(), nil, nil).Get(memory.ToolName); offered || strings.Contains(a.systemPrompt(nil), "<memory>") {
+		t.Error("the default session should omit the memory tool and prompt")
 	}
-	if !hasTool(a) {
-		t.Error("the memory tool should be offered")
+	if registry := a.loadTools(context.Background(), addons, nil); !registry.IsDeferred(memory.ToolName) {
+		t.Error("the memory add-on should offer the deferred memory tool")
 	}
-	if p := a.SystemPrompt(); !strings.Contains(p, "<memory>") || !strings.Contains(p, "No notes are saved yet.") {
+	if p := a.systemPrompt(tools.Addons{tools.AddonMemory}); !strings.Contains(p, "<memory>") || !strings.Contains(p, "No notes are saved yet.") {
 		t.Errorf("the prompt should explain memory even when empty")
 	}
 	// A saved note is in the index of the next fresh context, outside the repo.
 	if _, err := a.Memory.Save(memory.Note{Name: "uses-pnpm", Description: "This project uses pnpm, not npm", Body: "Run pnpm install."}); err != nil {
 		t.Fatal(err)
 	}
-	if p := a.SystemPrompt(); !strings.Contains(p, "- uses-pnpm (project): This project uses pnpm, not npm") || strings.Contains(p, "Run pnpm install.") {
+	if p := a.systemPrompt(tools.Addons{tools.AddonMemory}); !strings.Contains(p, "- uses-pnpm (project): This project uses pnpm, not npm") || strings.Contains(p, "Run pnpm install.") {
 		t.Errorf("the next prompt should list the note, without its body")
 	}
 	project, _ := a.Memory.Dirs()
@@ -60,7 +58,8 @@ func TestMemoryInThePromptAndTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer off.Close()
-	if off.Memory != nil || hasTool(off) || strings.Contains(off.SystemPrompt(), "<memory>") {
+	_, offered := off.loadTools(context.Background(), addons, nil).Get(memory.ToolName)
+	if off.Memory != nil || offered || strings.Contains(off.systemPrompt(addons), "<memory>") {
 		t.Error("memory switched off should leave no tool and no prompt section")
 	}
 }

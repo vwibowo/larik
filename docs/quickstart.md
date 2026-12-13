@@ -29,7 +29,7 @@ Type a request and press enter. Larik reads, edits and runs commands to do it, a
 ## 4. Make it yours
 
 - `/init` writes an `AGENTS.md` for the project, which Larik reads every session.
-- `/config` searches every setting. `/config mcp`, `/config hooks`, `/config lsp` and `/config sandbox` open their editors.
+- `/config` searches every setting. `/config mcp`, `/config hooks` and `/config lsp` open their editors.
 - `/keys` lists shortcuts, and `/keybindings` changes them.
 
 ## 5. Let it use a browser

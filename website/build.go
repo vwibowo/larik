@@ -53,7 +53,7 @@ type Page struct {
 	Title    string
 	Nav      string // shorter sidebar label
 	Desc     string
-	URL      string // root-relative, e.g. /docs/sandbox/
+	URL      string // root-relative, e.g. /docs/permissions/
 	Source   string // repository-relative source file
 	Redirect string // destination for old documentation URLs
 	Anchor   string // README heading this page starts at, for README anchors
@@ -106,6 +106,8 @@ func build(root, dir, out, base string) error {
 		return err
 	}
 	b.pages = append(b.pages,
+		&Page{Kind: "redirect", Title: "Session tools", URL: "/docs/agent-profiles/", Redirect: b.url("/docs/session-tools/")},
+		&Page{Kind: "redirect", Title: "Shell command access", URL: "/docs/sandbox/", Redirect: b.url("/docs/shell-command-access/")},
 		&Page{Kind: "landing", Title: b.site.Name + " — " + b.site.Tagline, Desc: b.site.Description, URL: "/"},
 		&Page{Kind: "download", Title: "Download", Desc: "Install " + b.site.Name + " on macOS, Linux or Windows, or build it from source.", URL: "/download/"},
 		&Page{Kind: "notfound", Title: "Page not found", URL: "/404.html"},

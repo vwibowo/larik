@@ -28,7 +28,7 @@ func TestPermissionsEditorSavesAndAppliesUserRule(t *testing.T) {
 	if m.settings.rules.dirty[0] || !strings.Contains(savedConfig(t, m), `"bash(go test*)"`) {
 		t.Fatalf("rule was not saved: %s", savedConfig(t, m))
 	}
-	decision, _ := m.agent.Perms().Decide(permission.Call{Tool: "bash", Input: json.RawMessage(`{"command":"go test ./...","sandbox":false}`)})
+	decision, _ := m.agent.Perms().Decide(permission.Call{Tool: "bash", Input: json.RawMessage(`{"command":"go test ./..."}`)})
 	if decision != permission.Allow {
 		t.Fatalf("saved rule should apply immediately, got %v", decision)
 	}
@@ -58,7 +58,7 @@ func TestPermissionsEditorValidatesAndSavesPrivateProjectRule(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), `"bash(rm*)"`) {
 		t.Fatalf("private project deny was not saved: %s %v", data, err)
 	}
-	decision, _ := m.agent.Perms().Decide(permission.Call{Tool: "bash", Input: json.RawMessage(`{"command":"rm file","sandbox":false}`)})
+	decision, _ := m.agent.Perms().Decide(permission.Call{Tool: "bash", Input: json.RawMessage(`{"command":"rm file"}`)})
 	if decision != permission.Deny {
 		t.Fatalf("saved deny should apply immediately, got %v", decision)
 	}

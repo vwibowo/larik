@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- FreeHand is now Larik's only agent runtime. New and resumed legacy sessions use the short prompt and six core tools. Optional raw output, language servers, MCP, notebook editing, memory, subagents, web, and skills are selected per session.
+- Session tool selections persist across resume and fork. A fork can choose a different set while retaining its copied transcript history.
+- The main agent can read captured Bash output through the opt-in `raw_output` tool without rerunning commands.
+- `larik bench` compares FreeHand sessions and can select the optional `raw_output` and `skills` tools in fixtures.
+
+### Changed
+
+- Removed the standard profile and OS sandbox integrations. Bash runs with the user's account access and continues to use Larik permissions, hooks, and eligible `/undo` checkpoints.
+- Specialized session tools use fixed deferred schemas through `tool_search` and `call_tool`; MCP settings remain available to configure servers.
+- The TUI no longer offers a dedicated model task-list tool or display. Subagent execution settings now apply to subagents.
+- Existing standard-session transcripts resume without rewriting or losing their recorded messages and tool results.
+
+### Compatibility
+
+- This is a major release because the standard profile and sandbox configuration have been removed. Existing session history remains readable. New HTTP clients select tools with a `tools` array instead of a `profile` field.
+- Website download URLs remain on v1.1.0 until v2.0.0 is published.
+
 ## v1.1.0
 
 <p class="release-meta"><time datetime="2026-12-13">December 13, 2026</time></p>

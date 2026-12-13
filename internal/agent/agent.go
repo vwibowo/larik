@@ -43,6 +43,7 @@ const (
 )
 
 type Options struct {
+	Freehand    bool
 	Provider    llm.Provider
 	Runtime     llm.AgentRuntime
 	Model       string
@@ -57,11 +58,12 @@ type Options struct {
 	WillWrite   func()                  // optional; see tools.Env
 	NewTurn     func()                  // optional; told of each prompt of the main agent
 	OnAllowRule func(rule string) error // persists "always allow" answers
+	// RawOutputDir optionally supplies storage for agents without a transcript.
+	RawOutputDir string
 	// AutoApprove judges calls in auto mode; nil sends them all to the user.
 	AutoApprove AutoApprover
 
-	// Credential policy is inherited by subagents and applies independently
-	// of OS sandbox availability. SanitizeEnv includes personal passthrough.
+	// Subagents inherit credential policy, including personal passthrough.
 	SecretPaths []string
 	SecretEnv   []string
 	SanitizeEnv func([]string) []string
@@ -99,9 +101,6 @@ type Options struct {
 
 	// LSP feeds language-server diagnostics back after edits; nil disables.
 	LSP *lsp.Manager
-
-	// Sandbox confines bash commands; nil runs them unconfined.
-	Sandbox tools.Sandbox
 
 	// Subagent is the agent type when this agent runs as a subagent; it
 	// switches off session-level hooks and uses SubagentStop.
@@ -241,6 +240,10 @@ type Agent struct {
 }
 
 func New(opts Options) *Agent {
+	if opts.Freehand {
+		opts.Execution = tools.ExecTools
+		opts.ExecutionFor = nil
+	}
 	if opts.MaxTurns == 0 {
 		opts.MaxTurns = 200
 	}
@@ -250,7 +253,13 @@ func New(opts Options) *Agent {
 	a.trace.Store(opts.Trace)
 	a.cacheKey = conversationKey(opts.Session)
 	a.env.TokenSaver = a.tokenSaver
+	if opts.Tools != nil && opts.Freehand {
+		_, raw := opts.Tools.Get(tools.AddonRawOutput)
+		a.env.DisableRawOutputTool = !raw
+		a.env.KeepTruncatedBashOutput = raw
+	}
 	a.env.AcceptsDocument = func(mediaType string) bool { return llm.AcceptsDocuments(a.Provider(), mediaType) }
+	a.env.RawOutputDir = opts.RawOutputDir
 	if opts.Session != nil {
 		a.env.RawOutputDir = session.RawDir(opts.Session.Path)
 	}
@@ -260,7 +269,6 @@ func New(opts Options) *Agent {
 		a.env.RecordOriginal = opts.Checkpoints.Record
 	}
 	a.env.WillWrite = opts.WillWrite
-	a.env.Sandbox = opts.Sandbox
 	a.env.SecretPaths = append([]string(nil), opts.SecretPaths...)
 	a.env.SecretEnv = append([]string(nil), opts.SecretEnv...)
 	a.env.SanitizeEnv = opts.SanitizeEnv
@@ -303,6 +311,7 @@ func (a *Agent) Provider() llm.Provider {
 
 func (a *Agent) ProviderName() string { return a.Provider().Name() }
 
+func (a *Agent) Freehand() bool             { return a.opts.Freehand }
 func (a *Agent) Cwd() string                { return a.opts.Cwd }
 func (a *Agent) Perms() *permission.Checker { return a.opts.Perms }
 func (a *Agent) SessionPath() string {
@@ -428,7 +437,11 @@ func (a *Agent) Clear() {
 // composeSystemLocked builds the system prompt from the base prompt, the
 // execution's section and the reply language. a.mu must be held.
 func (a *Agent) composeSystemLocked() {
-	a.opts.System = WithLanguage(WithExecution(a.baseSystem, a.opts.Execution), a.opts.Language)
+	system := a.baseSystem
+	if !a.opts.Freehand {
+		system = WithExecution(system, a.opts.Execution)
+	}
+	a.opts.System = WithLanguage(system, a.opts.Language)
 }
 
 // Tools returns the current tool registry.
@@ -470,6 +483,9 @@ func (a *Agent) Execution() tools.Execution {
 // SetExecution changes how the model carries out actions. Once a context
 // has messages, the change waits for Clear so its tool list stays stable.
 func (a *Agent) SetExecution(e tools.Execution) {
+	if a.opts.Freehand {
+		return
+	}
 	a.mu.Lock()
 	if len(a.messages) == 0 {
 		a.opts.Execution = e

@@ -54,7 +54,7 @@ func TestPromptSizeBudget(t *testing.T) {
 		text  string
 		limit int
 	}{
-		{"basePrompt (with SafetySection)", basePrompt, 1800},
+		{"FreeHand runtime prompt", freehandPrompt, 650},
 		{"planModeNote with run_code and web tools", planModeNote + planCodeClause + planWebClause + "web_fetch, web_search and browser_navigate", 500},
 		{"planSubagentNote with run_code and web tools", planSubagentNote + planCodeClause + planWebClause + "web_fetch, web_search and browser_navigate", 450},
 		{"toolsSection", toolsSection, 350},

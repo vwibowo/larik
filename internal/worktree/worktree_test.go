@@ -49,9 +49,6 @@ func TestKeepsChanges(t *testing.T) {
 	if !strings.HasPrefix(w.Path, Dir(root, repo)) || !strings.HasPrefix(w.Branch, BranchPrefix) {
 		t.Errorf("worktree: %+v", w)
 	}
-	if cd := w.CommonDir(ctx); cd != filepath.Join(repo, ".git") {
-		t.Errorf("common dir: %s", cd)
-	}
 	// One commit by the agent, plus uncommitted leftovers.
 	os.WriteFile(filepath.Join(w.Path, "a.txt"), []byte("two\n"), 0o644)
 	run(t, w.Path, "commit", "-qam", "edit a")

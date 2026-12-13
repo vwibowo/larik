@@ -4,7 +4,7 @@ Larik helps you work in a project from your terminal. You describe a task, and L
 
 ## You stay in control
 
-Before a tool acts, Larik checks your [permission settings](/docs/permissions/). Commands normally run inside an [OS sandbox](/docs/sandbox/) that limits what they can access. You can review changes and use [undo](/docs/commands/#undo) to restore files changed in the last turn.
+Before a tool acts, Larik checks your [permission settings](/docs/permissions/). Approved commands run with your account’s [file and network access](/docs/shell-command-access/). You can review changes and use [undo](/docs/commands/#undo) to restore files changed in the last turn.
 
 ## Your work stays available
 

@@ -53,43 +53,35 @@ func BenchmarkStartupLoadingFrame(b *testing.B) {
 }
 
 func BenchmarkStartupReadyFrame(b *testing.B) {
-	for _, sandboxEnabled := range []bool{true, false} {
-		name := "sandbox-enabled"
-		if !sandboxEnabled {
-			name = "sandbox-disabled"
+	cwd := benchmarkStartupProject(b)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		cfg, err := config.Load(cwd) // run() loads this before app.Setup loads it again.
+		if err != nil {
+			b.Fatal(err)
 		}
-		b.Run(name, func(b *testing.B) {
-			cwd := benchmarkStartupProject(b, sandboxEnabled)
-			b.ReportAllocs()
-			b.ResetTimer()
-			for range b.N {
-				cfg, err := config.Load(cwd) // run() loads this before app.Setup loads it again.
-				if err != nil {
-					b.Fatal(err)
-				}
-				app.LoadCatwalkCache(cfg.DataDir)
-				a, err := app.Setup(cwd, "benchmark")
-				if err != nil {
-					b.Fatal(err)
-				}
-				s, err := a.Open(app.Options{Unattended: true})
-				if err != nil {
-					a.Close()
-					b.Fatal(err)
-				}
-				m := newModel(Options{App: a, Agent: s.Agent, Session: s, Config: a.Cfg, Hooks: s.Hooks, History: s.History})
-				startupBenchmarkFrame = m.View().Content
-				b.StopTimer()
-				s.Close("other")
-				a.Close()
-				b.StartTimer()
-			}
-		})
+		app.LoadCatwalkCache(cfg.DataDir)
+		a, err := app.Setup(cwd, "benchmark")
+		if err != nil {
+			b.Fatal(err)
+		}
+		s, err := a.Open(app.Options{Unattended: true})
+		if err != nil {
+			a.Close()
+			b.Fatal(err)
+		}
+		m := newModel(Options{App: a, Agent: s.Agent, Session: s, Config: a.Cfg, Hooks: s.Hooks, History: s.History})
+		startupBenchmarkFrame = m.View().Content
+		b.StopTimer()
+		s.Close("other")
+		a.Close()
+		b.StartTimer()
 	}
 }
 
 func BenchmarkStartupPhases(b *testing.B) {
-	cwd := benchmarkStartupProject(b, true)
+	cwd := benchmarkStartupProject(b)
 	settings := func(b *testing.B) {
 		b.Helper()
 		if _, err := config.Load(cwd); err != nil {
@@ -106,7 +98,7 @@ func BenchmarkStartupPhases(b *testing.B) {
 	})
 
 	b.Run("setup", func(b *testing.B) {
-		cwd := benchmarkStartupProject(b, true)
+		cwd := benchmarkStartupProject(b)
 		b.ReportAllocs()
 		for range b.N {
 			a, err := app.Setup(cwd, "benchmark")
@@ -118,20 +110,6 @@ func BenchmarkStartupPhases(b *testing.B) {
 			b.StartTimer()
 		}
 	})
-	b.Run("setup-sandbox-disabled", func(b *testing.B) {
-		cwd := benchmarkStartupProject(b, false)
-		b.ReportAllocs()
-		for range b.N {
-			a, err := app.Setup(cwd, "benchmark")
-			if err != nil {
-				b.Fatal(err)
-			}
-			b.StopTimer()
-			a.Close()
-			b.StartTimer()
-		}
-	})
-
 	b.Run("open-session", func(b *testing.B) {
 		settings(b)
 		a, err := app.Setup(cwd, "benchmark")
@@ -172,7 +150,7 @@ func BenchmarkStartupPhases(b *testing.B) {
 	})
 }
 
-func benchmarkStartupProject(b *testing.B, sandboxEnabled bool) string {
+func benchmarkStartupProject(b *testing.B) string {
 	b.Helper()
 	root := b.TempDir()
 	configHome := filepath.Join(root, "config")
@@ -186,9 +164,6 @@ func benchmarkStartupProject(b *testing.B, sandboxEnabled bool) string {
 		b.Fatal(err)
 	}
 	settings := `{"model":"ollama/test","providers":{"ollama":{"base_url":"http://127.0.0.1:1"}}}`
-	if !sandboxEnabled {
-		settings = `{"model":"ollama/test","providers":{"ollama":{"base_url":"http://127.0.0.1:1"}},"sandbox":{"enabled":false}}`
-	}
 	if err := os.WriteFile(filepath.Join(configDir, "config.json"), []byte(settings), 0o600); err != nil {
 		b.Fatal(err)
 	}

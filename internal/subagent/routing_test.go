@@ -332,13 +332,20 @@ func TestMinimalContextRole(t *testing.T) {
 // that may load skills, not to agents like explore whose tool list
 // excludes the skill tool.
 func TestSkillsIndexOnlyForSkillUsers(t *testing.T) {
-	for typ, want := range map[string]bool{"general-purpose": true, "explore": false} {
+	for _, tc := range []struct {
+		typ            string
+		selected, want bool
+	}{
+		{typ: "general-purpose", selected: true, want: true},
+		{typ: "general-purpose"},
+		{typ: "explore", selected: true},
+	} {
 		fp := &funcProvider{}
 		fp.respond = func(req llm.Request) llm.Message {
 			if isChild(req) {
 				return text("done")
 			}
-			return llm.Message{Blocks: []llm.Block{use("p1", "task", `{"description":"work","prompt":"do it","subagent_type":"`+typ+`"}`)}}
+			return llm.Message{Blocks: []llm.Block{use("p1", "task", `{"description":"work","prompt":"do it","subagent_type":"`+tc.typ+`"}`)}}
 		}
 		dir := t.TempDir()
 		task := &Tool{
@@ -346,9 +353,13 @@ func TestSkillsIndexOnlyForSkillUsers(t *testing.T) {
 			ContextFunc: func() string { return "<env/>" },
 			SkillsIndex: func() string { return "<skills>index</skills>" },
 		}
+		registry := tools.NewRegistry(tools.Read{}, task)
+		if tc.selected {
+			registry = registry.Defer(namedTool("skill"))
+		}
 		a := agent.New(agent.Options{
 			Provider: fp, Model: "m", Cwd: dir,
-			Tools: tools.NewRegistry(append(tools.Builtin(), task)...),
+			Tools: registry,
 			Perms: permission.NewChecker(permission.ModeAcceptEdits, permission.Rules{}, dir),
 		})
 		drain(a.Run(context.Background(), "go"), true)
@@ -360,10 +371,10 @@ func TestSkillsIndexOnlyForSkillUsers(t *testing.T) {
 			}
 		}
 		if child.System == "" {
-			t.Fatalf("%s: no child request", typ)
+			t.Fatalf("%s: no child request", tc.typ)
 		}
-		if got := strings.Contains(child.System, "<skills>"); got != want {
-			t.Errorf("%s: skills index present = %v, want %v", typ, got, want)
+		if got := strings.Contains(child.System, "<skills>"); got != tc.want {
+			t.Errorf("%s with skills selected=%v: skills index present = %v, want %v", tc.typ, tc.selected, got, tc.want)
 		}
 	}
 }

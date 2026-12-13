@@ -1,8 +1,8 @@
 {
   "name": "Larik",
   "tagline": "the terminal coding agent for every model",
-  "description": "Larik is an open terminal coding agent written in Go. Plan on a strong model, let cheap and local models do the volume work, let models run scripts that call their tools when that saves context, and run shell commands in an OS sandbox by default.",
-  "version": "v1.1.0",
+  "description": "Larik is an open terminal coding agent written in Go. Plan on a strong model, let cheap and local models do the volume work, let models run scripts that call their tools when that saves context. FreeHand starts with six tools and a short prompt.",
+  "version": "v2.0.0",
   "go_version": "1.27",
   "repository_url": "https://github.com/vwibowo/larik",
   "install_url": "https://larik.vinensiuswibowo.com/install.sh",

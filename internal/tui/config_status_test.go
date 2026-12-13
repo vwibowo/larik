@@ -68,12 +68,6 @@ func editorCases() []editorCase {
 			state:  savedActive,
 		},
 		{
-			command: "/sandbox-config",
-			change:  func(m *model) { m.Update(press(tea.KeyEnter)) }, // enabled: default → on
-			status:  func(m *model) string { return m.settings.sandbox.status },
-			state:   savedAfterReload,
-		},
-		{
 			command: "/web-search-config",
 			change:  func(m *model) { m.settings.endpoint.change("provider", "tavily") },
 			status:  func(m *model) string { return m.settings.endpoint.status },

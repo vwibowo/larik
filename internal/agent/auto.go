@@ -28,9 +28,6 @@ type AutoCall struct {
 	// Task, for a subagent's call, is the task the parent agent gave it.
 	// A model wrote it, not the user.
 	Task string
-	// Sandboxed reports whether bash normally runs in the OS sandbox, so a
-	// bash call here is one that opted out of it.
-	Sandboxed bool
 }
 
 // AutoVerdict is the classifier's answer. Reason says why, in a sentence.
@@ -89,9 +86,6 @@ func (a *Agent) autoApprove(ctx context.Context, tool string, input json.RawMess
 	call := AutoCall{Tool: tool, Input: input, Cwd: a.opts.Cwd, Prompts: root.recentPrompts()}
 	if a != root {
 		call.Task = a.firstPrompt()
-	}
-	if a.opts.Perms != nil {
-		call.Sandboxed = a.opts.Perms.Sandboxed()
 	}
 	verdict, err := approve(ctx, call)
 	if err == nil && verdict.Allow {

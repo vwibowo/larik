@@ -226,7 +226,7 @@ func (s Status) Ready() bool { return s.State == string(StateReady) }
 type Runtime struct {
 	// StallTimeout bounds CLI inactivity outside bridged tool calls; zero disables it.
 	StallTimeout time.Duration
-	// BridgeDir must be private and protected from sandboxed writes.
+	// BridgeDir holds private MCP connection settings.
 	// Providers set it under Larik's data directory, never the shared temp root.
 	BridgeDir  string
 	Executable string

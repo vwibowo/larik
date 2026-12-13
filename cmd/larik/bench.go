@@ -31,7 +31,8 @@ func runBench(args []string) error {
 		modelsFlag = fs.String("models", "", "comma-separated provider/model specs or config roles to compare (required); main means the configured primary model, e.g. \"main,worker,compact\"")
 		tasksFlag  = fs.String("tasks", "", "comma-separated task names to run (default: all)")
 		timeout    = fs.Duration("timeout", 3*time.Minute, "per task, per model")
-		execFlag   = fs.String("execution", string(tools.DefaultExecution), "comma-separated execution settings to compare: tools, hybrid, code")
+		execFlag   = fs.String("execution", "", "with --as, comma-separated execution settings to compare: tools, hybrid, code (default: code)")
+		toolsFlag  = fs.String("tools", "", "main-agent tool add-ons available in benchmark fixtures: raw_output, skills")
 		runs       = fs.Int("runs", 1, "how many times to run each task; with more than one, a table of medians and ranges follows")
 		keepFailed = fs.Bool("keep-failed", false, "keep each failed run's directory, with transcript.md and calls.jsonl (every tool call, scripts' included)")
 		harness    = fs.String("harness", "", "comma-separated harness directories to compare, each laid out like a config directory (AGENTS.md, skills/); \"none\" is the default empty one, \"personal\" your own instructions and skills")
@@ -61,6 +62,24 @@ func runBench(args []string) error {
 	}
 	if *runs < 1 {
 		return fmt.Errorf("bench: --runs must be at least 1")
+	}
+	addons, err := tools.ParseAddonList(*toolsFlag)
+	if err != nil {
+		return fmt.Errorf("bench: %w", err)
+	}
+	for _, name := range addons {
+		if name != tools.AddonRawOutput && name != tools.AddonSkills {
+			return fmt.Errorf("bench: tool add-on %q is unavailable in benchmark fixtures", name)
+		}
+	}
+	if *asFlag != "" && len(addons) > 0 {
+		return fmt.Errorf("bench: --tools selects main-agent tools; --as uses the subagent definition")
+	}
+	if *asFlag == "" {
+		if *execFlag != "" && *execFlag != string(tools.ExecTools) {
+			return fmt.Errorf("bench: FreeHand uses direct tools; use --as to compare execution settings")
+		}
+		*execFlag = string(tools.ExecTools)
 	}
 	var execs []tools.Execution
 	for _, e := range strings.Split(*execFlag, ",") {
@@ -122,6 +141,9 @@ func runBench(args []string) error {
 		if spec != resolved.String() {
 			label = fmt.Sprintf("%s (%s)", spec, resolved.String())
 		}
+		if len(addons) > 0 {
+			label += " [" + strings.Join(addons, ",") + "]"
+		}
 		m := benchModel{resolved, benchSettings(label, execs, harnesses, role)}
 		for _, st := range m.settings {
 			rows = append(rows, st.row)
@@ -147,7 +169,11 @@ func runBench(args []string) error {
 						fmt.Println("interrupted")
 						return ctx.Err()
 					}
-					res := bench.RunWith(ctx, task, resolved.Provider, resolved.Model, bench.Options{Execution: st.exec, Timeout: *timeout, KeepFailed: *keepFailed, Runtime: resolved.Runtime, ConfigDir: st.harness.dir, SkillRoots: st.harness.skillRoots, Agent: role.def, MinimalContext: st.minimal, MaxTurns: role.maxTurns})
+					res := bench.RunWith(ctx, task, resolved.Provider, resolved.Model, bench.Options{
+						ToolAddons: addons, Execution: st.exec, Timeout: *timeout, KeepFailed: *keepFailed,
+						Runtime: resolved.Runtime, ConfigDir: st.harness.dir, SkillRoots: st.harness.skillRoots,
+						Agent: role.def, MinimalContext: st.minimal, MaxTurns: role.maxTurns,
+					})
 					res.Model = st.row
 					all = append(all, res)
 					printResult(res)
@@ -183,13 +209,13 @@ func benchSettings(label string, execs []tools.Execution, harnesses []benchHarne
 	var out []benchSetting
 	for _, h := range harnesses {
 		for _, exec := range execs {
-			row := label
-			if len(execs) > 1 || exec != tools.DefaultExecution {
-				row += " [" + string(exec) + "]"
+			base := label
+			if role.def != nil && (len(execs) > 1 || exec != tools.DefaultExecution) {
+				base += " [" + string(exec) + "]"
 			}
 			showHarness := len(harnesses) > 1 || h.dir != ""
 			for _, minimal := range role.contexts {
-				row := row
+				row := base
 				if showHarness {
 					if harnessUnseen(h, role, minimal) {
 						row += " {" + h.name + ", unseen}"
@@ -428,8 +454,8 @@ func printResult(r bench.Result) {
 	if r.Pass {
 		status = "pass"
 	}
-	fmt.Printf("%-4s  %6.1fs  %-10s  %3d tools  %2d req  %s in  %s out  %s peak ctx", status, r.Duration.Seconds(), costLabel(r.CostUSD), r.ToolCalls, r.Requests,
-		kilo(r.Usage.ContextTokens()), kilo(r.Usage.Output), kilo(r.PeakContext))
+	fmt.Printf("%-4s  %6.1fs  %-10s  %3d tools  %2d req  %s in (%s cached)  %s out  %s peak ctx", status, r.Duration.Seconds(), costLabel(r.CostUSD), r.ToolCalls, r.Requests,
+		kilo(r.Usage.ContextTokens()), kilo(r.Usage.CacheRead), kilo(r.Usage.Output), kilo(r.PeakContext))
 	if r.FaultCalls > 0 {
 		fmt.Printf("  ·  %d malformed (%s)", r.FaultCalls, r.FaultBreakdown())
 	}
@@ -572,20 +598,20 @@ func spread(xs []int, show func(int) string) string {
 // printSummary prints one line per model: pass rate, total cost, total time.
 func printSummary(results []bench.Result) {
 	type totals struct {
-		pass, n   int
-		cost      float64
-		dur       time.Duration
-		anyPriced bool
-		in, out   int
-		peak      int
-		retained  int
-		retention int
-		compacted int
-		saved     int
-		measured  bool
-		calls     int
-		malformed int
-		noAct     int
+		pass, n         int
+		cost            float64
+		dur             time.Duration
+		anyPriced       bool
+		in, cached, out int
+		peak            int
+		retained        int
+		retention       int
+		compacted       int
+		saved           int
+		measured        bool
+		calls           int
+		malformed       int
+		noAct           int
 	}
 	order := []string{}
 	byModel := map[string]*totals{}
@@ -604,6 +630,7 @@ func printSummary(results []bench.Result) {
 		t.dur += r.Duration
 		t.anyPriced = t.anyPriced || r.CostUSD > 0
 		t.in += r.Usage.ContextTokens()
+		t.cached += r.Usage.CacheRead
 		t.out += r.Usage.Output
 		t.peak = max(t.peak, r.PeakContext)
 		t.retained += r.Retained
@@ -627,7 +654,8 @@ func printSummary(results []bench.Result) {
 		if t.anyPriced {
 			cost = fmt.Sprintf("$%.4f", t.cost)
 		}
-		fmt.Printf("  %-*s %d/%d passed  ·  %s total  ·  %.1fs total  ·  %s in, %s out  ·  peak ctx %s", width, model, t.pass, t.n, cost, t.dur.Seconds(), kilo(t.in), kilo(t.out), kilo(t.peak))
+		fmt.Printf("  %-*s %d/%d passed  ·  %s total  ·  %.1fs total  ·  %d tool calls  ·  %s in (%s cached), %s out  ·  peak ctx %s",
+			width, model, t.pass, t.n, cost, t.dur.Seconds(), t.calls, kilo(t.in), kilo(t.cached), kilo(t.out), kilo(t.peak))
 		// The share of calls the model formed unusably: the figure to
 		// compare when changing sampling, since a model can fumble many
 		// calls and still pass by retrying.

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"larik/internal/agent"
-
 	"larik/internal/llm"
 	"larik/internal/subagent"
 	"larik/internal/tools"
@@ -153,6 +152,42 @@ func toolUse(name, input string) llm.Block {
 	return llm.Block{Type: llm.BlockToolUse, ID: "x", Name: name, Input: json.RawMessage(input)}
 }
 
+func TestFreehandBenchmarkCanRecoverBashOutput(t *testing.T) {
+	recoverOutput := toolUse("raw_output", `{"tool_call_id":"x","offset":40000,"limit":6}`)
+	recoverOutput.ID = "recover"
+	p := &scriptedProvider{steps: []llm.Message{
+		{Blocks: []llm.Block{toolUse("bash", `{"command":"printf done > result.txt; printf '%040000dMIDDLE%040000d' 1 2"}`)}},
+		{Blocks: []llm.Block{recoverOutput}},
+		{Blocks: []llm.Block{llm.TextBlock("Done.")}},
+	}}
+	task := Task{
+		Name:   "write-result",
+		Prompt: "Write done to result.txt",
+		Setup:  func(string) error { return nil },
+		Verify: func(dir string) (bool, string) {
+			got, err := os.ReadFile(filepath.Join(dir, "result.txt"))
+			return err == nil && string(got) == "done", string(got)
+		},
+	}
+	result := RunWith(context.Background(), task, p, "test", Options{
+		ToolAddons: tools.Addons{tools.AddonRawOutput}, Execution: tools.ExecCode, Timeout: 5 * time.Second,
+	})
+	if !result.Pass || result.Execution != tools.ExecTools || result.ToolCalls != 2 {
+		t.Fatalf("benchmark result = %+v", result)
+	}
+	final := p.requests[2].Messages
+	if block := final[len(final)-1].Blocks[0]; block.IsError || !strings.Contains(block.Content, "MIDDLE\n[next_offset=40006]") {
+		t.Errorf("raw output = %+v", block)
+	}
+	var names []string
+	for _, tool := range p.requests[0].Tools {
+		names = append(names, tool.Name)
+	}
+	if want := []string{"bash", "read", "grep", "glob", "ask_user", "exit_plan_mode", "raw_output"}; !slices.Equal(names, want) {
+		t.Errorf("tools = %v, want %v", names, want)
+	}
+}
+
 // fixingRuntime stands in for a whole-turn runtime such as claude-code-cli:
 // it fixes the first benchmark fixture through the agent's tool bridge.
 type fixingRuntime struct{ requests int }
@@ -161,7 +196,8 @@ func (r *fixingRuntime) Run(_ context.Context, req llm.AgentRuntimeRequest) (<-c
 	r.requests++
 	out := make(chan llm.AgentRuntimeEvent, 6)
 	read := llm.Block{Type: llm.BlockToolUse, ID: "read", Name: "read", Input: json.RawMessage(`{"path":"calc/calc.go"}`)}
-	edit := llm.Block{Type: llm.BlockToolUse, ID: "edit", Name: "edit", Input: json.RawMessage(`{"path":"calc/calc.go","old_string":"for i := 1; i < len(xs); i++ {","new_string":"for i := 0; i < len(xs); i++ {"}`)}
+	edit := bashFixOffByOne()
+	edit.ID = "edit"
 	go func() {
 		defer close(out)
 		for _, call := range []llm.Block{read, edit} {
@@ -266,6 +302,10 @@ func TestCompactionRetentionKeepFailedCannotReadItsTranscript(t *testing.T) {
 	}
 }
 
+func bashFixOffByOne() llm.Block {
+	return toolUse("bash", `{"command":"sed 's/for i := 1;/for i := 0;/' calc/calc.go > fixed.go && mv fixed.go calc/calc.go"}`)
+}
+
 func TestRunPassesWhenTheAgentFixesIt(t *testing.T) {
 	llm.SetCatalogEntry("fake-model", llm.ModelInfo{ID: "fake-model", ContextWindow: 128_000, MaxOutput: 8_000, InputPrice: 3, OutputPrice: 15})
 	t.Cleanup(func() { llm.DeleteCatalogEntry("fake-model") })
@@ -273,7 +313,7 @@ func TestRunPassesWhenTheAgentFixesIt(t *testing.T) {
 	task := Tasks()[0] // fix-off-by-one
 	p := &scriptedProvider{steps: []llm.Message{
 		{Blocks: []llm.Block{toolUse("read", `{"path":"calc/calc.go"}`)}},
-		{Blocks: []llm.Block{toolUse("edit", `{"path":"calc/calc.go","old_string":"for i := 1; i < len(xs); i++ {","new_string":"for i := 0; i < len(xs); i++ {"}`)}},
+		{Blocks: []llm.Block{bashFixOffByOne()}},
 		{Blocks: []llm.Block{llm.TextBlock("Fixed the off-by-one bug.")}},
 	}}
 
@@ -282,7 +322,7 @@ func TestRunPassesWhenTheAgentFixesIt(t *testing.T) {
 		t.Fatalf("expected a pass, got fail: %s", res.Detail)
 	}
 	if res.ToolCalls != 2 {
-		t.Errorf("tool calls = %d, want 2 (read, edit)", res.ToolCalls)
+		t.Errorf("tool calls = %d, want 2 (read, Bash)", res.ToolCalls)
 	}
 	if res.CostUSD <= 0 {
 		t.Errorf("cost should be positive for a priced model, got %v", res.CostUSD)
@@ -321,7 +361,7 @@ func TestRunWithHarnessUsesItsInstructionsAndSkills(t *testing.T) {
 	}
 
 	p := &scriptedProvider{steps: []llm.Message{{Blocks: []llm.Block{llm.TextBlock("Done.")}}}}
-	RunWith(context.Background(), Tasks()[0], p, "fake-model", Options{Execution: tools.ExecTools, Timeout: 30 * time.Second, ConfigDir: harness})
+	RunWith(context.Background(), Tasks()[0], p, "fake-model", Options{Execution: tools.ExecTools, Timeout: 30 * time.Second, ConfigDir: harness, ToolAddons: tools.Addons{tools.AddonSkills}})
 	if len(p.requests) == 0 {
 		t.Fatal("the provider got no request")
 	}
@@ -335,8 +375,8 @@ func TestRunWithHarnessUsesItsInstructionsAndSkills(t *testing.T) {
 	if strings.Index(req.System, agent.DateSection()) < strings.Index(req.System, "go-fix") {
 		t.Error("the date should follow the skills index, as in the app, so the prompt caches")
 	}
-	if !slices.ContainsFunc(req.Tools, func(s llm.ToolSpec) bool { return s.Name == "skill" }) {
-		t.Error("a harness with skills should offer the skill tool")
+	if !slices.ContainsFunc(req.Tools, func(s llm.ToolSpec) bool { return s.Name == tools.CallToolName }) {
+		t.Error("a harness with the skills add-on should offer deferred tools")
 	}
 }
 
@@ -438,7 +478,7 @@ func TestPersistentStateBenchmarkRequiresSeparateScripts(t *testing.T) {
 		{Blocks: []llm.Block{toolUse("run_code", string(second))}},
 		{Blocks: []llm.Block{llm.TextBlock("Done.")}},
 	}}
-	res := RunWith(context.Background(), task, p, "m", Options{Execution: tools.ExecCode, Timeout: 30 * time.Second})
+	res := RunWith(context.Background(), task, p, "m", Options{Agent: &subagent.Definition{Name: "worker"}, Execution: tools.ExecCode, Timeout: 30 * time.Second})
 	if !res.Pass {
 		t.Fatalf("separate store/load scripts should pass: %s", res.Detail)
 	}
@@ -449,14 +489,14 @@ func TestPersistentStateBenchmarkRequiresSeparateScripts(t *testing.T) {
 		{Blocks: []llm.Block{toolUse("run_code", string(both))}},
 		{Blocks: []llm.Block{llm.TextBlock("Done.")}},
 	}}
-	res = RunWith(context.Background(), task, p, "m", Options{Execution: tools.ExecCode, Timeout: 30 * time.Second})
+	res = RunWith(context.Background(), task, p, "m", Options{Agent: &subagent.Definition{Name: "worker"}, Execution: tools.ExecCode, Timeout: 30 * time.Second})
 	if res.Pass || !strings.Contains(res.Detail, "separate scripts") {
 		t.Fatalf("one script should fail the benchmark requirement: %+v", res)
 	}
 
-	write, _ := json.Marshal(map[string]string{"path": "STATE_RESULT.json", "content": string(want)})
+	write, _ := json.Marshal(map[string]string{"command": "printf %s '" + string(want) + "' > STATE_RESULT.json"})
 	p = &scriptedProvider{steps: []llm.Message{
-		{Blocks: []llm.Block{toolUse("write", string(write))}},
+		{Blocks: []llm.Block{toolUse("bash", string(write))}},
 		{Blocks: []llm.Block{llm.TextBlock("Done.")}},
 	}}
 	res = RunWith(context.Background(), task, p, "m", Options{Execution: tools.ExecTools, Timeout: 30 * time.Second})
@@ -473,7 +513,7 @@ func TestRunWithCodeCountsInnerCalls(t *testing.T) {
 		{Blocks: []llm.Block{toolUse("run_code", string(in))}},
 		{Blocks: []llm.Block{llm.TextBlock("Fixed.")}},
 	}}
-	res := RunWith(context.Background(), task, p, "m", Options{Execution: tools.ExecCode, Timeout: 30 * time.Second})
+	res := RunWith(context.Background(), task, p, "m", Options{Agent: &subagent.Definition{Name: "worker"}, Execution: tools.ExecCode, Timeout: 30 * time.Second})
 	if !res.Pass {
 		t.Fatalf("expected a pass: %s", res.Detail)
 	}
@@ -490,7 +530,7 @@ func TestKeepFailedKeepsTheTranscriptAndScriptCalls(t *testing.T) {
 		{Blocks: []llm.Block{{Type: llm.BlockToolUse, ID: "s1", Name: "run_code", Input: in}}},
 		{Blocks: []llm.Block{llm.TextBlock("Looks fine to me.")}},
 	}}
-	res := RunWith(context.Background(), task, p, "m", Options{Execution: tools.ExecCode, Timeout: 30 * time.Second, KeepFailed: true})
+	res := RunWith(context.Background(), task, p, "m", Options{Agent: &subagent.Definition{Name: "worker"}, Execution: tools.ExecCode, Timeout: 30 * time.Second, KeepFailed: true})
 	if res.Pass || res.Kept == "" {
 		t.Fatalf("a failed run should be kept: %+v", res)
 	}
@@ -540,7 +580,7 @@ func TestPassingRunsAreNotKept(t *testing.T) {
 	task := Tasks()[0]
 	p := &scriptedProvider{steps: []llm.Message{
 		{Blocks: []llm.Block{toolUse("read", `{"path":"calc/calc.go"}`)}},
-		{Blocks: []llm.Block{toolUse("edit", `{"path":"calc/calc.go","old_string":"for i := 1;","new_string":"for i := 0;"}`)}},
+		{Blocks: []llm.Block{bashFixOffByOne()}},
 		{Blocks: []llm.Block{llm.TextBlock("Fixed.")}},
 	}}
 	res := RunWith(context.Background(), task, p, "m", Options{Execution: tools.ExecTools, Timeout: 30 * time.Second, KeepFailed: true})
@@ -559,7 +599,7 @@ func TestRunCountsMalformedCallsAlongsideAPass(t *testing.T) {
 		{Blocks: []llm.Block{toolUse("no_such_tool", `{}`)}},
 		{Blocks: []llm.Block{truncated}},
 		{Blocks: []llm.Block{toolUse("read", `{"path":"calc/calc.go"}`)}},
-		{Blocks: []llm.Block{toolUse("edit", `{"path":"calc/calc.go","old_string":"for i := 1; i < len(xs); i++ {","new_string":"for i := 0; i < len(xs); i++ {"}`)}},
+		{Blocks: []llm.Block{bashFixOffByOne()}},
 		{Blocks: []llm.Block{llm.TextBlock("Fixed it, eventually.")}},
 	}}
 
@@ -586,7 +626,7 @@ func TestACleanRunReportsNoFaults(t *testing.T) {
 	task := Tasks()[0]
 	p := &scriptedProvider{steps: []llm.Message{
 		{Blocks: []llm.Block{toolUse("read", `{"path":"calc/calc.go"}`)}},
-		{Blocks: []llm.Block{toolUse("edit", `{"path":"calc/calc.go","old_string":"for i := 1; i < len(xs); i++ {","new_string":"for i := 0; i < len(xs); i++ {"}`)}},
+		{Blocks: []llm.Block{bashFixOffByOne()}},
 		{Blocks: []llm.Block{llm.TextBlock("Fixed.")}},
 	}}
 	res := RunWith(context.Background(), task, p, "m", Options{Execution: tools.ExecTools, Timeout: 30 * time.Second})
@@ -645,7 +685,7 @@ func TestASuccessfulRunIsNotFlagged(t *testing.T) {
 	task := Tasks()[0]
 	p := &scriptedProvider{steps: []llm.Message{
 		{Blocks: []llm.Block{toolUse("read", `{"path":"calc/calc.go"}`)}},
-		{Blocks: []llm.Block{toolUse("edit", `{"path":"calc/calc.go","old_string":"for i := 1; i < len(xs); i++ {","new_string":"for i := 0; i < len(xs); i++ {"}`)}},
+		{Blocks: []llm.Block{bashFixOffByOne()}},
 		{Blocks: []llm.Block{llm.TextBlock("Fixed the off-by-one.")}},
 	}}
 	res := RunWith(context.Background(), task, p, "m", Options{Execution: tools.ExecTools, Timeout: 30 * time.Second})

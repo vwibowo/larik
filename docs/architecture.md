@@ -13,7 +13,7 @@ flowchart TD
     headless["headless"] --> agent
     audio["audio"] --> config-independent local HTTP + CLI speech + OS audio commands
     server["server"] --> app & agent
-    app["app"] --> agent & config & providers & subagent & mcp & lsp & skills & sandbox & web & session & checkpoint & hooks & trace & telemetry
+    app["app"] --> agent & config & providers & subagent & mcp & lsp & skills & web & session & checkpoint & hooks & trace & telemetry
     telemetry["telemetry"] --> agent
     subagent["subagent"] --> agent & worktree
     agent["agent"] --> llm & tools & permission & hooks & session & checkpoint & skills & lsp & trace
@@ -32,7 +32,7 @@ flowchart TD
     tools["tools"] --> llm
     session["session"] --> llm
     trace["trace"] --> llm
-    config["config"] --> permission & hooks & sandbox & lsp & web
+    config["config"] --> permission & hooks & lsp & web
 ```
 
 ## Domain ownership and folder structure
@@ -53,7 +53,7 @@ internal/llm/openaisdk/            shared OpenAI SDK error conversion
 internal/session/                  append-only transcript and branching
 internal/{permission,checkpoint}/ authorization and undo policy
 internal/{tools,subagent,worktree}/ execution capabilities
-internal/{config,sandbox,mcp,lsp,web,...}/ infrastructure adapters
+internal/{config,mcp,lsp,web,...}/ infrastructure adapters
 internal/{tui,headless,server}/    presentation adapters
 internal/desktop/                 Desktop host, installer and control socket
 internal/desktop/pane/            built-in pane registry and contract
@@ -93,7 +93,6 @@ Three packages sit beside the loop rather than in it:
 
 Two packages close cycles that Go would otherwise forbid, through small interfaces:
 
-- `tools` defines `Sandbox` (`Command(script, dir) *exec.Cmd`), which `sandbox.Sandbox` satisfies. `tools` never imports `sandbox`.
 - `subagent` imports `agent`, but `agent` does not import `subagent`. A running tool reaches its agent through the context: `agent.FromContext(ctx)` ([spawn.go:25](../internal/agent/spawn.go:25)).
 
 ## Core types
@@ -127,7 +126,6 @@ classDiagram
         Checkpoints *checkpoint.Store
         Hooks *hooks.Runner
         LoadTools func
-        Sandbox tools.Sandbox
         Subagent string
     }
     class Event {
@@ -168,13 +166,11 @@ classDiagram
         Cwd string
         BeforeWrite func
         Diagnostics func
-        Sandbox Sandbox
         -reads map
     }
     class Checker {
         mode Mode
         rules Rules
-        sandboxed bool
         +Decide(Call) Decision
         +WithCwd(cwd) *Checker
     }
@@ -209,7 +205,7 @@ Where they live:
 | `Event`, `PermissionReply`, `UsageInfo` | [internal/agent/event.go](../internal/agent/event.go) |
 | `Provider`, `StreamEvent`, `ModelProber` | [internal/llm/provider.go](../internal/llm/provider.go) |
 | `Message`, `Block`, `Request`, `Usage` | [internal/llm/types.go](../internal/llm/types.go) |
-| `Tool`, `Env`, `Registry`, `Sandbox` | [internal/tools/tool.go](../internal/tools/tool.go) |
+| `Tool`, `Env`, `Registry` | [internal/tools/tool.go](../internal/tools/tool.go) |
 | `Checker`, `Mode`, `Rules` | [internal/permission/permission.go](../internal/permission/permission.go) |
 | `Session`, `Entry`, `State` | [internal/session/session.go](../internal/session/session.go) |
 | `Store` | [internal/checkpoint/checkpoint.go](../internal/checkpoint/checkpoint.go) |
@@ -234,7 +230,7 @@ sequenceDiagram
     M->>C: layered settings for cwd
     C-->>M: *Config
     M->>A: Setup(cwd, version)
-    Note over A: skills.Discover<br/>tools.Builtin()<br/>sandbox.New<br/>BuildSystemPrompt (+ sandbox summary, skills index)<br/>web tools, lsp.NewManager<br/>subagent.Discover + task/task_wait/task_stop<br/>mcp.NewManager.Start() (connects in background)
+    Note over A: skills.Discover<br/>tools.Builtin()<br/>Build the FreeHand prompt and register selected add-ons<br/>web tools, lsp.NewManager<br/>subagent.Discover + task/task_wait/task_stop<br/>mcp.NewManager.Start() (connects in background)
     A-->>M: *App
     M->>O: Open(model, effort, mode, resume/continue/fork)
     Note over O: session.Create / Open / Fork<br/>providers.Resolve(model)<br/>hooks.NewRunner, permission.NewChecker<br/>checkpoint.New, agent.New(Options)<br/>Restore(state) when resuming
@@ -242,9 +238,9 @@ sequenceDiagram
     M->>F: hand off
 ```
 
-`App` holds what every session in a directory shares: MCP connections, language servers, the sandbox, skills, agent definitions and the tool list ([app.go:29](../internal/app/app.go:29)). `app.Session` holds what one conversation owns: its `Agent`, its hook runner, and its session file. `larik serve` keeps one `App` and many `Session`s.
+`App` holds what every session in a directory shares: MCP connections, language servers, skills, agent definitions and the tool list ([app.go:29](../internal/app/app.go:29)). `app.Session` holds what one conversation owns: its `Agent`, its hook runner, and its session file. `larik serve` keeps one `App` and many `Session`s.
 
-The system prompt is built by `App.SystemPrompt` for each fresh context (a new session, or `Agent.Clear` through `Options.BuildSystem`) and never changes within one. It is `basePrompt` + an `<env>` block (cwd, platform, date, git root) + every `AGENTS.md`/`CLAUDE.md` from the repo root down to cwd + the sandbox summary + the skills index, rescanned each time ([prompt.go](../internal/agent/prompt.go)). Keeping it byte-stable is what lets provider prompt caches hit on every request.
+Each fresh context uses the FreeHand prompt and six core tools with the environment details and the user and project instruction files. The saved session selection adds optional tools and, when selected, the skills and memory indexes. The prompt and tool schemas stay byte-stable within the context for provider caching. [Prompt construction](../internal/agent/prompt.go)
 
 ## One event stream, three front ends
 

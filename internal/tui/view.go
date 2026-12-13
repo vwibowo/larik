@@ -140,9 +140,6 @@ func (m *model) View() tea.View {
 				rows = append(rows, l+sep+r)
 			}
 		} else {
-			if m.openTodos() && m.width >= 64 {
-				conversation = m.floatTodos(conversation, conversationWidth)
-			}
 			rows = append(rows, conversation)
 		}
 	}
@@ -221,7 +218,7 @@ func (m *model) panel() (kind, text string) {
 
 // sessionSections renders the session panel as rows exactly width columns
 // wide: what is active now, split into sections. Details that the footer or
-// banner already show (model, mode, sandbox kind) are left out.
+// banner already show (model and mode) are left out.
 func (m *model) sessionSections(width, taskLimit int) [][]string {
 	fit := func(s string) string { return ansi.Truncate(s, width, "…") }
 	head := func(title, summary string) string {
@@ -239,14 +236,6 @@ func (m *model) sessionSections(width, taskLimit int) [][]string {
 	}
 	var sections [][]string
 	compactSidebar := taskLimit > 0 && taskLimit <= 8
-
-	if m.opts.Sandbox == nil {
-		note := "! sandbox off"
-		if m.opts.SandboxNote != "" {
-			note = "! no sandbox: " + m.opts.SandboxNote
-		}
-		sections = append(sections, []string{m.st.warn.Render(fit(note))})
-	}
 
 	p := m.project
 	projectName := p.name
@@ -346,16 +335,6 @@ func (m *model) sessionSections(width, taskLimit int) [][]string {
 		}
 	}
 	sections = append(sections, turnRows)
-
-	if m.openTodos() {
-		sec := []string{head("Tasks", todoProgress(m.todos))}
-		if !compactSidebar {
-			for _, l := range m.todoLinesWidth(m.todos, taskLimit, max(width-2, 4)) {
-				sec = append(sec, fit(l))
-			}
-		}
-		sections = append(sections, sec)
-	}
 
 	sections = append(sections, m.agentSection(width, head, row, fit))
 
@@ -574,13 +553,7 @@ func (m *model) sessionSidebar(width, height int) string {
 	inner := max(width-5, 8) // border, padding, and the gap before the panel
 	room := max(height-2, 1) // inside the border
 	hint := m.st.dim.Render(fitRight("F2 to hide", inner))
-	taskLimit := max(height/3, 3)
-	rows := m.joinSections(m.sessionSections(inner, taskLimit), inner)
-	if len(rows)+1 > room && m.openTodos() {
-		// Shrink the task list before cutting the rest.
-		taskLimit = max(taskLimit-(len(rows)+1-room), 2)
-		rows = m.joinSections(m.sessionSections(inner, taskLimit), inner)
-	}
+	rows := m.joinSections(m.sessionSections(inner, 0), inner)
 	if len(rows)+1 > room && m.sidebarStatus != nil && len(m.sidebarStatus.lines) > 0 {
 		// Preserve the custom panel at the bottom when space is tight; trim
 		// built-in detail rows first. The section separator is part of its tail.
@@ -603,30 +576,6 @@ func (m *model) sessionSidebar(width, height int) string {
 // fitRight right-aligns s in width columns.
 func fitRight(s string, width int) string {
 	return strings.Repeat(" ", max(width-lipgloss.Width(s), 0)) + s
-}
-
-// floatTodos overlays a compact checklist card over the top-right of the
-// conversation viewport. The card is bounded so it never consumes the view.
-func (m *model) floatTodos(conversation string, width int) string {
-	cardWidth := min(max(width/3, 26), 44)
-	cardWidth = min(cardWidth, width-4)
-	if cardWidth < 12 {
-		return conversation
-	}
-	limit := min(max(m.height/4, 3), 7)
-	content := append([]string{m.st.accent.Render("Tasks · " + todoProgress(m.todos))}, m.todoLinesWidth(m.todos, limit, cardWidth-4)...)
-	innerWidth := max(cardWidth-4, 1)
-	card := m.st.modal.Width(innerWidth).Render(strings.Join(content, "\n"))
-	baseLines := strings.Split(conversation, "\n")
-	cardLines := strings.Split(card, "\n")
-	cardRows := min(len(cardLines), len(baseLines))
-	start := max(width-lipgloss.Width(card), 0)
-	for i := 0; i < cardRows; i++ {
-		left := ansi.Cut(baseLines[i], 0, start)
-		right := ansi.Cut(baseLines[i], start+lipgloss.Width(card), width)
-		baseLines[i] = left + cardLines[i] + right
-	}
-	return strings.Join(baseLines, "\n")
 }
 
 func (m *model) composerView() string {
@@ -728,9 +677,6 @@ func (m *model) liveView(widths ...int) string {
 		limit := max(m.height-12, 5)
 		b = append(b, wrapLiveTail(s, width-2, limit))
 	}
-	if m.running && m.width < 64 {
-		b = append(b, m.liveTodos()...)
-	}
 	tasks := m.taskRows(width)
 	b = append(b, tasks...)
 	if g := m.groupLine(); g != "" {
@@ -778,11 +724,6 @@ func (m *model) liveView(widths ...int) string {
 		label = "Responding…"
 	default:
 		label = "Waiting for the model…"
-	}
-	// Name the task in progress rather than what the loop is doing, for
-	// the generic states.
-	if a := m.activeTodo(); a != "" && m.running && m.perm == nil && m.busyLabel == "" && m.calling == "" && !thinkingNow {
-		label = a + "…"
 	}
 	var meta []string
 	if m.running && m.perm == nil {
@@ -1139,21 +1080,13 @@ func (m *model) permQuestion(e *agent.Event) string {
 	return "Allow " + e.ToolName + "?"
 }
 
-// permToolName is the tool as people know it: "bash (unsandboxed)",
-// "github › create_issue".
+// permToolName gives the display name for a tool.
 func permToolName(e *agent.Event) string {
 	if e.ToolName == permission.ExitPlanTool {
 		return "leaves plan mode"
 	}
 	if server := mcp.ServerOf(e.ToolName); server != "" {
 		return server + " › " + strings.TrimPrefix(e.ToolName, mcp.Prefix+server+"__")
-	}
-	if e.ToolName == "bash" {
-		var in map[string]any
-		_ = json.Unmarshal(e.Input, &in)
-		if sb, ok := in["sandbox"].(bool); ok && !sb {
-			return "bash (unsandboxed)"
-		}
 	}
 	return e.ToolName
 }
@@ -1164,17 +1097,13 @@ func (m *model) permDetail(e *agent.Event) string {
 	bold := lipgloss.NewStyle().Bold(true)
 	switch e.ToolName {
 	case "bash":
-		cmd := bold.Render("$ " + str(in["command"]))
-		if sb, ok := in["sandbox"].(bool); ok && !sb && m.agent.Perms().Sandboxed() {
-			cmd += "\n" + m.st.warn.Render("! runs outside the sandbox: full file system and network access")
-		}
-		return cmd
+		return bold.Render("$ "+str(in["command"])) + "\n" + m.st.dim.Render("runs with your account’s file and network access")
 	case "write":
 		path, diff, limit, _ := m.permDiff(e)
 		return bold.Render(m.shortPaths(path)) + m.st.dim.Render("  "+textutil.Plural(strings.Count(strings.TrimSuffix(str(in["content"]), "\n"), "\n")+1, "line")) + "\n" +
 			m.highlightDiff(path, diff, limit)
 	case "web_fetch":
-		return bold.Render(str(in["url"])) + "\n" + m.st.dim.Render("fetched by larik over the network, outside the sandbox")
+		return bold.Render(str(in["url"])) + "\n" + m.st.dim.Render("fetched by Larik over the network")
 	case "web_search":
 		return bold.Render(str(in["query"])) + "\n" + m.st.dim.Render("the query goes to the configured search provider")
 	case "browser_navigate":
@@ -1239,15 +1168,6 @@ func (m *model) statusLine() string {
 		style, mark := m.st.effortStyle(e)
 		extra = append(extra, m.st.dim.Render("effort ")+style.Render(string(e)+" "+mark))
 	}
-	// Sandbox state stays in the footer: it is the one safety setting that
-	// used to hide in the sidebar.
-	sandbox := m.st.ok.Render("◈ sandbox")
-	if m.opts.Sandbox == nil {
-		sandbox = m.st.warn.Bold(true).Render("⚠ no sandbox")
-		if m.agent.Perms().Mode() == permission.ModeYolo {
-			sandbox = m.st.err.Bold(true).Render("⚠ no sandbox")
-		}
-	}
 	var tail []string
 	// Cost stays out of the footer until it nears a session budget.
 	if m.budgetWarning() {
@@ -1261,7 +1181,7 @@ func (m *model) statusLine() string {
 	}
 
 	sep := m.st.dim.Render(" · ")
-	build := func(hint, withProvider, withSandbox bool) string {
+	build := func(hint, withProvider bool) string {
 		left := modeChip
 		if len(customLines) > 0 {
 			left += " " + customLines[0]
@@ -1271,9 +1191,6 @@ func (m *model) statusLine() string {
 		parts := []string{model}
 		if withProvider {
 			parts[0] += provider
-		}
-		if withSandbox {
-			parts = append(parts, sandbox)
 		}
 		parts = append(parts, extra...)
 		parts = append(parts, tail...)
@@ -1290,15 +1207,9 @@ func (m *model) statusLine() string {
 		}
 		return line
 	}
-	// Hints go first when the terminal is narrow, then the provider and
-	// finally the sandbox state.
-	for _, v := range [][3]bool{
-		{true, true, true},
-		{false, true, true},
-		{false, false, true},
-		{false, false, false},
-	} {
-		if line := build(v[0], v[1], v[2]); line != "" {
+	// Hints go first when the terminal is narrow, then the provider.
+	for _, v := range [][2]bool{{true, true}, {false, true}, {false, false}} {
+		if line := build(v[0], v[1]); line != "" {
 			return line
 		}
 	}
@@ -1657,9 +1568,6 @@ func (m *model) toolBody(e agent.Event) string {
 			}
 			body += "\n" + m.st.dim.Render(truncateLines(strings.Join(preview, "\n"), 3))
 		}
-	case e.ToolName == tools.TodoToolName:
-		// Keep each update as a compact activity entry. The live task card
-		// shows progress; only the final completed list enters the transcript.
 	case e.ToolName == permission.ExitPlanTool:
 		// the plan itself was printed when it was put to the user
 	case e.ToolName == "write":
@@ -1741,9 +1649,6 @@ func toolTitle(name string, input []byte, shorten func(string) string) string {
 	switch name {
 	case "bash":
 		arg = str(in["command"])
-		if sb, ok := in["sandbox"].(bool); ok && !sb {
-			name = "bash (unsandboxed)"
-		}
 	case tools.CodeToolName:
 		name, arg = "script", scriptLabel(str(in["code"]))
 	case "read", "write", "edit":
@@ -1805,11 +1710,6 @@ func toolTitle(name string, input []byte, shorten func(string) string) string {
 	case permission.ExitPlanTool:
 		name = "plan"
 		arg = strings.TrimLeft(textutil.FirstLine(agent.PlanOf(input)), "# ")
-	case tools.TodoToolName:
-		name = "todos"
-		if todos, err := tools.ParseTodos(input); err == nil {
-			arg = todoProgress(todos)
-		}
 	case "web_fetch", "browser_navigate":
 		arg = str(in["url"])
 	case "browser_click", "browser_select":
@@ -1898,9 +1798,6 @@ func (m *model) renderPlanWidth(input json.RawMessage, width int) string {
 // printBanner prints two short lines, plus warnings only when they apply.
 func (m *model) printBanner() tea.Cmd {
 	head := m.brandMark() + " " + m.st.user.Render("larik") + m.st.dim.Render("  v"+m.opts.Version+" · "+shortPath(m.opts.Config.Cwd))
-	if m.opts.Sandbox != nil {
-		head += m.st.dim.Render(" · " + m.opts.Sandbox.Kind() + " sandbox")
-	}
 	lines := []string{
 		head,
 		m.st.dim.Render("    " + strings.Join(appendHint(appendHint([]string{"/ commands", "? shortcuts"},
@@ -1910,12 +1807,6 @@ func (m *model) printBanner() tea.Cmd {
 		lines = append(lines, m.st.warn.Render("  ! "+w))
 	}
 	warn := func(s string) { lines = append(lines, m.st.warn.Render("  ! "+s)) }
-	switch {
-	case m.opts.Sandbox == nil && m.opts.SandboxNote != "":
-		warn("no sandbox: " + m.opts.SandboxNote)
-	case m.opts.SandboxNote != "":
-		warn("sandbox: " + m.opts.SandboxNote)
-	}
 	if m.sess != nil && m.sess.TraceErr != nil {
 		warn("debug trace: " + m.sess.TraceErr.Error())
 	} else if m.sess != nil && m.sess.Trace() != nil {

@@ -68,32 +68,6 @@ type state struct {
 	mu    sync.Mutex
 	mode  Mode
 	rules Rules
-	// sandboxed: bash runs confined by the OS sandbox, so sandboxed
-	// commands need no prompt; opting out with "sandbox": false does.
-	sandboxed bool
-}
-
-// SetSandboxed records whether bash commands run in the OS sandbox.
-func (c *Checker) SetSandboxed(on bool) {
-	c.mu.Lock()
-	c.sandboxed = on
-	c.mu.Unlock()
-}
-
-// Sandboxed reports whether the sandbox is active.
-func (c *Checker) Sandboxed() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.sandboxed
-}
-
-// wantsSandbox reports whether a bash call runs sandboxed (the default).
-func wantsSandbox(input json.RawMessage) bool {
-	var in struct {
-		Sandbox *bool `json:"sandbox"`
-	}
-	_ = json.Unmarshal(input, &in)
-	return in.Sandbox == nil || *in.Sandbox
 }
 
 func NewChecker(mode Mode, rules Rules, cwd string) *Checker {
@@ -261,14 +235,6 @@ func (c *Checker) Decide(call Call) (Decision, string) {
 	}
 	switch call.Tool {
 	case "bash":
-		if c.sandboxed {
-			if wantsSandbox(call.Input) {
-				return Allow, "" // confined by the OS sandbox
-			}
-			// Explicitly escaping an available sandbox always needs a personal
-			// allow rule, even for a command that is normally safe by default.
-			break
-		}
 		if safeCommand(subject) {
 			return Allow, ""
 		}
@@ -499,7 +465,7 @@ func wildcard(pattern, s string) bool {
 }
 
 // Only argument-free commands or commands whose arguments cannot change
-// state are auto-allowed outside the sandbox. Many seemingly read-only
+// state are auto-allowed. Many seemingly read-only
 // commands have write flags (for example git diff --output and go env -w).
 var safeExact = map[string]bool{
 	"pwd": true, "date": true, "git status": true, "git diff": true,
@@ -508,7 +474,7 @@ var safeExact = map[string]bool{
 	"node --version": true, "python --version": true, "python3 --version": true,
 }
 
-// Content-reading commands are not safe defaults when no sandbox exists:
+// Content-reading commands are not safe defaults:
 // arbitrary file arguments (or --files0-from) can expose Larik credentials.
 // Use the credential-aware built-in read/search tools for prompt-free reads.
 var safeWithArgs = []string{"ls", "which", "echo", "df"}

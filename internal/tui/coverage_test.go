@@ -27,10 +27,11 @@ var panelCoverage = map[string]string{
 	"approved_project_hooks": "/hooks approve",
 }
 
-// jsonOnly contains compatibility fields with no separate control. Every
-// active setting belongs in /config or a panel.
+// jsonOnly contains settings deliberately edited in personal JSON.
 var jsonOnly = map[string]string{
-	"verbose": "superseded by appearance; kept only so old configs keep working",
+	"verbose":               "superseded by appearance; kept only so old configs keep working",
+	"tool_search":           "legacy MCP setting; selected session tools are always deferred",
+	"shell_env_passthrough": "explicit personal access grants for named credentials",
 }
 
 // configPaths lists the JSON path of every setting in t. It descends into a

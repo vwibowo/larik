@@ -77,9 +77,6 @@ type Tool struct {
 	// when it is set. Worktrees are created under WorktreeRoot.
 	Repo         string
 	WorktreeRoot string
-	// SandboxFor confines a worktree child's bash commands; nil (or a nil
-	// result) when there is no sandbox.
-	SandboxFor func(dir, gitDir string) tools.Sandbox
 	// OnChildDone, if set, is told when a subagent has finished, with its
 	// agent.Owner, so per-agent state (its browser tabs) can be released.
 	OnChildDone func(owner string)
@@ -256,12 +253,13 @@ func (t *Tool) runChild(ctx context.Context, parent *agent.Agent, emit func(agen
 	}
 
 	shared := t.Context
+	childRegistry := childTools(parent.Tools(), def, c.worktree)
 	if t.ContextFunc != nil {
 		shared = t.ContextFunc()
 	}
 	if c.minimalContext && t.MinimalContextFunc != nil {
 		shared = t.MinimalContextFunc()
-	} else if t.SkillsIndex != nil && def.toolAllowed(skills.ToolName) {
+	} else if _, hasSkill := childRegistry.Get(skills.ToolName); t.SkillsIndex != nil && hasSkill {
 		if idx := t.SkillsIndex(); idx != "" {
 			shared = idx + "\n\n" + shared // shared ends with the date, which changes daily
 		}
@@ -272,6 +270,7 @@ func (t *Tool) runChild(ctx context.Context, parent *agent.Agent, emit func(agen
 		Model:    model,
 		System:   SystemPrompt(def, shared),
 		MaxTurns: c.maxTurns,
+		Tools:    childRegistry,
 
 		Label:       label,
 		TraceParent: c.callID,
@@ -292,17 +291,12 @@ func (t *Tool) runChild(ctx context.Context, parent *agent.Agent, emit func(agen
 			cwd = filepath.Join(wt.Path, rel)
 		}
 		spawn.Cwd = cwd
-		if t.SandboxFor != nil {
-			spawn.Sandbox = t.SandboxFor(wt.Path, wt.CommonDir(ctx))
-		}
 		spawn.System += "\n\n<worktree>\nYou are working in an isolated git worktree at " + wt.Path + " on branch " + wt.Branch +
 			", checked out from commit " + wt.Base + ". Your working directory is " + cwd + " (this replaces the working directory mentioned above). " +
 			"Read and edit files only inside the worktree; never touch the original checkout at " + t.Repo + ". " +
 			"You may commit your work on this branch; anything left uncommitted is committed for you when you finish.\n</worktree>"
 		emit(agent.Event{Kind: agent.EvNotice, Agent: label, Model: model, Text: "working in worktree " + wt.Path + " (branch " + wt.Branch + ")"})
 	}
-	spawn.Tools = childTools(parent.Tools(), def, c.worktree)
-
 	if p := parent.SessionPath(); p != "" {
 		dir := filepath.Join(filepath.Dir(p), strings.TrimSuffix(filepath.Base(p), ".jsonl")+"-agents")
 		sess, _ := session.Create(dir, session.Meta{Cwd: cwd, Provider: provider.Name(), Model: model})
@@ -463,15 +457,18 @@ func Tools(parent *tools.Registry, def Definition) *tools.Registry {
 // In a worktree the lsp tool is left out: the language servers index the
 // parent's tree, not the worktree.
 func childTools(parent *tools.Registry, def Definition, inWorktree bool) *tools.Registry {
-	var out []tools.Tool
-	for _, spec := range parent.Specs() {
+	allowed := func(name string) bool {
 		// The task list is the main agent's, shown to the user; a child
 		// reports back in its final message instead. Memory is the main
 		// agent's too: a child has no memory section in its prompt.
-		if spec.Name == ToolName || spec.Name == WaitToolName || spec.Name == StopToolName || spec.Name == tools.TodoToolName || spec.Name == permission.MemoryTool || spec.Name == permission.ExitPlanTool || spec.Name == permission.AskUserTool || !def.toolAllowed(spec.Name) {
-			continue
+		if name == ToolName || name == WaitToolName || name == StopToolName || name == tools.TodoToolName || name == permission.MemoryTool || name == permission.ExitPlanTool || name == permission.AskUserTool || !def.toolAllowed(name) {
+			return false
 		}
-		if inWorktree && (spec.Name == "lsp" || spec.Name == "apply_code_action") {
+		return !inWorktree || (name != "lsp" && name != "apply_code_action")
+	}
+	var out []tools.Tool
+	for _, spec := range parent.Specs() {
+		if !allowed(spec.Name) {
 			continue
 		}
 		// Added below, when the child may use any deferred tool.
@@ -482,11 +479,11 @@ func childTools(parent *tools.Registry, def Definition, inWorktree bool) *tools.
 			out = append(out, tl)
 		}
 	}
-	// Deferred tools (a large MCP set) follow the definition too; with any
+	// Deferred tools follow the definition too; with any
 	// allowed, the child gets tool_search and call_tool over just those.
 	var deferred []tools.Tool
 	for _, tl := range parent.Deferred() {
-		if def.toolAllowed(tl.Spec().Name) {
+		if allowed(tl.Spec().Name) {
 			deferred = append(deferred, tl)
 		}
 	}

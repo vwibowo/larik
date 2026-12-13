@@ -41,7 +41,7 @@ func backgroundOf(ctx context.Context) BackgroundStarter {
 // runBackground starts command as a background task. Its output goes to
 // a log the model can read while it runs, and the end of it, with the exit
 // code, arrives as a task notification when it exits.
-func (env *Env) runBackground(ctx context.Context, command string, timeout time.Duration, sandboxed bool) Result {
+func (env *Env) runBackground(ctx context.Context, command string, timeout time.Duration) Result {
 	start := backgroundOf(ctx)
 	if start == nil {
 		return errorf("run_in_background isn't available here (subagents and this front end can't receive the result); run the command in the foreground")
@@ -57,31 +57,20 @@ func (env *Env) runBackground(ctx context.Context, command string, timeout time.
 	if err != nil {
 		return errorf("creating the output log: %v", err)
 	}
-	var cmd *exec.Cmd
-	if sandboxed {
-		cmd = env.Sandbox.Command(command, env.Cwd)
-	} else {
-		cmd = exec.Command("bash", "-c", command)
-		cmd.Dir = env.Cwd
-	}
+	cmd := exec.Command("bash", "-c", command)
+	cmd.Dir = env.Cwd
 	cmd.Env = env.commandEnv(cmd.Env)
 	procgroup.Configure(cmd)
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.WaitDelay = PipeWaitDelay
-	finished := func(leftRunning bool) {
-		if f, ok := env.Sandbox.(interface{ Finished(*exec.Cmd, bool) }); ok && sandboxed {
-			f.Finished(cmd, leftRunning)
-		}
-	}
 	if err := cmd.Start(); err != nil {
-		finished(false)
 		log.Close()
 		os.Remove(log.Name())
 		return errorf("%v", err)
 	}
 	// Where the model reads the output while the command runs.
 	where := "read " + log.Name()
-	if env.RawOutputDir != "" && callID != "" {
+	if !env.DisableRawOutputTool && env.RawOutputDir != "" && callID != "" {
 		where = "raw_output tool_call_id=" + callID
 	}
 	id, err := start(textLabel(command), func(tctx context.Context) (string, bool) {
@@ -100,11 +89,9 @@ func (env *Env) runBackground(ctx context.Context, command string, timeout time.
 			<-done
 			runErr = tctx.Err()
 		}
-		leftRunning := errors.Is(runErr, exec.ErrWaitDelay)
-		if leftRunning {
+		if errors.Is(runErr, exec.ErrWaitDelay) {
 			runErr = nil
 		}
-		finished(leftRunning)
 		log.Close()
 		tail, _, _ := readEnds(log.Name(), backgroundTail)
 		out := cleanTerminal(tail)
@@ -118,9 +105,6 @@ func (env *Env) runBackground(ctx context.Context, command string, timeout time.
 		case errors.Is(runErr, context.Canceled):
 			return fmt.Sprintf("%s\n[stopped; full output: %s]", out, where), true
 		case errors.As(runErr, &exitErr):
-			if sandboxed && sandboxBlocked(out) {
-				out += "\n" + sandboxFailureHint
-			}
 			return fmt.Sprintf("%s\n[exit code %d; full output: %s]", out, exitErr.ExitCode(), where), true
 		case runErr != nil:
 			return fmt.Sprintf("%s\n[%v]", out, runErr), true
@@ -130,12 +114,11 @@ func (env *Env) runBackground(ctx context.Context, command string, timeout time.
 	if err != nil {
 		_ = procgroup.Kill(cmd)
 		_ = cmd.Wait()
-		finished(false)
 		log.Close()
 		return errorf("%v", err)
 	}
 	return Result{Content: fmt.Sprintf("Started %s in the background. Its output so far: %s. You'll get a notification when it exits; "+
-		"task_wait blocks until then and task_stop kills it. In a non-interactive run it's stopped when you finish, so task_wait first if you need its result. "+
+		"if available, task_wait waits for it and task_stop stops it. In a non-interactive run the command stops when the session ends. "+
 		"Its file changes aren't recorded for /undo.", id, where)}
 }
 

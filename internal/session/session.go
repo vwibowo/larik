@@ -94,9 +94,10 @@ type CompactionStats struct {
 }
 
 type Meta struct {
-	Cwd      string `json:"cwd"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
+	Cwd        string   `json:"cwd"`
+	Provider   string   `json:"provider"`
+	Model      string   `json:"model"`
+	ToolAddons []string `json:"tools,omitempty"`
 	// ForkOf is the session this one branched from, and ForkAt how many of
 	// its messages were kept.
 	ForkOf string `json:"fork_of,omitempty"`
@@ -204,8 +205,9 @@ func (st *State) addUsage(model string, u llm.Usage) {
 	st.ByModel[model] = mu
 }
 
-// Open loads a session and reopens it for appending.
-func Open(path string) (*Session, *State, error) {
+// Open loads a session and reopens it for appending. Metadata checks run
+// before any recovery entries are written.
+func Open(path string, checkMeta ...func(Meta) error) (*Session, *State, error) {
 	s := &Session{ID: strings.TrimSuffix(filepath.Base(path), ".jsonl"), Path: path}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -220,6 +222,12 @@ func Open(path string) (*Session, *State, error) {
 	if err != nil {
 		f.Close()
 		return nil, nil, err
+	}
+	for _, check := range checkMeta {
+		if err := check(st.Meta); err != nil {
+			f.Close()
+			return nil, nil, err
+		}
 	}
 	// After a crash the last line may be torn. End it, so the next entry
 	// starts a line of its own instead of joining it and being lost too.
@@ -721,7 +729,7 @@ func Prompts(msgs []llm.Message) []int {
 // boundary: the end, or the index of a prompt. Usage is not copied, so
 // each branch reports only its own spend. The run_code state is the
 // source's current state, wherever the branch is cut.
-func Fork(dir, src string, keep int) (*Session, *State, error) {
+func Fork(dir, src string, keep int, configure ...func(*Meta) error) (*Session, *State, error) {
 	f, err := os.Open(src)
 	if err != nil {
 		return nil, nil, err
@@ -752,6 +760,11 @@ func Fork(dir, src string, keep int) (*Session, *State, error) {
 	})
 	if err != nil {
 		return nil, nil, err
+	}
+	for _, apply := range configure {
+		if err := apply(&meta); err != nil {
+			return nil, nil, err
+		}
 	}
 	if current, ok, err := readStateFile(src); err != nil {
 		return nil, nil, err

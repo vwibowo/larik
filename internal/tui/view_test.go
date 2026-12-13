@@ -194,10 +194,6 @@ func TestSessionInfoSidebarTogglePersistsWhileTypingAndResponding(t *testing.T) 
 func TestSessionSidebarShowsOnlyActiveItemsAndFitsItsColumn(t *testing.T) {
 	m := testModel(t)
 	m.usedSkills = map[string]bool{"graphify": true}
-	m.todos = []tools.Todo{
-		{Content: "Make F2 and /info toggle a persistent sidebar with a long description", Status: tools.TodoCompleted},
-		{Content: "Run formatting and focused validation", Status: tools.TodoInProgress},
-	}
 	for _, width := range []int{100, 160} {
 		sidebarWidth := min(max(width/3, 30), 44)
 		out := m.sessionSidebar(sidebarWidth, 24)
@@ -211,7 +207,7 @@ func TestSessionSidebarShowsOnlyActiveItemsAndFitsItsColumn(t *testing.T) {
 			}
 		}
 		text := plain(out)
-		for _, want := range []string{"Tasks", "MCP", "LSP", "Skills", "/graphify", "F2 to hide"} {
+		for _, want := range []string{"MCP", "LSP", "Skills", "/graphify", "F2 to hide"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("width %d: sidebar lacks %q: %s", width, want, text)
 			}
@@ -923,7 +919,7 @@ func TestResumedThinkingShowsSavedTime(t *testing.T) {
 	}
 }
 
-func TestFooterShowsSandboxEffortBarAndBudget(t *testing.T) {
+func TestFooterShowsEffortBarAndBudget(t *testing.T) {
 	m := testModel(t)
 	m.width = 140
 	m.agent.SetEffort(llm.EffortMax)
@@ -931,7 +927,7 @@ func TestFooterShowsSandboxEffortBarAndBudget(t *testing.T) {
 	m.opts.Config.Budget = config.Budget{SessionUSD: 2}
 
 	got := plain(m.statusLine())
-	for _, want := range []string{"⚠ no sandbox", "effort max █"} {
+	for _, want := range []string{"effort max █"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("footer lacks %q: %q", want, got)
 		}

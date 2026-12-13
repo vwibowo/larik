@@ -102,9 +102,6 @@ func runServe(args []string) error {
 	// One JSON line on stdout for programs that spawn the server.
 	_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"url": url, "token": *token})
 	fmt.Fprintf(os.Stderr, "larik serving %s on %s\n", cwd, url)
-	if a.SandboxNote != "" {
-		fmt.Fprintln(os.Stderr, "! "+a.SandboxNote)
-	}
 	if a.SearchNote != "" {
 		fmt.Fprintln(os.Stderr, "! web_search disabled: "+a.SearchNote)
 	}

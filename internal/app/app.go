@@ -1,5 +1,5 @@
 // Package app wires configuration, tools and services into agents. The
-// process-wide parts (MCP connections, language servers, sandbox, skills)
+// process-wide parts (MCP connections, language servers, skills)
 // are built once by Setup; each session gets its own Agent from Open.
 package app
 
@@ -26,7 +26,6 @@ import (
 	"larik/internal/memory"
 	"larik/internal/permission"
 	"larik/internal/providers"
-	"larik/internal/sandbox"
 	"larik/internal/session"
 	"larik/internal/skills"
 	"larik/internal/subagent"
@@ -157,9 +156,8 @@ type App struct {
 	AgentDefs *subagent.Set
 	MCP       *mcp.Manager
 	LSP       *lsp.Manager
-	Sandbox   *sandbox.Sandbox // nil when unavailable or disabled
 	// SecretPaths and SecretEnv are Larik credential locations retained for
-	// sandbox and per-session tool environment policy.
+	// per-session tool environment policy.
 	SecretPaths []string
 	SecretEnv   []string
 	// Memory is the notes kept across sessions; nil when switched off.
@@ -175,8 +173,7 @@ type App struct {
 	Resolve func(cfg *config.Config, spec string) (providers.Resolved, error)
 
 	// Warnings for front ends to surface.
-	SandboxNote string
-	SearchNote  string
+	SearchNote string
 	// TelemetryNote says why trace export is off although it was asked for.
 	TelemetryNote string
 
@@ -184,8 +181,8 @@ type App struct {
 	// configured (see config.Telemetry).
 	Telemetry *telemetry.Exporter
 
-	tools     []tools.Tool
-	closeOnce sync.Once
+	toolGroups map[string][]tools.Tool
+	closeOnce  sync.Once
 }
 
 // Setup loads config for cwd and starts the shared services. Call Close
@@ -203,8 +200,7 @@ func Setup(cwd, version string) (*App, error) {
 	LoadCatwalkCache(cfg.DataDir)
 	a := &App{Cfg: cfg, Cwd: cwd, RepoRoot: gitRoot, ProjectRoot: projectRoot, SessionDir: session.Dir(cfg.DataDir, cwd), Version: version, Resolve: providers.Resolve, Debug: cfg.DebugOn()}
 	a.SecretEnv, a.SecretPaths = secretEnv(cfg), secretPaths(cfg)
-	// The CLI reads executable MCP configuration here outside the sandbox.
-	// Create it before sandbox setup so Linux can bind it read-only.
+	// The Claude CLI bridge keeps its private MCP configuration here.
 	if err := os.MkdirAll(filepath.Join(cfg.DataDir, "runtime"), 0o700); err != nil {
 		return nil, fmt.Errorf("create private runtime directory: %w", err)
 	}
@@ -219,23 +215,22 @@ func Setup(cwd, version string) (*App, error) {
 	a.Telemetry, a.TelemetryNote = startTelemetry(cfg, version)
 	a.Skills = skills.Discover(skills.Roots(home, cfg.ConfigDir, cwd, gitRoot))
 	a.Skills.Hide(cfg.Skills.Hide)
-	baseTools := tools.Builtin()
-	sbCfg := cfg.Sandbox
-	sbCfg.SecretEnv, sbCfg.SecretPaths = a.SecretEnv, a.SecretPaths
-	a.Sandbox, a.SandboxNote = sandbox.New(sbCfg, projectRoot, home)
+	a.toolGroups = map[string][]tools.Tool{
+		tools.AddonNotebook: {tools.NotebookEdit{}},
+	}
 	if !cfg.Web.FetchDisabled {
-		baseTools = append(baseTools, web.FetchTool{F: web.NewFetcher()})
+		a.toolGroups[tools.AddonWeb] = append(a.toolGroups[tools.AddonWeb], web.FetchTool{F: web.NewFetcher()})
 	}
 	searcher, searchErr := web.NewSearcher(cfg.Web.Search)
 	if searcher != nil {
-		baseTools = append(baseTools, web.SearchTool{S: searcher})
+		a.toolGroups[tools.AddonWeb] = append(a.toolGroups[tools.AddonWeb], web.SearchTool{S: searcher})
 	}
 	if searchErr != nil {
 		a.SearchNote = searchErr.Error()
 	}
 	if cfg.MemoryOn() {
 		a.Memory = memory.New(memory.Dir(cfg.DataDir, projectRoot), memory.UserDir(cfg.DataDir))
-		baseTools = append(baseTools, memory.Tool{S: a.Memory})
+		a.toolGroups[tools.AddonMemory] = []tools.Tool{memory.Tool{S: a.Memory}}
 	}
 	if cfg.Audio.Enabled {
 		a.Audio = audio.New(cfg.Audio)
@@ -243,11 +238,11 @@ func Setup(cwd, version string) (*App, error) {
 
 	a.LSP = lsp.NewManager(cfg.LSP, cwd, gitRoot, filepath.Join(cfg.DataDir, "logs"))
 	if a.LSP.Enabled() {
-		baseTools = append(baseTools, lsp.Tool{M: a.LSP}, lsp.ApplyTool{M: a.LSP})
+		a.toolGroups[tools.AddonLSP] = []tools.Tool{lsp.Tool{M: a.LSP}, lsp.ApplyTool{M: a.LSP}}
 	}
 
 	a.AgentDefs = subagent.Discover(subagent.Dirs(home, cfg.ConfigDir, cwd, gitRoot))
-	baseTools = append(baseTools, agent.ExitPlanTool{}, agent.AskUserTool{}, subagent.WaitTool{}, subagent.StopTool{}, &subagent.Tool{
+	a.toolGroups[tools.AddonSubagents] = []tools.Tool{subagent.WaitTool{}, subagent.StopTool{}, &subagent.Tool{
 		Set:                a.AgentDefs,
 		ContextFunc:        a.childContext,
 		MinimalContextFunc: a.minimalChildContext,
@@ -260,68 +255,69 @@ func Setup(cwd, version string) (*App, error) {
 		Policy:       func() string { return string(a.Cfg.Routing().Delegation) },
 		Repo:         gitRoot,
 		WorktreeRoot: filepath.Join(cfg.DataDir, "worktrees"),
-		SandboxFor: func(dir, gitDir string) tools.Sandbox {
-			if a.Sandbox == nil {
-				return nil // a nil interface, not a typed nil
-			}
-			return a.Sandbox.ForWorktree(dir, gitDir)
-		},
-	})
-	a.tools = baseTools
+	}}
 
-	// MCP servers connect in the background; agents wait for them before
-	// their first request.
+	// MCP servers connect in the background for user commands and sessions
+	// that opt in to their tools.
 	a.MCP = mcp.NewManager(cfg, version)
-	a.MCP.Base = baseTools
 	a.MCP.Start()
 	return a, nil
 }
 
-// SystemPrompt builds the main agent's system prompt from the current
-// instruction files and skills. It rescans skills first, so it is called
-// once per fresh context (a new session or /clear), never mid-context.
-func (a *App) SystemPrompt() string {
+// systemPrompt reads instructions once per fresh context.
+func (a *App) systemPrompt(addons tools.Addons) string {
 	a.Skills.Reload()
-	system := agent.BuildSystemPromptWithRoot(a.Cwd, a.RepoRoot, a.Cfg.ConfigDir) + a.sandboxSection()
-	if idx := a.Skills.Index(); idx != "" {
-		system += "\n\n" + idx
+	system := agent.BuildFreehandPrompt(a.Cwd, a.RepoRoot, a.Cfg.ConfigDir)
+	if addons.Has(tools.AddonSkills) {
+		if idx := a.Skills.Index(); idx != "" {
+			system += "\n\n" + idx
+		}
 	}
 	// Read at each fresh context, like the instruction files: notes saved
 	// during a session join the prompt at the next one.
-	if mem := a.Memory.Prompt(); mem != "" {
-		system += "\n\n" + mem
+	if addons.Has(tools.AddonMemory) {
+		if mem := a.Memory.Prompt(); mem != "" {
+			system += "\n\n" + mem
+		}
 	}
 	return system + "\n\n" + agent.DateSection()
-}
-
-// sandboxSection describes the bash sandbox, when one is active.
-func (a *App) sandboxSection() string {
-	if a.Sandbox == nil {
-		return ""
-	}
-	return "\n\n<sandbox>\n" + a.Sandbox.Summary() + "\n</sandbox>"
 }
 
 // childContext is what subagent prompts share with the main agent's; the
 // task tool adds the skills index for agents that may load skills.
 func (a *App) childContext() string {
-	return agent.SafetySection + "\n\n" + agent.ContextSections(a.Cwd, a.Cfg.ConfigDir) + a.sandboxSection() + "\n\n" + agent.DateSection()
+	return agent.SafetySection + "\n\n" + agent.ContextSections(a.Cwd, a.Cfg.ConfigDir) + "\n\n" + agent.DateSection()
 }
 
 // minimalChildContext is childContext without the user's global
 // instructions or the skills index, for roles with `context: "minimal"`.
 func (a *App) minimalChildContext() string {
-	return agent.SafetySection + "\n\n" + agent.MinimalContextSections(a.Cwd) + a.sandboxSection() + "\n\n" + agent.DateSection()
+	return agent.SafetySection + "\n\n" + agent.MinimalContextSections(a.Cwd) + "\n\n" + agent.DateSection()
 }
 
-// loadTools is each agent's tool set for a fresh context: the built-in
-// tools and MCP servers' tools, plus the skill tool when skills exist.
-func (a *App) loadTools(ctx context.Context, notify func(string)) *tools.Registry {
-	reg := a.MCP.Registry(ctx, notify)
-	if a.Skills.Index() != "" {
-		reg = reg.With(skills.Tool{Set: a.Skills})
+// loadTools snapshots the selected add-ons for a fresh context.
+func (a *App) loadTools(ctx context.Context, addons tools.Addons, notify func(string)) *tools.Registry {
+	reg := agent.FreehandTools(addons)
+	var deferred []tools.Tool
+	for _, group := range addons {
+		deferred = append(deferred, a.toolGroups[group]...)
 	}
-	return reg
+	if addons.Has(tools.AddonSkills) && a.Skills.Index() != "" {
+		deferred = append(deferred, skills.Tool{Set: a.Skills})
+	}
+	if addons.Has(tools.AddonMCP) {
+		mcpTools := a.MCP.Registry(ctx, notify)
+		for _, spec := range mcpTools.Specs() {
+			switch spec.Name {
+			case tools.ToolSearchName, tools.CallToolName:
+				continue
+			}
+			tool, _ := mcpTools.Get(spec.Name)
+			deferred = append(deferred, tool)
+		}
+		deferred = append(deferred, mcpTools.Deferred()...)
+	}
+	return reg.Defer(deferred...)
 }
 
 // Close shuts down the shared services. It is safe to call more than once.
@@ -332,7 +328,6 @@ func (a *App) Close() {
 	a.closeOnce.Do(func() {
 		a.MCP.Close()
 		a.LSP.Close()
-		a.Sandbox.Close()
 		a.Telemetry.Close()
 	})
 }
@@ -340,11 +335,12 @@ func (a *App) Close() {
 // Options select the session and runtime settings for Open. Empty fields
 // fall back to the resumed session, then to config.
 type Options struct {
-	Model    string // provider/model
-	Effort   string
-	Mode     string
-	ResumeID string // session id or unique prefix
-	Continue bool   // resume the most recent session
+	Model      string // provider/model
+	Effort     string
+	Mode       string
+	ToolAddons tools.Addons
+	ResumeID   string // session id or unique prefix
+	Continue   bool   // resume the most recent session
 	// Fork branches the resumed session into a new one instead of
 	// appending to it, keeping the first *ForkAt messages (all if nil).
 	Fork   bool
@@ -356,12 +352,13 @@ type Options struct {
 
 // Session is an opened agent plus what it owns.
 type Session struct {
-	ID      string
-	Path    string
-	ForkOf  string // parent session id, for branches
-	Agent   *agent.Agent
-	Hooks   *hooks.Runner
-	History []llm.Message // prior messages for display when resumed
+	ID         string
+	Path       string
+	ForkOf     string // parent session id, for branches
+	Agent      *agent.Agent
+	Hooks      *hooks.Runner
+	History    []llm.Message // prior messages for display when resumed
+	ToolAddons tools.Addons
 	// TraceErr is why debug recording couldn't start, when App.Debug is on.
 	TraceErr error
 	sess     *session.Session
@@ -407,10 +404,14 @@ func (s *Session) Close(reason string) {
 
 // Open creates or resumes a session and builds its agent.
 func (a *App) Open(o Options) (*Session, error) {
+	requested, err := tools.ParseAddons(o.ToolAddons)
+	if err != nil {
+		return nil, err
+	}
+	addons := requested
 	var (
 		sess  *session.Session
 		state *session.State
-		err   error
 	)
 	resumeID := o.ResumeID
 	if o.Fork && o.ResumeID == "" && !o.Continue {
@@ -428,6 +429,14 @@ func (a *App) Open(o Options) (*Session, error) {
 	}
 	modelSpec := o.Model
 	if resumeID != "" {
+		readAddons := func(meta session.Meta) error {
+			saved, err := tools.ParseAddons(meta.ToolAddons)
+			if err != nil {
+				return err
+			}
+			addons = saved
+			return nil
+		}
 		path, err := session.Resume(a.SessionDir, resumeID)
 		if err != nil {
 			return nil, err
@@ -437,9 +446,22 @@ func (a *App) Open(o Options) (*Session, error) {
 			if o.ForkAt != nil {
 				keep = *o.ForkAt
 			}
-			sess, state, err = session.Fork(a.SessionDir, path, keep)
+			sess, state, err = session.Fork(a.SessionDir, path, keep, func(meta *session.Meta) error {
+				if requested != nil {
+					addons = requested
+				} else if err := readAddons(*meta); err != nil {
+					return err
+				}
+				meta.ToolAddons = addons
+				return nil
+			})
 		} else {
-			sess, state, err = session.Open(path)
+			sess, state, err = session.Open(path, func(meta session.Meta) error {
+				if err := readAddons(meta); err != nil {
+					return err
+				}
+				return addons.CheckResume(requested)
+			})
 		}
 		if err != nil {
 			return nil, err
@@ -459,7 +481,6 @@ func (a *App) Open(o Options) (*Session, error) {
 		}
 		return nil, err
 	}
-
 	resolved, err := a.Resolve(a.Cfg, modelSpec)
 	if err != nil {
 		return fail(err)
@@ -478,48 +499,55 @@ func (a *App) Open(o Options) (*Session, error) {
 		}
 	}
 	if sess == nil {
-		if sess, err = session.Create(a.SessionDir, session.Meta{Cwd: a.Cwd, Provider: resolved.Provider.Name(), Model: resolved.Model}); err != nil {
+		meta := session.Meta{Cwd: a.Cwd, Provider: resolved.Provider.Name(), Model: resolved.Model, ToolAddons: addons}
+		if sess, err = session.Create(a.SessionDir, meta); err != nil {
 			return nil, err
 		}
 	}
 
 	hookRunner := hooks.NewRunner(a.Cfg.ActiveHooks(), a.Cwd, sess.ID, sess.Path)
 	perms := permission.NewChecker(permMode, a.Cfg.Permissions, a.Cwd)
-	perms.SetSandboxed(a.Sandbox != nil)
-	var sbTool tools.Sandbox // stays a nil interface when there's no sandbox
-	if a.Sandbox != nil {
-		sbTool = a.Sandbox
-	}
 	cwd := a.Cwd
-	envConfig := a.Cfg.Sandbox
-	envConfig.SecretEnv = append([]string(nil), a.SecretEnv...)
-	envConfig.EnvPassthrough = append([]string(nil), envConfig.EnvPassthrough...)
+	secrets := append([]string(nil), a.SecretEnv...)
+	passthrough := append([]string(nil), a.Cfg.ShellEnvPassthrough...)
+	buildSystem := func() string { return a.systemPrompt(addons) }
+	registry := agent.FreehandTools(addons)
+	var loadTools func(context.Context, func(string)) *tools.Registry
+	if len(addons) > 0 {
+		loadTools = func(ctx context.Context, notify func(string)) *tools.Registry {
+			return a.loadTools(ctx, addons, notify)
+		}
+	}
+	var languageServers *lsp.Manager
+	if addons.Has(tools.AddonLSP) {
+		languageServers = a.LSP
+	}
 	ag := agent.New(agent.Options{
+		Freehand:    true,
 		Provider:    resolved.Provider,
 		Runtime:     resolved.Runtime,
 		Model:       resolved.Model,
 		Effort:      eff,
-		System:      a.SystemPrompt(),
-		BuildSystem: a.SystemPrompt,
+		System:      buildSystem(),
+		BuildSystem: buildSystem,
 		Cwd:         cwd,
 		MaxTurns:    a.Cfg.MaxTurns,
 		Unattended:  o.Unattended,
 		Observer:    a.Telemetry.Observer(sess.ID),
-		Tools:       tools.NewRegistry(a.tools...),
+		Tools:       registry,
 		Execution:   a.Cfg.ExecutionFor(resolved.Provider.Name(), resolved.Model),
 		Perms:       perms,
 		Session:     sess,
 		Checkpoints: checkpoint.New(filepath.Join(a.Cfg.DataDir, "checkpoints", sess.ID), cwd),
 		OnAllowRule: func(rule string) error { return config.PersistAllowRule(cwd, rule) },
-		LoadTools:   a.loadTools,
+		LoadTools:   loadTools,
 		Hooks:       hookRunner,
 		Skills:      a.Skills,
 		MCP:         a.MCP,
-		LSP:         a.LSP,
-		Sandbox:     sbTool,
+		LSP:         languageServers,
 		SecretPaths: a.SecretPaths,
-		SecretEnv:   a.SecretEnv,
-		SanitizeEnv: func(env []string) []string { return sandbox.ScrubEnv(env, envConfig) },
+		SecretEnv:   secrets,
+		SanitizeEnv: func(env []string) []string { return tools.ScrubEnv(env, secrets, passthrough) },
 
 		ExecutionFor:         func(provider, model string) tools.Execution { return a.Cfg.ExecutionFor(provider, model) },
 		SubagentExecutionFor: func(provider, model string) tools.Execution { return a.Cfg.SubagentExecutionFor(provider, model) },
@@ -539,7 +567,7 @@ func (a *App) Open(o Options) (*Session, error) {
 	})
 	hookRunner.SetEvaluator(a.hookEvaluator(ag))
 	ag.SetAutoApprover(a.autoApprover(ag))
-	s := &Session{ID: sess.ID, Path: sess.Path, Agent: ag, Hooks: hookRunner, sess: sess}
+	s := &Session{ID: sess.ID, Path: sess.Path, Agent: ag, Hooks: hookRunner, ToolAddons: addons, sess: sess}
 	if state != nil {
 		ag.Restore(state)
 		s.History = state.All
@@ -599,7 +627,7 @@ func (a *App) compactModel() (llm.Provider, string) {
 }
 
 // secretEnv lists the environment variables that hold provider credentials,
-// so sandboxed commands don't inherit them.
+// so shell commands don't inherit them.
 func secretEnv(cfg *config.Config) []string {
 	names := []string{"ANTHROPIC_AUTH_TOKEN"}
 	for _, c := range providers.Choices() {
@@ -615,7 +643,7 @@ func secretEnv(cfg *config.Config) []string {
 	return names
 }
 
-// secretPaths lists Larik's own credential files, which sandboxed commands
+// secretPaths lists Larik's own credential files, which file tools
 // could otherwise read.
 func secretPaths(cfg *config.Config) []string {
 	return []string{

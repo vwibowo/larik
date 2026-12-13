@@ -73,20 +73,17 @@ func (m *model) finishReload(msg reloadSetupMsg) tea.Cmd {
 	s.Agent.Clear()
 	close(m.bgStop)
 	m.bgStop = make(chan struct{})
-	// The replacement is fully open, so the previous app's MCP, LSP, browser,
-	// and sandbox services can now stop. App.Close is idempotent because the
+	// The replacement is fully open, so the previous app’s services can stop. App.Close is idempotent because the
 	// caller may still have a deferred close for the initial app.
 	old.Close()
 	m.ownedApps = []*app.App{next}
 	m.opts.App, m.opts.Session = next, s
 	m.opts.Config, m.opts.MCP, m.opts.Skills = next.Cfg, next.MCP, next.Skills
 	m.opts.Memory, m.opts.Agents, m.opts.LSP = next.Memory, next.AgentDefs, next.LSP
-	m.opts.Sandbox, m.opts.Audio = next.Sandbox, next.Audio
-	m.opts.SandboxNote, m.opts.SearchNote = next.SandboxNote, next.SearchNote
+	m.opts.Audio, m.opts.SearchNote = next.Audio, next.SearchNote
 	m.sess, m.agent = s, s.Agent
 	m.opts.Agent, m.opts.Hooks, m.opts.History = s.Agent, s.Hooks, s.History
 	m.stats = s.Agent.Stats()
-	m.todos = nil
 	m.lastReply = lastReply(s.History)
 	m.resetConversation()
 	m.applyUIConfig()

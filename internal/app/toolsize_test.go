@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -28,7 +29,7 @@ func TestToolDefinitionBudget(t *testing.T) {
 
 	const limit = 12500
 	total := 0
-	for _, sp := range tools.NewRegistry(a.tools...).Specs() {
+	for _, sp := range a.loadTools(context.Background(), tools.Addons{tools.AddonRawOutput, tools.AddonMemory, tools.AddonSubagents, tools.AddonNotebook, tools.AddonWeb}, func(string) {}).Specs() {
 		if sp.Name == "lsp" || sp.Name == "apply_code_action" {
 			continue
 		}
@@ -55,7 +56,7 @@ func TestClassicDesktopToolsRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	for _, spec := range tools.NewRegistry(a.tools...).Specs() {
+	for _, spec := range a.loadTools(context.Background(), nil, func(string) {}).Specs() {
 		if strings.HasPrefix(spec.Name, "desktop_") {
 			t.Fatalf("classic tool still registered: %s", spec.Name)
 		}

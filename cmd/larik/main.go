@@ -19,21 +19,16 @@ import (
 	"larik/internal/config"
 	"larik/internal/headless"
 	"larik/internal/providers"
-	"larik/internal/sandbox"
 	"larik/internal/session"
 	"larik/internal/tools"
 	"larik/internal/tui"
 )
 
-var version = "1.1.0"
+var version = "2.0.0"
 
 func main() {
 	// A run_code script runner, started by Larik itself; see tools.ServeCodeIfChild.
 	tools.ServeCodeIfChild()
-	if len(os.Args) > 1 && os.Args[1] == sandbox.BridgeCommand {
-		// Runs inside a Linux sandbox, before the command; see sandbox.BridgeMain.
-		os.Exit(sandbox.BridgeMain(os.Args[2:]))
-	}
 	if err := run(); err != nil {
 		var reported headless.ErrReported
 		if !errors.As(err, &reported) {
@@ -77,6 +72,12 @@ func run() error {
 		schema  = flag.String("output-schema", "", "with -p: a JSON Schema (inline, or a file path) the final answer must match; stdout gets only the value")
 		debug   = flag.Bool("debug", false, "record this session's requests, responses and tool calls for `larik trace` (also $LARIK_DEBUG=1)")
 	)
+	var addons tools.Addons
+	flag.Func("tools", "optional tools: raw_output,lsp,mcp,notebook,memory,subagents,web,skills (or none)", func(value string) error {
+		var err error
+		addons, err = tools.ParseAddonList(value)
+		return err
+	})
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: larik [flags] [prompt]\n       larik serve [flags]   (HTTP + SSE API; see larik serve -h)\n"+
 			"       larik bench --models spec1,spec2,...  (compare models on small self-checking tasks; see larik bench -h)\n"+
@@ -165,7 +166,7 @@ func run() error {
 			if *debug || envDebug() {
 				a.Debug = true
 			}
-			s, err := a.Open(app.Options{Model: *model, Effort: *effort, Mode: *mode, ResumeID: *resume, Continue: *cont, Fork: *fork})
+			s, err := a.Open(app.Options{Model: *model, Effort: *effort, Mode: *mode, ToolAddons: addons, ResumeID: *resume, Continue: *cont, Fork: *fork})
 			if err != nil {
 				a.Close()
 				return tui.Options{}, err
@@ -178,7 +179,7 @@ func run() error {
 			return tui.Options{
 				App: a, Session: s, Config: a.Cfg, InitialPrompt: prompt,
 				SessionDir: a.SessionDir, MCP: a.MCP, Skills: a.Skills, Memory: a.Memory,
-				Agents: a.AgentDefs, LSP: a.LSP, Sandbox: a.Sandbox, SandboxNote: a.SandboxNote,
+				Agents: a.AgentDefs, LSP: a.LSP,
 				SearchNote: a.SearchNote, Audio: a.Audio, Version: version,
 			}, nil
 		})
@@ -193,7 +194,7 @@ func run() error {
 	if *debug || envDebug() {
 		a.Debug = true
 	}
-	s, err := a.Open(app.Options{Model: *model, Effort: *effort, Mode: *mode, ResumeID: *resume, Continue: *cont, Fork: *fork, Unattended: *print})
+	s, err := a.Open(app.Options{Model: *model, Effort: *effort, Mode: *mode, ToolAddons: addons, ResumeID: *resume, Continue: *cont, Fork: *fork, Unattended: *print})
 	if err != nil {
 		return err
 	}
@@ -202,9 +203,6 @@ func run() error {
 		defer s.Close("other")
 		if a.SearchNote != "" {
 			fmt.Fprintln(os.Stderr, "! web_search disabled: "+a.SearchNote)
-		}
-		if a.SandboxNote != "" {
-			fmt.Fprintln(os.Stderr, "! "+a.SandboxNote)
 		}
 		if a.TelemetryNote != "" {
 			fmt.Fprintln(os.Stderr, "! "+a.TelemetryNote)
@@ -233,7 +231,7 @@ func run() error {
 	}
 
 	return tui.Run(tui.Options{App: a, Session: s, Config: a.Cfg, InitialPrompt: prompt, SessionDir: a.SessionDir, MCP: a.MCP,
-		Skills: a.Skills, Memory: a.Memory, Agents: a.AgentDefs, LSP: a.LSP, Sandbox: a.Sandbox, SandboxNote: a.SandboxNote,
+		Skills: a.Skills, Memory: a.Memory, Agents: a.AgentDefs, LSP: a.LSP,
 		SearchNote: a.SearchNote, Audio: a.Audio, Version: version})
 }
 

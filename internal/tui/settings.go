@@ -33,7 +33,6 @@ type settingsPanel struct {
 	failed      bool
 	rules       *permissionsEditor // native allow/deny rule editor
 	display     *displayEditor     // status-line or sidebar command editor
-	sandbox     *sandboxEditor     // native sandbox access editor
 	keybindings *keybindingsEditor // native keybinding editor
 	endpoint    *endpointEditor    // personal web search or audio endpoint
 	lsp         *lspEditor         // personal language servers
@@ -280,7 +279,7 @@ var settingSpecs = []settingSpec{
 			{value: "code", label: "Code", desc: "ordinary tools via scripts; plan approval stays direct"},
 		},
 		applies: applyFresh,
-		later:   "default for models without their own setting (/execution sets one)",
+		later:   "default for subagent models without their own setting (/execution sets one)",
 		get: func(m *model) string {
 			e, _ := tools.ParseExecution(string(m.opts.Config.Execution))
 			return string(e)
@@ -469,23 +468,6 @@ var settingSpecs = []settingSpec{
 		},
 	},
 	{
-		key: "tool_search", title: "Load MCP tools on demand", section: "tools", kind: kindChoice,
-		applies: applyReload,
-		choices: []settingChoice{
-			{value: "auto", label: "Automatic", desc: "on once there are many, so they stay out of every request"},
-			{value: "on", label: "Always", desc: "the model searches for a tool before using it"},
-			{value: "off", label: "Never", desc: "send every MCP tool with every request"},
-		},
-		get: func(m *model) string {
-			if s := m.opts.Config.ToolSearch; s != "" {
-				return s
-			}
-			return "auto"
-		},
-		store: orEmpty("auto"),
-		set:   func(m *model, v string) { m.opts.Config.ToolSearch = v },
-	},
-	{
 		key: "memory", path: "memory.enabled", title: "Memory", section: "tools", kind: kindToggle,
 		applies: applyReload,
 		get:     func(m *model) string { return onOff(m.opts.Config.MemoryOn()) },
@@ -621,17 +603,6 @@ var settingSpecs = []settingSpec{
 	{key: "web_search", title: "Web search backend", section: "tools", kind: kindAction, path: "web.search", get: func(m *model) string { return m.opts.Config.Web.Search.Provider }, cmd: "/config web-search", open: (*model).openWebSearchEditor},
 	{key: "audio_stt", title: "Speech-to-text", section: "audio", kind: kindAction, path: "audio.stt", get: func(m *model) string { return speechSummary(m.opts.Config.Audio.STT, "") }, cmd: "/config stt", open: (*model).openSTTEditor},
 	{key: "audio_tts", title: "Text-to-speech", section: "audio", kind: kindAction, path: "audio.tts", get: func(m *model) string { return speechSummary(m.opts.Config.Audio.TTS, audio.DefaultSpeechName()) }, cmd: "/config tts", open: (*model).openTTSEditor},
-	{
-		key: "sandbox", title: "Bash sandbox", section: "security", kind: kindAction,
-		get: func(m *model) string {
-			if m.opts.Sandbox == nil {
-				return "off or unavailable"
-			}
-			return m.opts.Sandbox.Summary()
-		},
-		cmd: "/config sandbox", open: (*model).openSandboxEditor,
-		covers: []string{"sandbox"},
-	},
 	{key: "lsp", title: "Language servers", section: "tools", kind: kindAction, cmd: "/config lsp", open: (*model).openLSPEditor, get: func(m *model) string {
 		return editableSummary(countAt(config.LSPAt(m.opts.Config.UserConfigPath())), len(m.opts.Config.LSP), "servers")
 	}},
@@ -1239,9 +1210,6 @@ func (m *model) handleSettingsKey(msg tea.KeyPressMsg) tea.Cmd {
 	if s.display != nil {
 		return m.handleDisplayKey(msg)
 	}
-	if s.sandbox != nil {
-		return m.handleSandboxEditorKey(msg)
-	}
 	if s.keybindings != nil {
 		return m.handleKeybindingsEditorKey(msg)
 	}
@@ -1347,9 +1315,6 @@ func (m *model) settingsView() string {
 	if s.display != nil {
 		return m.displayEditorView()
 	}
-	if s.sandbox != nil {
-		return m.sandboxEditorView()
-	}
 	if s.keybindings != nil {
 		return m.keybindingsEditorView()
 	}
@@ -1452,6 +1417,7 @@ func (m *model) samplingCommand(arg string) tea.Cmd {
 // current model's setting; a value saves it for that model ("default"
 // removes the model's own setting, so the default applies).
 func (m *model) executionCommand(arg string) tea.Cmd {
+	freehand := m.agent.Freehand()
 	cfg := m.opts.Config
 	provider, modelID := m.agent.ProviderName(), m.agent.Model()
 	key := provider + "/" + modelID
@@ -1460,6 +1426,9 @@ func (m *model) executionCommand(arg string) tea.Cmd {
 		from := "the default"
 		if src != "" {
 			from = "model_execution[" + src + "]"
+		}
+		if freehand {
+			return fmt.Sprintf("subagent execution for %s: %s (from %s)", key, cfg.SubagentExecutionFor(provider, modelID), from)
 		}
 		return fmt.Sprintf("execution for %s: %s (from %s)", key, e, from)
 	}
@@ -1479,7 +1448,7 @@ func (m *model) executionCommand(arg string) tea.Cmd {
 	}
 	_, source := cfg.ExecutionSource(provider, modelID)
 	changesContext := arg != "default" && e != m.agent.Execution() || arg == "default" && source == key
-	if changesContext && m.hasContext() && !m.reloadApproved {
+	if !freehand && changesContext && m.hasContext() && !m.reloadApproved {
 		return m.askReload("Execution needs a fresh context. Clear the current model context and apply it? (Transcript stays saved)", func() tea.Cmd {
 			m.reloadApproved = true
 			defer func() { m.reloadApproved = false }()
@@ -1488,6 +1457,9 @@ func (m *model) executionCommand(arg string) tea.Cmd {
 	}
 	if err := cfg.SetModelExecution(key, e); err != nil {
 		return m.println(m.st.err.Render("couldn't save execution: " + err.Error()))
+	}
+	if freehand {
+		return m.println(m.st.dim.Render(describe() + " · saved to " + shortHome(cfg.UserConfigPath())))
 	}
 	m.agent.SetExecution(cfg.ExecutionFor(provider, modelID))
 	if m.reloadApproved {
@@ -1558,7 +1530,11 @@ func (m *model) handleExecPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 func (m *model) execPickerView() string {
 	w := max(m.width-6, 20)
 	m.execPick.height = max(m.availablePanelRows()-4, 1)
-	head := spread(m.st.accent.Render("Execution for "+m.agent.ProviderName()+"/"+m.agent.Model()), m.st.dim.Render("saved for this model"), w)
+	title := "Execution for "
+	if m.agent.Freehand() {
+		title = "Subagent execution for "
+	}
+	head := spread(m.st.accent.Render(title+m.agent.ProviderName()+"/"+m.agent.Model()), m.st.dim.Render("saved for this model"), w)
 	hint := fmt.Sprintf("1–%d or ↑/↓ + enter select · esc close", len(execChoices))
 	return m.st.modal.Width(max(m.width-2, 10)).Render(head + "\n" + m.execPick.view(m.st, w) + "\n" + m.st.dim.Render(hint))
 }
