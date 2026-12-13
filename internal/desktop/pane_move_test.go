@@ -1,0 +1,309 @@
+package desktop
+
+import (
+	"encoding/json"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"larik/internal/desktop/pane"
+	browserplugin "larik/internal/desktop/plugins/browser"
+	databaseplugin "larik/internal/desktop/plugins/database"
+	database "larik/internal/desktop/plugins/database/data"
+	filesplugin "larik/internal/desktop/plugins/files"
+	terminalplugin "larik/internal/desktop/plugins/terminal"
+	"larik/internal/desktop/rex"
+)
+
+func moveTestApp(t *testing.T) (*App, []*Pane) {
+	t.Helper()
+	old := prefs
+	prefs = defaultSettings()
+	t.Cleanup(func() { prefs = old })
+	a := &App{}
+	a.newTab(t.TempDir())
+	a.split(false)
+	a.split(false)
+	return a, a.tab().panes()
+}
+
+func checkMoveTree(t *testing.T, tab *Tab) {
+	t.Helper()
+	seen := map[*Pane]bool{}
+	var walk func(*Node, *Node)
+	walk = func(n, parent *Node) {
+		if n == nil || n.Parent != parent {
+			t.Fatalf("broken parent link at %p", n)
+		}
+		if n.Pane != nil {
+			if n.A != nil || n.B != nil || n.Pane.Node != n || n.Pane.Tab != tab || seen[n.Pane] {
+				t.Fatalf("broken pane leaf: %+v", n)
+			}
+			seen[n.Pane] = true
+			return
+		}
+		if n.A == nil || n.B == nil || n.Ratio <= 0 || n.Ratio >= 1 {
+			t.Fatalf("broken split: %+v", n)
+		}
+		walk(n.A, n)
+		walk(n.B, n)
+	}
+	walk(tab.Root, nil)
+	if len(seen) != len(tab.panes()) {
+		t.Fatalf("duplicate pane in tree: %d", len(seen))
+	}
+}
+
+func TestPaneDropZones(t *testing.T) {
+	cases := []struct {
+		x, y float32
+		want paneDropPlace
+	}{
+		{0, 50, paneDropLeft}, {100, 50, paneDropRight},
+		{50, 0, paneDropTop}, {50, 100, paneDropBottom},
+		{50, 50, paneDropCenter}, {0, 0, paneDropLeft},
+		{-1, 50, paneDropNone}, {101, 50, paneDropNone},
+	}
+	for _, tc := range cases {
+		if got := paneDropAt(tc.x, tc.y, 100, 100); got != tc.want {
+			t.Errorf("drop at %v,%v = %v, want %v", tc.x, tc.y, got, tc.want)
+		}
+	}
+}
+
+func TestMovePaneEdgesAndSwap(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		place paneDropPlace
+		want  []int
+	}{
+		{"left", paneDropLeft, []int{1, 0, 2}},
+		{"right", paneDropRight, []int{1, 2, 0}},
+		{"top", paneDropTop, []int{1, 0, 2}},
+		{"bottom", paneDropBottom, []int{1, 2, 0}},
+		{"swap", paneDropCenter, []int{2, 1, 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, ps := moveTestApp(t)
+			if !a.movePane(ps[0], ps[2], tc.place) {
+				t.Fatal("pane did not move")
+			}
+			got := a.tab().panes()
+			for i, index := range tc.want {
+				if got[i] != ps[index] {
+					t.Fatalf("pane order = %v, want %v", got, tc.want)
+				}
+			}
+			if a.tab().Focus != ps[2] || a.focusReq != ps[2] || !a.saveDue {
+				t.Fatal("move changed focus or was not marked for save")
+			}
+			if tc.place == paneDropTop || tc.place == paneDropBottom {
+				if !ps[2].Node.Parent.Vertical {
+					t.Fatal("vertical dock did not make a vertical split")
+				}
+			}
+			checkMoveTree(t, a.tab())
+		})
+	}
+}
+
+func TestMovePaneRejectsInvalidDrops(t *testing.T) {
+	a, ps := moveTestApp(t)
+	other := a.newTab(t.TempDir()).Focus
+	a.active = 0
+	for _, target := range []*Pane{nil, ps[0], other} {
+		if a.movePane(ps[0], target, paneDropLeft) {
+			t.Fatal("invalid target was accepted")
+		}
+	}
+	if a.movePane(ps[0], ps[1], paneDropNone) {
+		t.Fatal("outside drop was accepted")
+	}
+	a.tab().Zoom = ps[1]
+	if a.movePane(ps[0], ps[1], paneDropCenter) {
+		t.Fatal("zoomed tab accepted a move")
+	}
+	checkMoveTree(t, a.tab())
+}
+
+func TestMovePaneKeepsPluginStateAndSavedOrder(t *testing.T) {
+	a, ps := moveTestApp(t)
+	a.split(false)
+	ps = a.tab().panes()
+	files := filesplugin.NewState(t.TempDir())
+	defer files.Close()
+	db := databaseplugin.NewState()
+	defer db.Close()
+	instances := []pane.Instance{
+		&terminalplugin.State{FontSize: 15},
+		&browserplugin.State{Tabs: []*browserplugin.Tab{{URL: "https://example.com"}}},
+		files,
+		db,
+	}
+	for i, p := range ps {
+		p.empty = false
+		p.instance = instances[i]
+	}
+	ps[0].SID = "live-terminal"
+	if !a.movePane(ps[0], ps[3], paneDropTop) || !a.movePane(ps[1], ps[2], paneDropCenter) {
+		t.Fatal("plugin panes did not move")
+	}
+	checkMoveTree(t, a.tab())
+	if ps[0].SID != "live-terminal" || ps[0].instance != instances[0] {
+		t.Fatal("terminal session or plugin was replaced")
+	}
+	for i, p := range ps {
+		if p.instance != instances[i] || p.closed {
+			t.Fatalf("plugin %d was replaced or closed", i)
+		}
+	}
+	raw, err := json.Marshal(a.snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved savedLayout
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	var leaves []*savedNode
+	var collect func(*savedNode)
+	collect = func(n *savedNode) {
+		if n.A == nil || n.B == nil {
+			leaves = append(leaves, n)
+			return
+		}
+		collect(n.A)
+		collect(n.B)
+	}
+	collect(saved.Tabs[0].Root)
+	if len(leaves) != 4 || !slices.EqualFunc(leaves, a.tab().panes(), func(s *savedNode, p *Pane) bool {
+		return s.PaneID == p.ID && s.Kind == p.instance.Kind() && len(s.Data) > 0
+	}) {
+		t.Fatalf("saved layout lost moved pane IDs, kinds, or state: %+v", leaves)
+	}
+}
+
+func TestDragPaneHandleMovesOnDrop(t *testing.T) {
+	for _, kind := range []string{"empty", "terminal", "browser", "files", "database"} {
+		t.Run(kind, func(t *testing.T) {
+			sidebarTestPrefs(t)
+			a := &App{dbStore: &databaseStore{profiles: map[string]database.ConnectionConfig{}}}
+			a.newTab(t.TempDir())
+			a.split(false)
+			ps := a.tab().panes()
+			target := ps[1]
+			switch kind {
+			case "terminal":
+				target.empty, target.instance = false, &terminalplugin.State{FontSize: 13}
+			case "browser":
+				b := &browserplugin.State{Tabs: []*browserplugin.Tab{{}}}
+				b.SelectTab(0)
+				target.empty, target.instance = false, b
+			case "files":
+				f := filesplugin.NewState(t.TempDir())
+				defer f.Close()
+				target.empty, target.instance = false, f
+			case "database":
+				d := databaseplugin.NewState()
+				defer d.Close()
+				target.empty, target.instance = false, d
+			}
+			a.tab().setFocus(ps[0])
+			a.focusReq = nil
+			tt := ui.NewTester(a.view, 1000, 600)
+			tt.Frame()
+			handle, ok := tt.Find("Move pane")
+			if !ok {
+				t.Fatal("pane drag handle is missing")
+			}
+			bounds := target.bounds
+			fromX, fromY := handle.X+handle.W/2, handle.Y+handle.H/2
+			toX, toY := bounds.X+bounds.W/2, bounds.Y+bounds.H/2
+			tt.Press(fromX, fromY)
+			tt.Move(fromX+12, fromY+10)
+			tt.Move(toX, toY)
+			tt.Release(toX, toY)
+			tt.Frame()
+			if got := a.tab().panes(); got[0] != ps[1] || got[1] != ps[0] {
+				t.Fatalf("drag did not swap panes over %s", kind)
+			}
+			checkMoveTree(t, a.tab())
+		})
+	}
+}
+
+func TestMoveLiveTerminalSurvivesLayoutRestore(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LARIK_DESKTOP_DIR", filepath.Join(dir, "desktop"))
+	done := make(chan error, 1)
+	go func() { done <- rex.Serve() }()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		conn, err := net.Dial("unix", rex.SocketPath())
+		if err == nil {
+			conn.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("session server did not start: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	client, err := rex.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		client.Shutdown()
+		client.Close()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Error("session server did not stop")
+		}
+	}()
+	info, err := client.Create(rex.CreateOptions{Dir: dir, Command: []string{"sh", "-c", "sleep 30"}, Env: os.Environ(), Cols: 80, Rows: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{client: client}
+	a.newTab(dir)
+	a.split(false)
+	ps := a.tab().panes()
+	terminal := ps[0]
+	terminal.empty, terminal.SID, terminal.info = false, info.ID, info
+	terminal.instance = &terminalplugin.State{FontSize: 15}
+	a.tab().setFocus(terminal)
+	if !a.movePane(terminal, ps[1], paneDropRight) {
+		t.Fatal("terminal did not move")
+	}
+	if sessions, err := client.List(); err != nil || !hasLiveSession(sessions, info.ID) {
+		t.Fatalf("moving ended the terminal session: %+v, %v", sessions, err)
+	}
+	raw, err := json.Marshal(a.snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SetLayout(raw); err != nil {
+		t.Fatal(err)
+	}
+	restored := &App{client: client}
+	if !restored.restore() {
+		t.Fatal("moved layout did not restore")
+	}
+	got := restored.tab().panes()
+	if len(got) != 2 || got[1].ID != terminal.ID || got[1].SID != info.ID || got[1].terminalState().FontSize != 15 || restored.tab().Focus != got[1] {
+		t.Fatalf("moved terminal did not restore in place: %+v", got)
+	}
+	if sessions, err := client.List(); err != nil || !hasLiveSession(sessions, info.ID) {
+		t.Fatalf("restoring ended the terminal session: %+v, %v", sessions, err)
+	}
+	restored.detachPanes()
+}

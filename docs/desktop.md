@@ -4,6 +4,8 @@
 
 Desktop panes are built-in plugins. The Desktop host manages tabs, splits, focus, and agent grants; each pane kind owns its content and settings. Terminal is the default pane kind. Empty panes use the Larik Desktop mark in the tab strip, sidebar, and pane header.
 
+Drag the six-dot handle beside a pane's icon to rearrange panes within its tab. Drop on another pane's left, right, top, or bottom target to dock there, or on the center target to swap their positions. The pane and any running terminal session move together. Pane movement is unavailable while the tab is zoomed; unzoom first.
+
 Rebuilding or reinstalling Larik does not stop a running session server, so live terminal sessions remain attached when Desktop reopens. The server keeps running its original build until all sessions are ended explicitly or the computer restarts. If a new Desktop build requires an incompatible server protocol, Desktop reports that mismatch instead of ending sessions automatically.
 
 Terminal panes use `libghostty-vt` for emulation. On macOS, `larik desktop --install` copies the matching library into the app bundle so the launcher and its session server can use it without a cache dependency. A custom shared library can be selected with `MYGO_GHOSTTY_VT`; it must provide the API expected by this build.

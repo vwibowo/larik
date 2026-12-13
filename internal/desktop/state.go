@@ -434,6 +434,58 @@ func (a *App) split(vertical bool) {
 	a.changed()
 }
 
+// movePane rearranges a pane without closing its plugin or terminal session.
+// A center drop swaps two leaves; an edge drop removes the source leaf and
+// places it beside the target, keeping both panes' identities intact.
+func (a *App) movePane(source, target *Pane, place paneDropPlace) bool {
+	if source == nil || target == nil || source == target || source.closed || target.closed ||
+		source.Tab == nil || source.Tab != target.Tab || source.Node == nil || target.Node == nil ||
+		source.Tab.Zoom != nil || place == paneDropNone {
+		return false
+	}
+	t := source.Tab
+	if place == paneDropCenter {
+		source.Node.Pane, target.Node.Pane = target, source
+		source.Node, target.Node = target.Node, source.Node
+	} else {
+		// Removing the source can promote the target's sibling into its
+		// parent. Find the target again through its updated Node pointer.
+		n := source.Node
+		parent := n.Parent
+		if parent == nil {
+			return false
+		}
+		other := parent.A
+		if other == n {
+			other = parent.B
+		}
+		parent.Pane, parent.A, parent.B, parent.Vertical, parent.Ratio = other.Pane, other.A, other.B, other.Vertical, other.Ratio
+		if parent.Pane != nil {
+			parent.Pane.Node = parent
+		} else {
+			parent.A.Parent, parent.B.Parent = parent, parent
+		}
+		dest := target.Node
+		old := &Node{ID: a.id(), Pane: target, Parent: dest}
+		target.Node = old
+		n.Parent = dest
+		n.Pane = source
+		source.Node = n
+		dest.Pane = nil
+		dest.Vertical = place == paneDropTop || place == paneDropBottom
+		dest.Ratio = 0.5
+		if place == paneDropLeft || place == paneDropTop {
+			dest.A, dest.B = n, old
+		} else {
+			dest.A, dest.B = old, n
+		}
+	}
+	// Focus belongs to the pane, not its position in the split tree.
+	a.focusReq = t.Focus
+	a.changed()
+	return true
+}
+
 // closePane closes a pane and ends its session.
 func (a *App) closePane(p *Pane) {
 	if p.closed {

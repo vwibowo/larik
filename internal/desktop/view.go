@@ -292,6 +292,19 @@ func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 	if c.Vibrancy() {
 		card.Background(ui.Transparent)
 	}
+	// The whole card accepts pane moves, so native and plugin content does
+	// not need to know about the host's split tree.
+	x, y, _ := card.PointerPosition()
+	if dragged, over := ui.DragOver[*Pane](card); over && dragged != p && dragged.Tab == t && t.Zoom == nil {
+		place := paneDropAt(x, y, card.Bounds().W, card.Bounds().H)
+		card.DrawOver(func(painter *ui.Painter, r ui.Rect) {
+			drawPaneDropTargets(painter, r, place, c.Theme().Dark)
+		})
+	}
+	if dragged, dropped := ui.Drop[*Pane](card); dropped {
+		place := paneDropAt(x, y, card.Bounds().W, card.Bounds().H)
+		a.later(c, func() { a.movePane(dragged, p, place) })
+	}
 	card.Children(func() {
 		a.paneHeader(c, k, t, p, hovered)
 		body := ui.Box(c).Grow(1).MinHeight(0).Padding(0, 5, 6, 5)
@@ -368,6 +381,17 @@ func (a *App) paneHeader(c *ui.Context, k *colors, t *Tab, p *Pane, hovered bool
 		a.focusReq = p
 	}
 	h.Children(func() {
+		grip := ui.Box(c.Key("move-pane")).Size(14, 22).Center().Cursor(ui.CursorGrab).
+			Role(ui.RoleButton).Label("Move pane").Tooltip("Move pane").Disabled(t.Zoom != nil)
+		if t.Zoom == nil {
+			grip.Drag(p)
+		}
+		if grip.Dragging() {
+			grip.Cursor(ui.CursorGrabbing).Opacity(0.55)
+		}
+		grip.Children(func() {
+			ui.Icon(c, icon("grip-vertical")).Size(13, 13).TextColor(k.iconMuted)
+		})
 		iconColor := k.text
 		if p.empty {
 			iconColor = prog.TileFg
