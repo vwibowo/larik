@@ -1,7 +1,6 @@
 # Server mode
 
-> The [core runtime contract](core-runtime.md) describes the current Bash-first implementation. HTTP/SSE is deferred; historical transport and specialized-tool details below are reference material.
-
+> **Unavailable.** `larik serve` currently exits with an error ("HTTP/SSE is unavailable during the core replacement"); use the TUI or `-p`. The code in `internal/server` is kept but not wired to the command. This page describes that transport as it was before the [Bash-first core](core-runtime.md), as reference for reconnecting it. Modes are now `build`, `plan`, `chat` and `yolo`, and there is no model-driven plan approval or automatic approval classifier.
 
 `larik serve` exposes the agent over a local HTTP API with one Server-Sent Events stream per session. The endpoint reference is in the [README](../README.md#server-mode); this page explains the internals.
 
@@ -103,11 +102,7 @@ Send a `tools` array such as `["lsp","raw_output"]` when creating a session. Ses
 
 **Permission requests outlive the HTTP request.** A pending request holds the agent's reply channel until any client answers. Its `requested_at` timestamp (RFC 3339) records when the agent asked, not when a queued prompt becomes visible, so clients can distinguish approval waiting from model execution. Older events may omit it. The TUI displays an elapsed approval timer, including while the foreground is idle. When a run ends, its unanswered requests expire (`permission_resolved: expired`). Requests from background tasks survive until the tasks end. Background events include a unique `task_id`; cleanup matches that identity rather than the display label, so tasks with the same description cannot expire one another's requests.
 
-**Auto mode.** With `--mode auto` (or a session in that mode), a permission request is published only for calls the model check didn't approve; its event carries `auto_reason`, why the check handed it over.
-
-**Approving a plan.** A permission request for `exit_plan_mode` carries the plan in `input.plan`. Answer `{"allow":true,"mode":"accept-edits"}` (or `"default"`) to approve it and leave plan mode; `mode` defaults to `default`. `{"allow":false,"reason":"…"}` keeps planning and passes the feedback to the model. An unknown `mode` is a 400.
-
-**Always allow reports persistence.** An answer with `{"allow":true,"always":true}` waits for the private settings write and returns `{"allowed":true,"persisted":true}` on success. If the write fails, it returns `persisted:false` with an error, and the event stream emits a notice. The tool call remains allowed and the rule remains active only in that session. Other permission answers return 204.
+**Always allow reports persistence.** An answer with `{"allow":true,"always":true}` waits for the session grants file to be written and returns `{"allowed":true,"persisted":true}` on success. If the write fails, it returns `persisted:false` with an error, and the event stream emits a notice. The tool call remains allowed and the rule remains active only in that session. Other permission answers return 204.
 
 **Idle sessions still deliver background results.** `drainBackground` reads `Agent.Background()` for the session's whole life. When a task finishes and the session is idle, `deliverNotifications` starts a turn by itself with `RunNotifications`, and `loop` keeps going until no undelivered results remain, so the model always sees them.
 

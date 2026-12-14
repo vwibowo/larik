@@ -61,7 +61,7 @@ classDiagram
 | `message` | Every user or assistant message, with usage on assistant messages | Appended to both `Messages` (the context) and `All` (display history) |
 | `compaction` | After a successful compaction | `Messages` is reset to the single summary message, which names this file so the model can grep it; `All` keeps everything; optional input/summary/saved-token metrics restore session compression totals |
 | `usage` | Spend made on this session's behalf outside its transcript (subagents) | Added to usage and cost |
-| `decision` | A tool call was authorized or refused (rule, hook, auto mode or user), except reads allowed by rules or mode | Ignored by replay, and not copied into a branch (a fork starts with a fresh audit trail) |
+| `decision` | A tool call was authorized or refused (rule, mode, session grant, hook or user), except reads allowed by rules or mode | Ignored by replay, and not copied into a branch (a fork starts with a fresh audit trail) |
 | `recovery` | Resuming after a torn final line | Marks the preceding incomplete line as recoverable; has no effect on messages |
 
 Every entry has an `id` and the `parent_id` of the previous entry, so the file is also a linked list. `read` tolerates a torn last line after a crash. Opening it for appending adds a `recovery` entry after the incomplete line; other malformed lines cause loading and forking to fail rather than silently dropping history.
@@ -73,12 +73,12 @@ Every entry has an `id` and the `parent_id` of the previous entry, so the file i
 [internal/status](../internal/status/status.go). Beside each session, `<id>.status.json` says what the session is doing for any process that wants to know, such as the desktop app's sidebar. It is the one file here that is rewritten: whichever front end has the session open (TUI, `-p` or `serve`) replaces it in one rename whenever its status changes.
 
 ```json
-{"state":"blocked","kind":"permission","msg":"needs your permission to use bash","pid":4242,"front_end":"tui","updated":"2026-11-02T03:04:05Z","reported":"2026-11-02T03:04:05Z","usage":{"model":"gpt-6-luna","provider":"codex","mode":"auto","tokens":5637,"window":272000}}
+{"state":"blocked","kind":"permission","msg":"needs your permission to use bash","pid":4242,"front_end":"tui","updated":"2026-11-02T03:04:05Z","reported":"2026-11-02T03:04:05Z","usage":{"model":"gpt-6-luna","provider":"codex","mode":"build","tokens":5637,"window":272000}}
 ```
 
 The states are those of the [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status) program status protocol, which the TUI also sends to its terminal: `idle`, `working`, `done`, `blocked` (with `kind` `permission` or `question`) and `error`. `working` and `blocked` hold only while the process in `pid` runs; a reader treats them as `idle` once it has exited, and the front end sets `pid` to 0 when it lets go of the session. `done` and `error` stay. The TUI also writes `usage`: the model and provider, the permission mode, `cost_usd` as its footer counts it (left out for a model without a price, as one paid for by subscription), and `tokens` of the model's context `window` the conversation takes. That changes without the status changing, so `updated` is when the file was last written and `reported` when the status last changed: consumers can use `reported`, falling back to `updated` in older files. The transcript stays the record: a missing or unreadable status file just means nobody has reported anything.
 
-When a session has legacy profile metadata, Larik uses the six core FreeHand tools and replays the saved messages, including historical tool calls and results. The transcript keeps its original metadata line. New forks record their own add-on selection.
+When a session's metadata records no add-ons (sessions from before v3, including those with legacy profile metadata), Larik opens it with the four default tools and replays the saved messages, including historical tool calls and results. The transcript keeps its original metadata line. New forks record their own add-on selection.
 
 ## Branches: fork and rewind
 
@@ -108,7 +108,7 @@ flowchart LR
 
 ## Checkpoints and /undo
 
-[internal/checkpoint/checkpoint.go](../internal/checkpoint/checkpoint.go). Each user prompt starts a turn (`BeginTurn`). The first time any tool is about to write a path during that turn, `tools.Env.BeforeWrite` calls `Capture`, which saves the file's bytes and mode (or records that it didn't exist) and writes a manifest. Later writes to the same path in the same turn are not captured again, so the snapshot is always the state before the turn.
+[internal/checkpoint/checkpoint.go](../internal/checkpoint/checkpoint.go). Each user prompt starts a turn (`BeginTurn`). The first time a tool is about to write a named path during that turn (a `bash` call's `checkpoint_paths`, `notebook_edit`, `apply_code_action`), `tools.Env.BeforeWrite` calls `Capture`, which saves the file's bytes and mode (or records that it didn't exist) and writes a manifest. Later writes to the same path in the same turn are not captured again, so the snapshot is always the state before the turn.
 
 ```mermaid
 stateDiagram-v2
@@ -131,13 +131,13 @@ stateDiagram-v2
 
 **Retention.** At startup `app.Setup` calls `checkpoint.Prune`, which deletes turns whose snapshots are older than `checkpoint_retention_days` (default 7; negative keeps them forever), and session directories left empty. The cleanup covers every project, so the setting is honored only from personal files.
 
-Scope: the store covers `write`, `edit` and `multi_edit` (and subagents sharing the store) through `Capture`, and shell commands in a git repository through `Record` (below). Files git ignores can be listed in a `bash` call's `checkpoint_paths` to snapshot them before execution; other changes to ignored files, and changes made by MCP tools, are not captured. Worktree subagents skip checkpoints entirely; their branch is the undo. A failed capture stops the command, and a failed restore keeps the snapshot for another try.
+Scope: the store covers files named before a write through `Capture` (a `bash` call's `checkpoint_paths`, and the `notebook_edit` and `apply_code_action` add-on tools, for the agent and subagents sharing the store), and shell commands in a git repository through `Record` (below). The model lists files git ignores, or files outside a repository, in `checkpoint_paths` to snapshot them before execution; other changes to ignored files are not captured, and an MCP server's changes are captured only as far as the `bash` command running `larik mcp call` sees them in git. Worktree subagents skip checkpoints entirely; their branch is the undo. A failed capture stops the command, and a failed restore keeps the snapshot for another try.
 
 **Shell commands** ([shelltrack.go](../internal/tools/shelltrack.go)). A command doesn't say which files it will change, so they can't be captured before the write. Instead the bash tool asks git before and after:
 
 - Before: `git status --porcelain -z --untracked-files=all` lists every file that differs from `HEAD` or is untracked. Those have no copy in git, so their bytes are read now (up to 2 MB each, 64 MB in all; with more than 2,000 such files tracking is skipped). `HEAD` is noted.
 - After: the same listing. A file from the first list whose bytes or existence changed is recorded with the copy taken. A file only in the second list was clean before: if it is untracked it was created (recorded as "didn't exist"), otherwise its original is `git cat-file blob <HEAD before>:<path>`, with the mode from `ls-tree`.
-- `Store.Record` takes that original the way `Capture` would have, keeping the first state seen for a path in the turn, so a file the edit tool changed earlier keeps its older original. `restoreFile` recreates a directory the command removed.
+- `Store.Record` takes that original the way `Capture` would have, keeping the first state seen for a path in the turn, so a file snapshotted earlier in the turn (through `checkpoint_paths`, say) keeps its older original. `restoreFile` recreates a directory the command removed.
 - The git commands run directly (no shell) with `GIT_OPTIONAL_LOCKS=0` and `core.fsmonitor=false`: they take no locks, write nothing, and run no program the repository configures. Nothing is staged, stashed or committed.
 - Not seen: ignored files; clean files changed by moving `HEAD` (they are clean relative to the new commit); and changes by anything else during the command, which are attributed to it.
 

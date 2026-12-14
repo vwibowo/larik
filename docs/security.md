@@ -1,7 +1,6 @@
 # Security model
 
-> The [core runtime contract](core-runtime.md) describes the current Bash-first implementation. HTTP/SSE is deferred; historical transport and specialized-tool details below are reference material.
-
+> The [core runtime contract](core-runtime.md) is the short summary of the Bash-first runtime this page describes. `larik serve` is unavailable until HTTP/SSE integration is completed, so the [Server mode](#server-mode) section records the previous transport's protections.
 
 A coding agent runs commands chosen by a model that reads untrusted text (repository files, web pages, tool output, MCP results). Larik's defences are layered so that no single one has to be perfect.
 
@@ -9,13 +8,13 @@ A coding agent runs commands chosen by a model that reads untrusted text (reposi
 
 | Threat | Main defence | Backup |
 |---|---|---|
-| Model requests a sensitive shell command | Permission rules and approval | Review the command before granting access |
-| Credential exposure | Shell environment filtering and file-tool restrictions on Larik’s credential paths | Only personal settings can allow credential variables through |
+| Model requests a sensitive shell command | Bash inspection, permission rules and approval | Review the command before granting access |
+| Credential exposure | Shell environment filtering; Bash commands naming Larik’s credential paths ask | Only personal settings can allow credential variables through |
 | Prompt injection in files or web pages | System prompt marks tool output as data; web content marked untrusted | Model-requested tool calls pass through the permission checker |
-| A cloned repo ships malicious config | Shared config can only tighten; hooks and MCP servers need approval pinned to a hash | Built-in file writes reject protected configuration paths |
-| Model overwrites a file it never saw, or one you changed | Read-before-write freshness check | `/undo` checkpoints |
+| A cloned repo ships malicious config or instructions | Shared config can only tighten; hooks and MCP servers need approval pinned to a hash; project instructions and skills reach the model only in a trusted folder | File-writing add-ons reject protected configuration paths |
+| Model changes files you didn't mean it to | Mode: Plan and Chat deny project mutations; Build asks for writes outside the project | `/undo` checkpoints from git status tracking and `checkpoint_paths` |
 | `web_fetch` used for SSRF (cloud metadata, redirects) | Resolved-IP blocklist; cross-host redirects reported, not followed | Per-domain permission |
-| A web page or other local process drives `larik serve` | Bearer token, loopback-only listener, Host header check | `--allow-remote` must be explicit |
+| A web page or other local process drives `larik serve` (currently unavailable) | Bearer token, loopback-only listener, Host header check | `--allow-remote` must be explicit |
 | Parallel subagents clobber each other or your work | Worktree isolation on separate branches | Nothing merges without review |
 
 ## Trust boundaries
@@ -46,23 +45,27 @@ flowchart TB
     BASH["Bash commands with account access"]
     UC & LS -->|"may grant access: LSP commands, search backend, approvals and shell credentials"| LARIK
     PS & MJ -->|"may only tighten; hooks and servers wait for hash-pinned approval"| LARIK
-    AG -->|"instructions: same weight as the user's words, still permission-checked"| MODEL
+    AG -->|"instructions, only in a trusted folder: same weight as the user's words, still permission-checked"| MODEL
     FILES & WEBC & MCPR -->|"marked as data"| MODEL
     MODEL -->|"tool calls"| PERM --> BASH
     USER -->|"approves"| PERM
 ```
 
-Instruction files, skills and agent definitions can steer the model. Model-requested tool calls pass through Larik’s permission checks. Approved shell commands operate with the user account’s file and network access.
+Instruction files, skills and agent definitions can steer the model. Project `AGENTS.md`/`CLAUDE.md` files and project skills reach it only when the folder is trusted (`/trust on` or `--trust-project`, never from shared configuration). Model-requested tool calls pass through Larik’s permission checks. Approved shell commands operate with the user account’s file and network access.
 
 ## Shell command access
 
-Larik applies tool permissions before starting model-requested commands. The short safe-command list covers commands such as bare `git status` and `ls`. Content-reading commands such as `cat` and `head` ask by default. The built-in `read`, `grep` and `glob` tools exclude Larik’s credential files and symlink aliases. An approved shell command can access files readable by the user account, including credentials stored on disk.
+Larik inspects every model-requested command before starting it ([Bash inspection](tools-and-permissions.md#bash-inspection)). It parses the command with a Bash parser and judges each command in it, including pipelines, compound statements, redirects and substitutions. Recognized reads such as `ls`, `cat` and `git status` run; recognized builds and project file operations run in Build mode; dynamic execution and unknown programs ask in Build and are denied in Plan and Chat. A command whose arguments name one of Larik's credential paths (ChatGPT sign-in, MCP sign-ins, the private runtime directory, the Desktop database), symlink targets included, asks, as do reads of names such as `.env`, `.ssh/` or `credentials`.
+
+Inspection is **advisory, not an OS sandbox**. A recognized build executes repository code with the user account's privileges, and an approved shell command can access files readable by that account, including credentials stored on disk.
 
 Larik strips configured provider credential variables and variable names ending in `_API_KEY`, `_AUTH_TOKEN` or `_ACCESS_TOKEN` from shell command environments. Personal settings can pass specific variables through with `shell_env_passthrough`. Existing personal `sandbox.env_passthrough` settings still supply that list.
 
-### Larik's own helpers: the run_code script runner
+### Larik's own helpers: larik mcp and larik web
 
-The `run_code` child starts with a minimal environment. Its JavaScript interpreter exposes an API for calling Larik’s tools over pipes to the parent process. The parent applies the usual permissions, hooks and checkpoints to those calls. [Script tools](tools-and-permissions.md#scripts-run_code)
+MCP servers are reached from Bash with `larik mcp`, not as model tools. Inside a session the command talks to the session's MCP manager over a Unix socket in a private `0700` directory, authenticated by a random per-session token (`LARIK_MCP_SOCKET`, `LARIK_MCP_TOKEN`). Server credentials stay in the session process and never enter the scrubbed Bash environment. `larik mcp call SERVER TOOL` is judged by the rules for `mcp__SERVER__TOOL`: deny rules stop it, a personal allow rule permits it, otherwise it asks in Build and is denied in Plan and Chat. Server annotations such as `readOnlyHint` never grant authority. Arguments are validated against the server's schema before the call ([MCP through Bash](core-runtime.md#mcp-through-bash)).
+
+`larik web search` and `larik web fetch` use the personally configured search backend and the same fetcher as `web_fetch` below, so the address protections apply from Bash too. They are recognized reads, so they run without a prompt in every mode: per-domain `web_fetch(domain:…)` rules don't cover them, but a deny rule such as `bash(larik web fetch*)` stops them.
 
 ### Running Larik in a container
 
@@ -74,11 +77,11 @@ A container or VM can provide an OS boundary for shell commands. Use a non-root 
 - Redirects to a different host are **reported to the model, not followed**, so a redirect can't sidestep a `web_fetch(domain:…)` rule.
 - Responses are capped at 5 MB and 30 s.
 - The search backend receives every query, so it is honored only from personal files. A shared file can only disable web tools.
-- Plan mode asks for web tools instead of denying them.
+- Plan and Chat modes ask for the `web_fetch` and `web_search` add-on tools instead of denying them, and allow `larik web search|fetch` from Bash.
 
 ## Server mode
 
-[internal/server/server.go](../internal/server/server.go):
+`larik serve` currently returns an unavailable error. The protections below are those of the previous HTTP/SSE transport in [internal/server/server.go](../internal/server/server.go), which a reconnected server is expected to keep:
 
 - Listens on loopback only, unless `--allow-remote`.
 - Every request except `GET /v1/health` needs `Authorization: Bearer <token>`, compared in constant time. The event stream also accepts `?token=` because browser `EventSource` can't set headers.

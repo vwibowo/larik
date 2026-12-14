@@ -65,7 +65,7 @@ With no `--model` and no saved default, Larik picks the default model of the fir
 ./larik -c --fork                                 # branch the last session instead of appending
 ./larik sessions                                  # sessions from every project, with what each is doing
 ./larik desktop                                   # the same in a window of tiled panes
-./larik serve                                     # HTTP + SSE API (see Server mode)
+./larik serve                                     # HTTP + SSE API (currently unavailable; see Server mode)
 ./larik bench --models worker,anthropic/claude-haiku-4-5  # compare models on self-checking tasks (see Mixing cheap and strong models)
 ```
 
@@ -390,9 +390,9 @@ From the command line, `larik -c --fork` or `larik --resume <id> --fork` continu
 
 `/undo` puts files back as they were before the last turn that changed any, and tells the model to re-read them.
 
-- **File tools:** every file `write`, `edit`, `multi_edit` and `notebook_edit` touched.
+- **Snapshots before a write:** files a `bash` call lists in `checkpoint_paths`, and files the `notebook_edit` and `apply_code_action` add-on tools change.
 - **Shell commands, in a git repository:** files a `bash` command modified, deleted or created, whether tracked or untracked. A file you had already changed goes back to how you had it, not to the last commit. Larik compares git's view of the working tree before and after each command; it doesn't commit, stash or stage anything.
-- **Not covered:** files git ignores (build output, `node_modules`), changes a command makes by moving `HEAD` (`git checkout`, `reset`, `pull`; undo those with git), files over 2 MB, anything outside a repository, and what MCP tools change. For an ignored file the model can name it in the command's `checkpoint_paths`.
+- **Not covered:** files git ignores (build output, `node_modules`), changes a command makes by moving `HEAD` (`git checkout`, `reset`, `pull`; undo those with git), files over 2 MB, anything outside a repository, and MCP server changes the `bash` command running `larik mcp call` can't see in git. For an ignored file, or work outside a repository, the model can name the file in the command's `checkpoint_paths`.
 - Edits you make yourself in an editor while a command runs count as that command's, so an `/undo` right after would revert them too.
 - Snapshots are kept for 7 days by default (`checkpoint_retention_days`), so `/undo` still works after resuming a session.
 
@@ -804,12 +804,12 @@ Four children can run concurrently by default; each receives 100 model turns. Pe
 
 ## Language servers (LSP)
 
-Larik runs language servers so the model gets compiler feedback on its own edits and can navigate code semantically.
+With the `lsp` add-on (`--tools lsp`), Larik runs language servers so the model can navigate code semantically and get compiler feedback. The tools are deferred: the model finds them with `tool_search` and runs them with `call_tool`.
 
-- **Diagnostics after edits:** when `edit`, `multi_edit` or `write` changes a file, Larik syncs it to the file's language server and appends new errors and warnings to the tool result, for example `ERROR 5:19 undefined: gret (compiler)`. Errors the change caused in other files are summarized. Reading a file warms up the server in the background.
-- **The `lsp` tool** (read-only) offers `definition`, `references`, `hover`, `symbols`, `workspace_symbols`, `diagnostics` and `code_actions`, using the 1-based line and column that `read` shows.
+- **Diagnostics:** the `diagnostics` action reports a file's errors and warnings, for example `ERROR 5:19 undefined: gret (compiler)`. When `apply_code_action` or `notebook_edit` changes a file, Larik syncs it to the file's language server and appends new errors and warnings to the result. Edits the model makes with Bash get no automatic diagnostics; it asks the `lsp` tool or runs the build.
+- **The `lsp` tool** (read-only) offers `definition`, `references`, `hover`, `symbols`, `workspace_symbols`, `diagnostics` and `code_actions`, using 1-based lines and columns.
 - **Code actions:** `code_actions` lists a server's quick fixes and refactorings for a line, such as adding a missing import or organizing imports. The model applies one with `apply_code_action` and the action's title. That writes files, so it asks like `edit` (Build mode allows project changes), each changed file gets an undo snapshot, and the result shows new diagnostics. Actions that create, rename or delete files aren't applied. A server can only change files through `workspace/applyEdit` while an action you approved is running.
-- **Pull diagnostics:** servers that answer `textDocument/diagnostic` (LSP 3.17) are asked for diagnostics directly after an edit instead of Larik waiting for them to publish.
+- **Pull diagnostics:** servers that answer `textDocument/diagnostic` (LSP 3.17) are asked for diagnostics directly instead of Larik waiting for them to publish.
 - **Built-in servers** are enabled automatically when their binary is on your `PATH`: gopls, typescript-language-server, pyright-langserver, rust-analyzer and clangd. Each starts on the first matching file, once per project root (found from markers like `go.mod`, `package.json` or `Cargo.toml`). Servers shut down when Larik exits, and their logs go to `~/.local/share/larik/logs/lsp-<name>.log`.
 - **Configuration:**
 
