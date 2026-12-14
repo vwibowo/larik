@@ -78,5 +78,5 @@ func (a *Agent) autonomous() bool {
 		return false
 	}
 	m := a.opts.Perms.Mode()
-	return m == permission.ModeAuto || m == permission.ModeYolo
+	return m == permission.ModeYolo
 }

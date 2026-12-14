@@ -48,7 +48,7 @@ func (a *Agent) runTools(ctx context.Context, uses []llm.Block, emit func(Event)
 	results := make([]llm.Block, len(uses))
 	var queue []approved
 	registry := a.activeTools()
-	auto := a.prefetchAuto(ctx, uses, registry)
+	var auto any
 
 	for i, use := range uses {
 		job, res, ok := a.prepare(ctx, use, registry, auto, emit)
@@ -119,7 +119,7 @@ func (a *Agent) scriptTool(name string) (tools.Tool, bool) {
 // prepare resolves a call to its tool and authorizes it. When the call
 // may not run, ok is false and res is the error result to return. auto
 // holds auto-mode verdicts started ahead for the batch; it may be nil.
-func (a *Agent) prepare(ctx context.Context, use llm.Block, registry *tools.Registry, auto autoVerdicts, emit func(Event)) (job approved, res llm.Block, ok bool) {
+func (a *Agent) prepare(ctx context.Context, use llm.Block, registry *tools.Registry, auto any, emit func(Event)) (job approved, res llm.Block, ok bool) {
 	// The result must carry the name the model called, which providers
 	// match it by, even when call_tool stands for another tool.
 	called := use.Name
@@ -330,7 +330,7 @@ func (a *Agent) executeData(ctx context.Context, job approved, emit func(Event))
 	runCtx = tools.WithWriteCheck(runCtx, func(path string) error {
 		return a.checkWriteDestination(use, path, job.granted)
 	})
-	out := job.tool.Run(runCtx, a.env, use.Input)
+	out := a.opts.Executor.Execute(runCtx, job.tool, a.env, use.Input)
 	res.Content, res.IsError, res.Images = out.Content, out.IsError, out.Images
 	if note := pathNote(a.opts.Cwd, use.Input, out.Content); note != "" {
 		res.Content += "\n\n" + note
@@ -378,7 +378,7 @@ func withHookNotes(data any, notes []string) any {
 // and whether the user or a hook granted the call itself rather than a
 // rule or mode (see checkWriteDestination).
 // Order: hook deny > rule deny > hook allow/ask > rules/mode > prompt.
-func (a *Agent) authorize(ctx context.Context, use llm.Block, tool tools.Tool, auto autoVerdicts, emit func(Event)) (bool, string, json.RawMessage, bool) {
+func (a *Agent) authorize(ctx context.Context, use llm.Block, tool tools.Tool, auto any, emit func(Event)) (bool, string, json.RawMessage, bool) {
 	input := use.Input
 	pre := a.runHook(ctx, emit, hooks.Input{HookEventName: hooks.PreToolUse, ToolName: use.Name, ToolInput: input, ToolUseID: use.ID}, use.Name)
 	if pre.Halt {
@@ -429,37 +429,9 @@ func (a *Agent) authorize(ctx context.Context, use llm.Block, tool tools.Tool, a
 		return true, "", input, false
 	}
 
-	exitPlan := use.Name == permission.ExitPlanTool
-	if exitPlan && PlanOf(input) == "" {
-		return false, "exit_plan_mode needs the plan: pass it as plan, in Markdown.", input, false
-	}
 	question := use.Name == permission.AskUserTool
 	if question && QuestionOf(input) == "" {
 		return false, "ask_user needs the question: pass it as question.", input, false
-	}
-	// Auto mode: a model judges the call first, and only what it doesn't
-	// approve reaches the user. A hook that said "ask" wants the user, and
-	// a plan is always the user's to approve.
-	autoReason := ""
-	if perms.Mode() == permission.ModeAuto && pre.Permission != "ask" && !exitPlan && !question && !permission.UserMemoryMutation(use.Name, input) {
-		started := time.Now()
-		// A script must not spend its execution budget waiting for the
-		// classifier, including a verdict prefetched for this call. Resume
-		// before handling the verdict or running the approved tool.
-		resume := tools.WaitingForUser(ctx)
-		verdict, err := auto.get(ctx, a, use.Name, input)
-		resume()
-		switch {
-		case ctx.Err() != nil:
-			return false, "interrupted by user", input, false
-		case err != nil:
-			autoReason = "the automatic check failed (" + err.Error() + ")"
-		case verdict.Allow:
-			record("allow (auto)", verdict.Reason, started)
-			return true, "", input, false
-		default:
-			autoReason = verdict.Reason
-		}
 	}
 	// A script's time limit stops while the user decides.
 	defer tools.WaitingForUser(ctx)()
@@ -471,7 +443,7 @@ func (a *Agent) authorize(ctx context.Context, use llm.Block, tool tools.Tool, a
 		a.notify("Larik needs your permission to use " + use.Name)
 	}
 	asked := time.Now()
-	emit(Event{Kind: EvPermission, ToolID: use.ID, ToolName: use.Name, Input: input, SuggestedRule: rule, Cwd: a.opts.Cwd, AutoReason: autoReason, RequestedAt: asked, Reply: reply})
+	emit(Event{Kind: EvPermission, ToolID: use.ID, ToolName: use.Name, Input: input, SuggestedRule: rule, Cwd: a.opts.Cwd, Reason: reason, RequestedAt: asked, Reply: reply})
 	select {
 	case <-ctx.Done():
 		record("interrupted", "", asked)
@@ -482,10 +454,6 @@ func (a *Agent) authorize(ctx context.Context, use llm.Block, tool tools.Tool, a
 			record("answered", r.Answer, asked)
 		case question:
 			record("dismissed", r.Reason, asked)
-		case exitPlan && r.Allow:
-			record("plan approved", "continue in "+string(r.Mode), asked)
-		case exitPlan:
-			record("plan not approved", r.Reason, asked)
 		case !r.Allow:
 			record("deny", r.Reason, asked)
 		case r.Always && rule != "":
@@ -503,23 +471,15 @@ func (a *Agent) authorize(ctx context.Context, use llm.Block, tool tools.Tool, a
 			}
 			return true, "", withAnswer(input, r.Answer), true
 		}
-		if exitPlan {
-			if !r.Allow {
-				msg := "The user didn't approve the plan, so plan mode stays on. Revise the plan"
-				if r.Reason != "" {
-					return false, msg + " with their feedback: " + r.Reason, input, false
-				}
-				return false, msg + ", or ask them what to change.", input, false
-			}
-			a.approvePlan(r.Mode)
-			return true, "", input, true
-		}
 		if !r.Allow {
 			msg := "The user denied this tool call."
 			if r.Reason != "" {
 				msg += " Their feedback: " + r.Reason
 			}
 			return false, msg, input, false
+		}
+		if err := perms.Remember(permission.Call{Tool: use.Name, Input: input}); err != nil {
+			emit(Event{Kind: EvNotice, Text: "could not save session approval: " + err.Error()})
 		}
 		if r.Always && rule != "" {
 			perms.AddAllow(rule)

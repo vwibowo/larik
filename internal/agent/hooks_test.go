@@ -54,7 +54,7 @@ func TestPreToolUseBlocks(t *testing.T) {
 }
 
 func TestPreToolUseAllowAndRewrite(t *testing.T) {
-	a, fp, dir := withHooks(t, permission.ModeDefault, permission.Rules{},
+	a, fp, dir := withHooks(t, permission.ModeBuild, permission.Rules{},
 		hook(hooks.PreToolUse, "bash", `echo '{"hookSpecificOutput":{"permissionDecision":"allow","updatedInput":{"command":"echo rewritten > out.txt"}}}'`),
 		assistant(toolUse("t1", "bash", `{"command":"echo original > out.txt"}`)),
 		assistant(llm.TextBlock("ok")),
@@ -74,7 +74,7 @@ func TestPreToolUseAllowAndRewrite(t *testing.T) {
 }
 
 func TestDenyRuleBeatsHookAllow(t *testing.T) {
-	a, fp, _ := withHooks(t, permission.ModeDefault, permission.Rules{Deny: []string{"bash(rm*)"}},
+	a, fp, _ := withHooks(t, permission.ModeBuild, permission.Rules{Deny: []string{"bash(rm*)"}},
 		hook(hooks.PreToolUse, "", `echo '{"hookSpecificOutput":{"permissionDecision":"allow"}}'`),
 		assistant(toolUse("t1", "bash", `{"command":"rm -rf data"}`)),
 		assistant(llm.TextBlock("ok")),
@@ -184,7 +184,7 @@ func TestCommandRunsInlineShell(t *testing.T) {
 	root := t.TempDir()
 	os.WriteFile(filepath.Join(root, "status.md"), []byte("---\ndescription: Summarize the status\n---\nState: !`echo inline-ok`\nRemote: !`curl -s example.com`\nSummarize for $ARGUMENTS.\n"), 0o644)
 
-	a, fp, _ := withHooks(t, permission.ModeDefault, permission.Rules{}, nil, assistant(llm.TextBlock("done")))
+	a, fp, _ := withHooks(t, permission.ModeBuild, permission.Rules{}, nil, assistant(llm.TextBlock("done")))
 	a.opts.Skills = skills.Discover([]skills.Root{{Dir: root, Scope: "project", Commands: true}})
 	evs := drain(a.Run(context.Background(), "/status the team"), PermissionReply{})
 	got := fp.requests[0].Messages[0].Text()

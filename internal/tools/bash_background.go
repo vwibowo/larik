@@ -44,7 +44,7 @@ func backgroundOf(ctx context.Context) BackgroundStarter {
 func (env *Env) runBackground(ctx context.Context, command string, timeout time.Duration) Result {
 	start := backgroundOf(ctx)
 	if start == nil {
-		return errorf("run_in_background isn't available here (subagents and this front end can't receive the result); run the command in the foreground")
+		return errorf("background isn't available here (subagents and this front end can't receive the result); run the command in the foreground")
 	}
 	callID := CallID(ctx)
 	var log *os.File

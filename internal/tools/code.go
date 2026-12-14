@@ -28,7 +28,7 @@ const (
 )
 
 // DefaultExecution is the execution of a model with no setting of its own.
-const DefaultExecution = ExecCode
+const DefaultExecution = ExecTools
 
 func ParseExecution(s string) (Execution, error) {
 	switch e := Execution(s); e {

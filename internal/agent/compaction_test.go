@@ -145,7 +145,7 @@ func TestAResumedFullContextCompactsBeforeTheFirstRequest(t *testing.T) {
 	// default window but still small enough to summarize in one request
 	// (larger transcripts are summarized in parts; see compactparts_test.go).
 	a.opts.Tools = tools.NewRegistry()
-	big := strings.Repeat("x", 108_000)
+	big := strings.Repeat("x", 116_000)
 	a.Restore(&session.State{Messages: []llm.Message{
 		llm.UserText(big), assistant(llm.TextBlock(big)),
 		llm.UserText(big), assistant(llm.TextBlock(big)),
@@ -223,11 +223,11 @@ func TestCompactionThresholdBoundary(t *testing.T) {
 	a.opts.Model, a.opts.Tools, a.opts.System = "ten-k", tools.NewRegistry(), ""
 	a.messages = []llm.Message{llm.UserText("a"), assistant(llm.TextBlock("b")), llm.UserText("c"), assistant(llm.TextBlock("d"))}
 
-	a.lastContext = 8_000 // exactly the threshold
-	if a.needsCompaction() {
-		t.Error("exactly at the threshold should not compact")
+	a.lastContext = 8_500 // exactly the threshold
+	if !a.needsCompaction() {
+		t.Error("exactly at the threshold should compact")
 	}
-	a.lastContext = 8_001
+	a.lastContext = 8_501
 	if !a.needsCompaction() {
 		t.Error("just over the threshold should compact")
 	}

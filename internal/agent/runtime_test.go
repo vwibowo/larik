@@ -269,7 +269,7 @@ func TestRuntimeDroppedCallEndsItsPrompt(t *testing.T) {
 	dir := t.TempDir()
 	rt := droppingRuntime{dropped: make(chan struct{})}
 	a := New(Options{Provider: &fakeProvider{}, Runtime: rt, Model: "sonnet", Cwd: dir, Tools: tools.NewRegistry(writeTool{&calls}),
-		Perms: permission.NewChecker(permission.ModeDefault, permission.Rules{}, dir)})
+		Perms: permission.NewChecker(permission.ModeBuild, permission.Rules{}, dir)})
 
 	var asked, ended bool
 	timeout := time.After(5 * time.Second)

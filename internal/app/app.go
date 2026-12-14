@@ -242,32 +242,18 @@ func Setup(cwd, version string) (*App, error) {
 	}
 
 	a.AgentDefs = subagent.Discover(subagent.Dirs(home, cfg.ConfigDir, cwd, gitRoot))
-	a.toolGroups[tools.AddonSubagents] = []tools.Tool{subagent.WaitTool{}, subagent.StopTool{}, &subagent.Tool{
-		Set:                a.AgentDefs,
-		ContextFunc:        a.childContext,
-		MinimalContextFunc: a.minimalChildContext,
-		SkillsIndex:        a.Skills.Index,
-		Resolve: func(spec string) (llm.Provider, string, error) {
-			r, err := a.Resolve(cfg, spec)
-			return r.Provider, r.Model, err
-		},
-		Roles:        a.roles,
-		Policy:       func() string { return string(a.Cfg.Routing().Delegation) },
-		Repo:         gitRoot,
-		WorktreeRoot: filepath.Join(cfg.DataDir, "worktrees"),
-	}}
 
 	// MCP servers connect in the background for user commands and sessions
 	// that opt in to their tools.
 	a.MCP = mcp.NewManager(cfg, version)
-	a.MCP.Start()
+	a.MCP.Base = nil // extensions must not reintroduce the retired built-in suite
 	return a, nil
 }
 
 // systemPrompt reads instructions once per fresh context.
 func (a *App) systemPrompt(addons tools.Addons) string {
 	a.Skills.Reload()
-	system := agent.BuildFreehandPrompt(a.Cwd, a.RepoRoot, a.Cfg.ConfigDir)
+	system := agent.BuildPrompt(a.Cwd, a.RepoRoot, a.Cfg.ConfigDir)
 	if addons.Has(tools.AddonSkills) {
 		if idx := a.Skills.Index(); idx != "" {
 			system += "\n\n" + idx
@@ -297,15 +283,19 @@ func (a *App) minimalChildContext() string {
 
 // loadTools snapshots the selected add-ons for a fresh context.
 func (a *App) loadTools(ctx context.Context, addons tools.Addons, notify func(string)) *tools.Registry {
-	reg := agent.FreehandTools(addons)
+	reg := agent.CoreTools(addons)
 	var deferred []tools.Tool
 	for _, group := range addons {
+		if group == tools.AddonSubagents {
+			continue
+		}
 		deferred = append(deferred, a.toolGroups[group]...)
 	}
 	if addons.Has(tools.AddonSkills) && a.Skills.Index() != "" {
 		deferred = append(deferred, skills.Tool{Set: a.Skills})
 	}
 	if addons.Has(tools.AddonMCP) {
+		a.MCP.Start()
 		mcpTools := a.MCP.Registry(ctx, notify)
 		for _, spec := range mcpTools.Specs() {
 			switch spec.Name {
@@ -506,12 +496,17 @@ func (a *App) Open(o Options) (*Session, error) {
 	}
 
 	hookRunner := hooks.NewRunner(a.Cfg.ActiveHooks(), a.Cwd, sess.ID, sess.Path)
-	perms := permission.NewChecker(permMode, a.Cfg.Permissions, a.Cwd)
+	perms := permission.NewChecker(permMode, a.Cfg.Permissions, a.ProjectRoot)
+	perms.SetContextPath(sess.Path + ".context.json")
+	perms.SetSecretPaths(a.SecretPaths)
+	if err := perms.SetGrantFile(sess.Path + ".grants.json"); err != nil {
+		return nil, fmt.Errorf("load session approvals: %w", err)
+	}
 	cwd := a.Cwd
 	secrets := append([]string(nil), a.SecretEnv...)
 	passthrough := append([]string(nil), a.Cfg.ShellEnvPassthrough...)
 	buildSystem := func() string { return a.systemPrompt(addons) }
-	registry := agent.FreehandTools(addons)
+	registry := agent.CoreTools(addons)
 	var loadTools func(context.Context, func(string)) *tools.Registry
 	if len(addons) > 0 {
 		loadTools = func(ctx context.Context, notify func(string)) *tools.Registry {
@@ -523,7 +518,11 @@ func (a *App) Open(o Options) (*Session, error) {
 		languageServers = a.LSP
 	}
 	ag := agent.New(agent.Options{
-		Freehand:    true,
+		RuntimeMeter: true,
+		TaskControl: &subagent.Control{ConfigDir: a.Cfg.ConfigDir, Concurrent: a.Cfg.Tasks.Concurrent, MaxTurns: a.Cfg.Tasks.MaxTurns, Root: a.RepoRoot, WorktreeRoot: filepath.Join(a.Cfg.DataDir, "worktrees"), StatePath: sess.Path + ".tasks.json", Resolve: func(spec string) (llm.Provider, string, error) {
+			r, e := a.Resolve(a.Cfg, spec)
+			return r.Provider, r.Model, e
+		}},
 		Provider:    resolved.Provider,
 		Runtime:     resolved.Runtime,
 		Model:       resolved.Model,
@@ -535,11 +534,11 @@ func (a *App) Open(o Options) (*Session, error) {
 		Unattended:  o.Unattended,
 		Observer:    a.Telemetry.Observer(sess.ID),
 		Tools:       registry,
-		Execution:   a.Cfg.ExecutionFor(resolved.Provider.Name(), resolved.Model),
+
 		Perms:       perms,
 		Session:     sess,
-		Checkpoints: checkpoint.New(filepath.Join(a.Cfg.DataDir, "checkpoints", sess.ID), cwd),
-		OnAllowRule: func(rule string) error { return config.PersistAllowRule(cwd, rule) },
+		Checkpoints: checkpoint.New(filepath.Join(a.Cfg.DataDir, "checkpoints", sess.ID), a.ProjectRoot),
+		OnAllowRule: perms.SaveScope,
 		LoadTools:   loadTools,
 		Hooks:       hookRunner,
 		Skills:      a.Skills,
@@ -549,13 +548,11 @@ func (a *App) Open(o Options) (*Session, error) {
 		SecretEnv:   secrets,
 		SanitizeEnv: func(env []string) []string { return tools.ScrubEnv(env, secrets, passthrough) },
 
-		ExecutionFor:         func(provider, model string) tools.Execution { return a.Cfg.ExecutionFor(provider, model) },
-		SubagentExecutionFor: func(provider, model string) tools.Execution { return a.Cfg.SubagentExecutionFor(provider, model) },
-		SamplingFor:          func(provider, model string) *llm.Sampling { return a.Cfg.SamplingFor(provider, model) },
-		NoAutoCompact:        !a.Cfg.AutoCompactOn(),
-		TokenSaver:           a.Cfg.TokenSaverOn(),
-		Language:             a.Cfg.Language,
-		CompactWith:          a.compactModel,
+		SamplingFor:   func(provider, model string) *llm.Sampling { return a.Cfg.SamplingFor(provider, model) },
+		NoAutoCompact: !a.Cfg.AutoCompactOn(),
+		TokenSaver:    a.Cfg.TokenSaverOn(),
+		Language:      a.Cfg.Language,
+		CompactWith:   a.compactModel,
 		Budget: func() (float64, float64) {
 			b := a.Cfg.Routing().Budget
 			return b.SessionUSD, b.WarnFraction()
@@ -566,7 +563,7 @@ func (a *App) Open(o Options) (*Session, error) {
 		},
 	})
 	hookRunner.SetEvaluator(a.hookEvaluator(ag))
-	ag.SetAutoApprover(a.autoApprover(ag))
+
 	s := &Session{ID: sess.ID, Path: sess.Path, Agent: ag, Hooks: hookRunner, ToolAddons: addons, sess: sess}
 	if state != nil {
 		ag.Restore(state)

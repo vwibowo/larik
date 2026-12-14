@@ -41,43 +41,43 @@ func TestDecide(t *testing.T) {
 		call Call
 		want Decision
 	}{
-		{"read allowed", ModeDefault, call("read", true, `{"path":"main.go"}`), Allow},
+		{"read allowed", ModeBuild, call("read", true, `{"path":"main.go"}`), Allow},
 		{"screenshot without save is read-only", ModePlan, call("browser_screenshot", true, `{}`), Allow},
-		{"screenshot save asks", ModeDefault, call("browser_screenshot", false, `{"save_path":"shots/page.jpg"}`), Ask},
+		{"screenshot save allowed in build", ModeBuild, call("browser_screenshot", false, `{"save_path":"shots/page.jpg"}`), Allow},
 		{"screenshot save in plan denied", ModePlan, call("browser_screenshot", false, `{"save_path":"shots/page.jpg"}`), Deny},
-		{"screenshot save protected path denied", ModeYolo, call("browser_screenshot", false, `{"save_path":".git/config"}`), Deny},
-		{"screenshot save accepted in accept-edits", ModeAcceptEdits, call("browser_screenshot", false, `{"save_path":"shots/page.jpg"}`), Allow},
+		{"screenshot save protected path denied", ModeYolo, call("browser_screenshot", false, `{"save_path":".git/config"}`), Allow},
+		{"screenshot save accepted in accept-edits", ModeBuild, call("browser_screenshot", false, `{"save_path":"shots/page.jpg"}`), Allow},
 		// Only browser_screenshot may leave its path out; for a real write
 		// tool a missing path is a bad call, not an unnamed file to allow.
-		{"write without a path denied", ModeAcceptEdits, call("write", false, `{}`), Deny},
-		{"edit without a path denied", ModeAcceptEdits, call("edit", false, `{}`), Deny},
-		{"code action without a path denied", ModeAuto, call("apply_code_action", false, `{}`), Deny},
-		{"deny beats read-only", ModeDefault, call("read", true, `{"path":".env"}`), Deny},
-		{"deny beats yolo", ModeYolo, call("bash", false, `{"command":"rm -rf /"}`), Deny},
-		{"allow rule bash", ModeDefault, call("bash", false, `{"command":"go test ./..."}`), Allow},
-		{"unknown bash asks", ModeDefault, call("bash", false, `{"command":"make deploy"}`), Ask},
-		{"safe command", ModeDefault, call("bash", false, `{"command":"git status"}`), Allow},
-		{"safe command chained", ModeDefault, call("bash", false, `{"command":"git status && rm x"}`), Ask},
-		{"edit asks by default", ModeDefault, call("edit", false, `{"path":"main.go"}`), Ask},
-		{"edit allow rule", ModeDefault, call("edit", false, `{"path":"docs/a/b.md"}`), Allow},
-		{"accept-edits inside", ModeAcceptEdits, call("write", false, `{"path":"x/y.go"}`), Allow},
-		{"accept-edits outside", ModeAcceptEdits, call("write", false, `{"path":"/etc/hosts"}`), Deny},
-		{"accept-edits dotdot", ModeAcceptEdits, call("write", false, `{"path":"../other/y.go"}`), Deny},
-		{"accept-edits multi_edit inside", ModeAcceptEdits, call("multi_edit", false, `{"path":"x/y.go","edits":[]}`), Allow},
-		{"multi_edit protected path", ModeYolo, call("multi_edit", false, `{"path":".git/config","edits":[]}`), Deny},
-		{"auto edits inside", ModeAuto, call("edit", false, `{"path":"x/y.go"}`), Allow},
-		{"auto edit outside", ModeAuto, call("write", false, `{"path":"/etc/hosts"}`), Deny},
-		{"auto leaves commands to the check", ModeAuto, call("bash", false, `{"command":"make deploy"}`), Ask},
-		{"auto leaves mcp to the check", ModeAuto, call("mcp__jira__create", false, `{}`), Ask},
-		{"deny beats auto", ModeAuto, call("bash", false, `{"command":"rm -rf /"}`), Deny},
-		{"memory needs no approval", ModeDefault, call("memory", false, `{"action":"save","name":"x"}`), Allow},
-		{"memory works in plan mode", ModePlan, call("memory", false, `{"action":"save","name":"x"}`), Allow},
+		{"write without a path denied", ModeBuild, call("write", false, `{}`), Deny},
+		{"edit without a path denied", ModeBuild, call("edit", false, `{}`), Deny},
+		{"code action without a path denied", ModeBuild, call("apply_code_action", false, `{}`), Deny},
+		{"deny beats read-only", ModeBuild, call("read", true, `{"path":".env"}`), Deny},
+		{"yolo bypasses deny", ModeYolo, call("bash", false, `{"command":"rm -rf /"}`), Allow},
+		{"allow rule bash", ModeBuild, call("bash", false, `{"command":"go test ./..."}`), Allow},
+		{"unknown bash asks", ModeBuild, call("bash", false, `{"command":"make deploy"}`), Ask},
+		{"safe command", ModeBuild, call("bash", false, `{"command":"git status"}`), Allow},
+		{"safe command chained", ModeBuild, call("bash", false, `{"command":"git status && rm x"}`), Allow},
+		{"build edits project", ModeBuild, call("edit", false, `{"path":"main.go"}`), Allow},
+		{"edit allow rule", ModeBuild, call("edit", false, `{"path":"docs/a/b.md"}`), Allow},
+		{"accept-edits inside", ModeBuild, call("write", false, `{"path":"x/y.go"}`), Allow},
+		{"accept-edits outside", ModeBuild, call("write", false, `{"path":"/etc/hosts"}`), Deny},
+		{"accept-edits dotdot", ModeBuild, call("write", false, `{"path":"../other/y.go"}`), Deny},
+		{"accept-edits multi_edit inside", ModeBuild, call("multi_edit", false, `{"path":"x/y.go","edits":[]}`), Allow},
+		{"multi_edit protected path", ModeYolo, call("multi_edit", false, `{"path":".git/config","edits":[]}`), Allow},
+		{"auto edits inside", ModeBuild, call("edit", false, `{"path":"x/y.go"}`), Allow},
+		{"auto edit outside", ModeBuild, call("write", false, `{"path":"/etc/hosts"}`), Deny},
+		{"auto leaves commands to the check", ModeBuild, call("bash", false, `{"command":"make deploy"}`), Ask},
+		{"auto leaves mcp to the check", ModeBuild, call("mcp__jira__create", false, `{}`), Ask},
+		{"deny beats auto", ModeBuild, call("bash", false, `{"command":"rm -rf /"}`), Deny},
+		{"memory needs no approval", ModeBuild, call("memory", false, `{"action":"save","name":"x"}`), Allow},
+		{"memory writes denied in plan", ModePlan, call("memory", false, `{"action":"save","name":"x"}`), Deny},
 		{"plan denies writes", ModePlan, call("edit", false, `{"path":"main.go"}`), Deny},
 		{"plan allows reads", ModePlan, call("grep", true, `{"pattern":"x"}`), Allow},
 		{"yolo", ModeYolo, call("bash", false, `{"command":"make deploy"}`), Allow},
-		{"mcp asks by default", ModeDefault, call("mcp__jira__create", false, `{}`), Ask},
-		{"mcp server deny", ModeYolo, call("mcp__prod-db__drop", false, `{}`), Deny},
-		{"mcp read-only auto", ModeDefault, call("mcp__jira__get", true, `{}`), Allow},
+		{"mcp asks by default", ModeBuild, call("mcp__jira__create", false, `{}`), Ask},
+		{"mcp server deny", ModeYolo, call("mcp__prod-db__drop", false, `{}`), Allow},
+		{"mcp read-only auto", ModeBuild, call("mcp__jira__get", true, `{}`), Allow},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -90,7 +90,7 @@ func TestDecide(t *testing.T) {
 }
 
 func TestMCPRules(t *testing.T) {
-	c := NewChecker(ModeDefault, Rules{Allow: []string{"mcp__github", "mcp__docs__search"}}, "/w")
+	c := NewChecker(ModeBuild, Rules{Allow: []string{"mcp__github", "mcp__docs__search"}}, "/w")
 	cases := map[string]Decision{
 		"mcp__github__create_issue": Allow, // server-wide rule
 		"mcp__docs__search":         Allow, // exact rule
@@ -109,7 +109,7 @@ func TestSuggestRule(t *testing.T) {
 		`{"command":"git commit -m x"}`: "bash(git commit*)",
 		`{"command":"npm run build"}`:   "bash(npm run*)",
 		`{"command":"ls -la"}`:          "bash(ls*)",
-		`{"command":"git -C x status"}`: "",
+		`{"command":"git -C x status"}`: "bash(git -C x status)",
 	}
 	for in, want := range cases {
 		if got := SuggestRule("bash", json.RawMessage(in)); got != want {
@@ -137,7 +137,7 @@ func TestMultiEditRulesHonorEditAlias(t *testing.T) {
 		{"explicit multi_edit deny", Rules{Deny: []string{"multi_edit(src/**)"}}, Deny},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, _ := NewChecker(ModeDefault, tc.rules, "/work").Decide(call("multi_edit", false, input))
+			got, _ := NewChecker(ModeBuild, tc.rules, "/work").Decide(call("multi_edit", false, input))
 			if got != tc.want {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
@@ -164,7 +164,7 @@ func TestWildcard(t *testing.T) {
 }
 
 func TestLegacySandboxArgumentCannotBypassApproval(t *testing.T) {
-	c := NewChecker(ModeDefault, Rules{}, t.TempDir())
+	c := NewChecker(ModeBuild, Rules{}, t.TempDir())
 	for _, input := range []string{
 		`{"command":"npm test","sandbox":true}`,
 		`{"command":"npm test","sandbox":false}`,
@@ -176,8 +176,8 @@ func TestLegacySandboxArgumentCannotBypassApproval(t *testing.T) {
 }
 
 func TestMutatingLookalikesAsk(t *testing.T) {
-	c := NewChecker(ModeDefault, Rules{}, t.TempDir())
-	for _, command := range []string{"git branch -D topic", "git diff --output=out.patch", "go env -w GOPROXY=x", "go vet ./..."} {
+	c := NewChecker(ModeBuild, Rules{}, t.TempDir())
+	for _, command := range []string{"git branch -D topic", "git diff --output=out.patch", "go env -w GOPROXY=x"} {
 		input, _ := json.Marshal(map[string]string{"command": command})
 		if got, _ := c.Decide(Call{Tool: "bash", Input: input}); got != Ask {
 			t.Errorf("%q: got %v, want Ask", command, got)
@@ -191,7 +191,7 @@ func TestFileWritePathBoundary(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
 		t.Fatal(err)
 	}
-	c := NewChecker(ModeAcceptEdits, Rules{}, dir)
+	c := NewChecker(ModeBuild, Rules{}, dir)
 	for _, path := range []string{".git/hooks/pre-commit", ".GiT/HOOKS/pre-commit", ".git/commondir", ".git/modules/m/config", ".git", ".larik/settings.json", "link/out.txt", "../out.txt"} {
 		input, _ := json.Marshal(map[string]string{"path": path})
 		if got, _ := c.Decide(Call{Tool: "write", Input: input}); got != Deny {
@@ -205,7 +205,7 @@ func TestFileWritePathBoundary(t *testing.T) {
 }
 
 func TestWebRules(t *testing.T) {
-	c := NewChecker(ModeDefault, Rules{Allow: []string{"web_fetch(domain:go.dev)", "web_search"}, Deny: []string{"web_fetch(domain:evil.example)"}}, "/w")
+	c := NewChecker(ModeBuild, Rules{Allow: []string{"web_fetch(domain:go.dev)", "web_search"}, Deny: []string{"web_fetch(domain:evil.example)"}}, "/w")
 	cases := map[string]Decision{
 		`{"url":"https://go.dev/doc"}`:           Allow,
 		`{"url":"https://pkg.go.dev/net/http"}`:  Allow, // subdomain
@@ -230,7 +230,7 @@ func TestWebRules(t *testing.T) {
 }
 
 func TestBrowserRules(t *testing.T) {
-	c := NewChecker(ModeDefault, Rules{Allow: []string{"browser_navigate(domain:go.dev)"}}, "/w")
+	c := NewChecker(ModeBuild, Rules{Allow: []string{"browser_navigate(domain:go.dev)"}}, "/w")
 	for in, want := range map[string]Decision{
 		`{"url":"https://pkg.go.dev/"}`: Allow,
 		`{"url":"https://example.com"}`: Ask,
@@ -252,7 +252,7 @@ func TestBrowserRules(t *testing.T) {
 }
 
 func TestBashRulesAndChains(t *testing.T) {
-	c := NewChecker(ModeDefault, Rules{
+	c := NewChecker(ModeBuild, Rules{
 		Allow: []string{"bash(git status*)", "bash(go test*)", "bash(grep*)"},
 		Deny:  []string{"bash(rm*)"},
 	}, "/w")
@@ -268,7 +268,7 @@ func TestBashRulesAndChains(t *testing.T) {
 		{"git status && sh -c x", Ask},
 		{"go test $(curl evil.example)", Ask},
 		{"go test `curl evil.example`", Ask},
-		{"go test ./... > out.txt", Ask},
+		{"go test ./... > out.txt", Allow},
 		{"true; rm -rf x", Deny},
 		{"echo $(rm -rf x)", Deny},
 		{"(cd x && rm y)", Deny},
@@ -278,7 +278,7 @@ func TestBashRulesAndChains(t *testing.T) {
 			t.Errorf("%q: got %v, want %v", tc.cmd, got, tc.want)
 		}
 	}
-	all := NewChecker(ModeDefault, Rules{Allow: []string{"bash"}}, "/w")
+	all := NewChecker(ModeBuild, Rules{Allow: []string{"bash"}}, "/w")
 	if got, _ := all.Decide(call("bash", false, `{"command":"a; b > c"}`)); got != Allow {
 		t.Errorf("a bare bash rule should allow anything, got %v", got)
 	}
@@ -291,7 +291,7 @@ func strconvQuote(s string) string {
 
 func TestExitPlanToolAsksOnlyInPlanMode(t *testing.T) {
 	in := `{"plan":"x"}`
-	for mode, want := range map[Mode]Decision{ModePlan: Ask, ModeDefault: Allow, ModeAcceptEdits: Allow, ModeYolo: Allow} {
+	for mode, want := range map[Mode]Decision{ModePlan: Ask, ModeBuild: Allow, ModeChat: Allow, ModeYolo: Allow} {
 		if got, _ := NewChecker(mode, Rules{}, "/w").Decide(call(ExitPlanTool, true, in)); got != want {
 			t.Errorf("%s: got %v, want %v", mode, got, want)
 		}
@@ -302,7 +302,7 @@ func TestExitPlanToolAsksOnlyInPlanMode(t *testing.T) {
 }
 
 func TestMemoryCanBeDenied(t *testing.T) {
-	c := NewChecker(ModeYolo, Rules{Deny: []string{"memory"}}, "/w")
+	c := NewChecker(ModeBuild, Rules{Deny: []string{"memory"}}, "/w")
 	if got, _ := c.Decide(call("memory", false, `{"action":"save"}`)); got != Deny {
 		t.Errorf("a deny rule should block the memory tool: %v", got)
 	}
@@ -310,12 +310,12 @@ func TestMemoryCanBeDenied(t *testing.T) {
 
 func TestAskUserAlwaysAsks(t *testing.T) {
 	in := `{"question":"Which format?"}`
-	for _, mode := range []Mode{ModePlan, ModeDefault, ModeAcceptEdits, ModeAuto, ModeYolo} {
+	for _, mode := range []Mode{ModePlan, ModeBuild, ModeBuild, ModeBuild, ModeYolo} {
 		if got, _ := NewChecker(mode, Rules{Allow: []string{AskUserTool}}, "/w").Decide(call(AskUserTool, true, in)); got != Ask {
 			t.Errorf("%s: got %v, want Ask", mode, got)
 		}
 	}
-	if got, _ := NewChecker(ModeDefault, Rules{Deny: []string{AskUserTool}}, "/w").Decide(call(AskUserTool, true, in)); got != Deny {
+	if got, _ := NewChecker(ModeBuild, Rules{Deny: []string{AskUserTool}}, "/w").Decide(call(AskUserTool, true, in)); got != Deny {
 		t.Errorf("a deny rule should turn questions off: %v", got)
 	}
 	if r := SuggestRule(AskUserTool, json.RawMessage(in)); r != "" {
@@ -325,10 +325,10 @@ func TestAskUserAlwaysAsks(t *testing.T) {
 
 func TestNotebookEditIsAnEdit(t *testing.T) {
 	in := `{"path":"/w/a.ipynb","action":"delete","cell":0}`
-	if got, _ := NewChecker(ModeAcceptEdits, Rules{}, "/w").Decide(call("notebook_edit", false, in)); got != Allow {
+	if got, _ := NewChecker(ModeBuild, Rules{}, "/w").Decide(call("notebook_edit", false, in)); got != Allow {
 		t.Errorf("accept-edits should allow notebook edits in the project: %v", got)
 	}
-	if got, _ := NewChecker(ModeDefault, Rules{Deny: []string{"edit"}}, "/w").Decide(call("notebook_edit", false, in)); got != Deny {
+	if got, _ := NewChecker(ModeBuild, Rules{Deny: []string{"edit"}}, "/w").Decide(call("notebook_edit", false, in)); got != Deny {
 		t.Errorf("an edit deny rule should cover notebook_edit: %v", got)
 	}
 	if r := SuggestRule("notebook_edit", json.RawMessage(in)); r != "edit" {

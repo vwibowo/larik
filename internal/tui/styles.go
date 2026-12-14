@@ -41,12 +41,10 @@ type styles struct {
 // modeStyle is the colored-text style for a permission mode.
 func (s styles) modeStyle(mode permission.Mode) lipgloss.Style {
 	switch mode {
+	case permission.ModeChat:
+		return s.modeAccept
 	case permission.ModePlan:
 		return s.modePlan
-	case permission.ModeAcceptEdits:
-		return s.modeAccept
-	case permission.ModeAuto:
-		return s.modeAuto
 	case permission.ModeYolo:
 		return s.modeYolo
 	}
@@ -57,7 +55,7 @@ func (s styles) modeStyle(mode permission.Mode) lipgloss.Style {
 // color behind dark text, or a neutral fill for the default mode.
 func (s styles) modePill(mode permission.Mode) lipgloss.Style {
 	pill := lipgloss.NewStyle().Bold(true).Padding(0, 1)
-	if mode == permission.ModeDefault || mode == "" {
+	if mode == permission.ModeBuild || mode == "" {
 		return pill.Foreground(s.fgColor).Background(s.pillBg)
 	}
 	return pill.Foreground(s.pillInk).Background(s.modeStyle(mode).GetForeground())

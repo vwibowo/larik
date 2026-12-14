@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"larik/internal/llm"
+	"larik/internal/permission"
 	"larik/internal/session"
 	"larik/internal/tools"
 )
@@ -30,6 +31,7 @@ func FromContext(ctx context.Context) (*Agent, func(Event), bool) {
 }
 
 type SpawnOptions struct {
+	ReadOnly bool
 	Type     string // agent type, e.g. "explore"
 	Provider llm.Provider
 	Model    string
@@ -55,26 +57,8 @@ type SpawnOptions struct {
 // when its run does.
 func (a *Agent) Spawn(o SpawnOptions) *Agent {
 	a.mu.Lock()
-	effort, noAutoCompact, compactWith, tr, exec, execFor := a.opts.Effort, a.opts.NoAutoCompact, a.opts.CompactWith, a.opts.Trace, a.opts.Execution, a.opts.ExecutionFor
-	childExecFor := a.opts.SubagentExecutionFor
+	effort, noAutoCompact, compactWith, tr := a.opts.Effort, a.opts.NoAutoCompact, a.opts.CompactWith, a.opts.Trace
 	a.mu.Unlock()
-	if childExecFor == nil {
-		// Embedders without config resolution still get the CLI default.
-		// Capture the parent's default, not the selected child's execution.
-		parentExec := exec
-		childExecFor = func(provider, model string) tools.Execution {
-			if provider == "claude-code-cli" {
-				return tools.ExecTools
-			}
-			if execFor != nil {
-				return execFor(provider, model)
-			}
-			return parentExec
-		}
-	}
-	if o.Provider != nil {
-		exec = childExecFor(o.Provider.Name(), o.Model)
-	}
 	label := o.Label
 	if label == "" {
 		label = o.Type
@@ -84,34 +68,32 @@ func (a *Agent) Spawn(o SpawnOptions) *Agent {
 		runtime = p.AgentRuntime()
 	}
 	opts := Options{
-		Provider:             o.Provider,
-		Runtime:              runtime,
-		Model:                o.Model,
-		Effort:               effort,
-		NoAutoCompact:        noAutoCompact,
-		CompactWith:          compactWith,
-		System:               o.System,
-		Cwd:                  a.opts.Cwd,
-		MaxTurns:             o.MaxTurns,
-		Tools:                o.Tools,
-		Execution:            exec,
-		ExecutionFor:         childExecFor,
-		SubagentExecutionFor: childExecFor,
-		SamplingFor:          a.opts.SamplingFor,
-		Perms:                a.opts.Perms,
-		Session:              o.Session,
-		Checkpoints:          a.opts.Checkpoints,
-		WillWrite:            a.opts.WillWrite,
-		OnAllowRule:          a.opts.OnAllowRule,
-		AutoApprove:          a.autoApprover(),
-		Hooks:                a.opts.Hooks,
-		LSP:                  a.opts.LSP,
-		SecretPaths:          a.opts.SecretPaths,
-		SecretEnv:            a.opts.SecretEnv,
-		SanitizeEnv:          a.opts.SanitizeEnv,
-		Subagent:             o.Type,
-		Observer:             a.opts.Observer,
-		Trace:                tr.Child(label, o.TraceParent),
+		RuntimeMeter:  a.opts.RuntimeMeter,
+		Provider:      o.Provider,
+		Runtime:       runtime,
+		Model:         o.Model,
+		Effort:        effort,
+		NoAutoCompact: noAutoCompact,
+		CompactWith:   compactWith,
+		System:        o.System,
+		Cwd:           a.opts.Cwd,
+		MaxTurns:      o.MaxTurns,
+		Tools:         o.Tools,
+
+		SamplingFor: a.opts.SamplingFor,
+		Perms:       a.opts.Perms,
+		Session:     o.Session,
+		Checkpoints: a.opts.Checkpoints,
+		WillWrite:   a.opts.WillWrite,
+		OnAllowRule: a.opts.OnAllowRule,
+		Hooks:       a.opts.Hooks,
+		LSP:         a.opts.LSP,
+		SecretPaths: a.opts.SecretPaths,
+		SecretEnv:   a.opts.SecretEnv,
+		SanitizeEnv: a.opts.SanitizeEnv,
+		Subagent:    o.Type,
+		Observer:    a.opts.Observer,
+		Trace:       tr.Child(label, o.TraceParent),
 	}
 	if o.Cwd != "" && o.Cwd != a.opts.Cwd {
 		opts.Cwd = o.Cwd
@@ -120,21 +102,20 @@ func (a *Agent) Spawn(o SpawnOptions) *Agent {
 		}
 		opts.Checkpoints, opts.LSP = nil, nil
 	}
+	if o.ReadOnly && opts.Perms != nil {
+		opts.Perms = opts.Perms.Restricted(permission.ModePlan)
+	}
 	child := New(opts)
 	child.parent = a
 	child.origin = Origin{Agent: label, Parent: o.TraceParent}
 	child.owner = llm.NewCallID(label + "-")
 	child.tokenSaver = a.tokenSaver
 	child.env.TokenSaver = a.tokenSaver
-	child.env.RawOutputDir = a.env.RawOutputDir
-	if a.opts.Freehand || a.env.DisableRawOutputTool || a.env.KeepTruncatedBashOutput {
-		var raw bool
-		if o.Tools != nil {
-			_, raw = o.Tools.Get(tools.AddonRawOutput)
-		}
-		child.env.DisableRawOutputTool = !raw
-		child.env.KeepTruncatedBashOutput = raw && a.env.KeepTruncatedBashOutput
+	if o.Session == nil {
+		child.env.RawOutputDir = a.env.RawOutputDir
 	}
+	child.env.DisableRawOutputTool = false
+	child.env.KeepTruncatedBashOutput = true
 	a.beginCheckpointUnit(child, label)
 	return child
 }

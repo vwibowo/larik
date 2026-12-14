@@ -2,6 +2,8 @@
 
 These docs explain how Larik works inside: what each package does, how a prompt becomes model calls and tool runs, where state lives, and why it was built this way. They are written for contributors. For usage (flags, commands, config keys), see the [top-level README](../README.md).
 
+See [the current core runtime](core-runtime.md) for mode, task, context, and approval contracts.
+
 ## Reading order
 
 | # | Doc | Read it to learn |
@@ -29,7 +31,7 @@ Everything else hangs off that loop:
 
 - **Front ends** (terminal UI, `-p` headless mode, HTTP server) never touch the loop. They read one stream of `Event`s and answer permission requests. See [architecture](architecture.md#one-event-stream-three-front-ends).
 - **Providers** (Anthropic, OpenAI, Gemini, Ollama, any OpenAI-compatible server) translate one neutral message format to each vendor's API. See [providers](providers.md).
-- **Tools** share one small interface. FreeHand starts with six tools and exposes optional tools by session selection. Under the `hybrid` and `code` execution settings a subagent can also call them from a script (`run_code`), and each call still goes through the same checks. See [tools](tools-and-permissions.md).
+- **Tools** share one small interface. The core exposes Bash, task, context, and question controls; optional extensions use deferred discovery and the same authorization boundary. See [tools](tools-and-permissions.md).
 - **Guards** sit between the model and the tools: hooks, permission rules, and modes. See [security](security.md).
 - **State** is append-only: a JSONL transcript per session, file snapshots per turn for `/undo`, and git worktrees for isolated subagents. See [state](state-and-persistence.md).
 

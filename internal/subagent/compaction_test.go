@@ -44,6 +44,10 @@ func (p *childCompactingProvider) Stream(ctx context.Context, req llm.Request) i
 func (p *childCompactingProvider) next(req llm.Request) (llm.Message, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if strings.Contains(req.System, "Summarize the supplied conversation") {
+		p.compacted++
+		return text("<summary>the child searched for auth</summary>"), nil
+	}
 	if !isChild(req) {
 		if len(toolResults(req)) > 0 {
 			return text("ok"), nil
@@ -71,7 +75,7 @@ func (p *childCompactingProvider) next(req llm.Request) (llm.Message, error) {
 // would misreport both contexts.
 func TestASubagentsCompactionIsForwardedWithItsLabel(t *testing.T) {
 	p := &childCompactingProvider{}
-	a, _, _ := newParent(t, p, permission.ModeDefault)
+	a, _, _ := newParent(t, p, permission.ModeBuild)
 
 	evs := drain(a.Run(context.Background(), "find auth"), true)
 

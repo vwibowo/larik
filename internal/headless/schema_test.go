@@ -43,7 +43,7 @@ func runStructured(t *testing.T, format Format, replies ...string) (string, *rep
 	p := &replyProvider{replies: replies}
 	a := agent.New(agent.Options{
 		Provider: p, Model: "test", Cwd: dir,
-		Tools: tools.NewRegistry(), Perms: permission.NewChecker(permission.ModeDefault, permission.Rules{}, dir),
+		Tools: tools.NewRegistry(), Perms: permission.NewChecker(permission.ModeBuild, permission.Rules{}, dir),
 	})
 	var out, errOut bytes.Buffer
 	err := Run(context.Background(), a, "count the files", Options{Format: format, Schema: json.RawMessage(answerSchema)}, &out, &errOut)

@@ -1,5 +1,8 @@
 # Extensibility
 
+> The [core runtime contract](core-runtime.md) describes the current Bash-first implementation. HTTP/SSE is deferred; historical transport and specialized-tool details below are reference material.
+
+
 Larik has seven extension mechanisms. Most either **add tools** to the registry or **run at points in the loop**; the TUI panels customize what you see without adding model tools.
 
 | Mechanism | Seam | Configured by | Package |

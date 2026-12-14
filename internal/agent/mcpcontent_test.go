@@ -30,7 +30,7 @@ func (fakeMCP) ExpandPrompt(_ context.Context, line string) (string, bool, error
 }
 
 func TestMCPResourceMention(t *testing.T) {
-	a, fp, _ := setup(t, permission.ModeDefault, assistant(llm.TextBlock("ok")))
+	a, fp, _ := setup(t, permission.ModeBuild, assistant(llm.TextBlock("ok")))
 	a.opts.MCP = fakeMCP{}
 	evs := drain(a.Run(context.Background(), "summarize @notes:note://readme and ask @alice, see @notes:missing"), PermissionReply{})
 	msg := fp.requests[0].Messages[0]
@@ -49,7 +49,7 @@ func TestMCPResourceMention(t *testing.T) {
 }
 
 func TestMCPPromptCommand(t *testing.T) {
-	a, fp, _ := setup(t, permission.ModeDefault, assistant(llm.TextBlock("ok")))
+	a, fp, _ := setup(t, permission.ModeBuild, assistant(llm.TextBlock("ok")))
 	a.opts.MCP = fakeMCP{}
 	drain(a.Run(context.Background(), "/mcp__notes__review main.go"), PermissionReply{})
 	if got := fp.requests[0].Messages[0].Text(); got != "Review main.go" {

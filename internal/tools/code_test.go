@@ -152,7 +152,7 @@ func specOf(t *testing.T, r *Registry, name string) llm.ToolSpec {
 }
 
 func TestParseExecution(t *testing.T) {
-	for in, want := range map[string]Execution{"": ExecCode, "tools": ExecTools, "hybrid": ExecHybrid, "code": ExecCode} {
+	for in, want := range map[string]Execution{"": ExecTools, "tools": ExecTools, "hybrid": ExecHybrid, "code": ExecCode} {
 		if got, err := ParseExecution(in); err != nil || got != want {
 			t.Fatalf("ParseExecution(%q) = %q, %v", in, got, err)
 		}

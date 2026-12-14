@@ -1,5 +1,8 @@
 # Tools and permissions
 
+> The [core runtime contract](core-runtime.md) describes the current Bash-first implementation. HTTP/SSE is deferred; historical transport and specialized-tool details below are reference material.
+
+
 The classic `desktop_page_*` and `desktop_db_*` agent tools have been retired. Larik Desktop retains native Browser and Database panes; TUI `/db` opens a Database pane in the running window.
 
 ## The Tool interface

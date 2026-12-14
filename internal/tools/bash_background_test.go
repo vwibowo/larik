@@ -35,7 +35,7 @@ func TestBashBackground(t *testing.T) {
 	start, results, stop := fakeStarter()
 	defer stop()
 	ctx := WithCallID(WithBackground(context.Background(), start), "call1")
-	r := Bash{}.Run(ctx, env, json.RawMessage(`{"command":"echo started; sleep 0.2; echo finished; exit 3","run_in_background":true}`))
+	r := Bash{}.Run(ctx, env, json.RawMessage(`{"command":"echo started; sleep 0.2; echo finished; exit 3","background":true}`))
 	if r.IsError || !strings.Contains(r.Content, "Started bg-1") || !strings.Contains(r.Content, "raw_output tool_call_id=call1") {
 		t.Fatalf("got %+v", r)
 	}
@@ -60,7 +60,7 @@ func TestBashBackgroundStop(t *testing.T) {
 	env := NewEnv(t.TempDir())
 	start, results, stop := fakeStarter()
 	ctx := WithBackground(context.Background(), start)
-	if r := (Bash{}).Run(ctx, env, json.RawMessage(`{"command":"sleep 30","run_in_background":true}`)); r.IsError {
+	if r := (Bash{}).Run(ctx, env, json.RawMessage(`{"command":"sleep 30","background":true}`)); r.IsError {
 		t.Fatalf("got %+v", r)
 	}
 	began := time.Now()
@@ -77,7 +77,7 @@ func TestBashBackgroundStop(t *testing.T) {
 
 func TestBashBackgroundUnavailable(t *testing.T) {
 	env := NewEnv(t.TempDir())
-	in := json.RawMessage(`{"command":"true","run_in_background":true}`)
+	in := json.RawMessage(`{"command":"true","background":true}`)
 	if r := (Bash{}).Run(context.Background(), env, in); !r.IsError || !strings.Contains(r.Content, "isn't available here") {
 		t.Fatalf("without a starter: %+v", r)
 	}

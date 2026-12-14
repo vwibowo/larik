@@ -30,7 +30,7 @@ func newBG(t *testing.T, mode permission.Mode, parent func(req llm.Request) llm.
 	h.fp.respond = func(req llm.Request) llm.Message {
 		if isChild(req) {
 			if strings.Contains(req.Messages[0].Text(), "needs bash") && len(toolResults(req)) == 0 {
-				return llm.Message{Blocks: []llm.Block{use("c1", "bash", `{"command":"touch from-bg.txt"}`)}}
+				return llm.Message{Blocks: []llm.Block{use("c1", "bash", `{"command":"sh -c 'touch from-bg.txt'"}`)}}
 			}
 			return text("child result for: " + req.Messages[0].Text())
 		}
@@ -206,7 +206,7 @@ func TestTaskWaitAndStop(t *testing.T) {
 }
 
 func TestBackgroundPermissionsAndLimit(t *testing.T) {
-	h := newBG(t, permission.ModeDefault, func(req llm.Request) llm.Message {
+	h := newBG(t, permission.ModeBuild, func(req llm.Request) llm.Message {
 		if len(toolResults(req)) > 0 {
 			return text("ok")
 		}

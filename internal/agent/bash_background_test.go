@@ -14,7 +14,7 @@ import (
 // like a subagent's.
 func TestBashBackgroundIsATask(t *testing.T) {
 	a, _, _ := setup(t, permission.ModeYolo,
-		assistant(toolUse("b1", "bash", `{"command":"echo from-the-background","run_in_background":true}`)),
+		assistant(toolUse("b1", "bash", `{"command":"echo from-the-background","background":true}`)),
 		assistant(llm.TextBlock("started")),
 	)
 	drain(a.Run(context.Background(), "start it"), PermissionReply{Allow: true})

@@ -58,7 +58,7 @@ func TestModeAndEffortColorsAreDistinct(t *testing.T) {
 		st := newStyles(dark)
 		seen := map[string]string{}
 		for name, s := range map[string]lipgloss.Style{
-			"default": st.modeStyle(permission.ModeDefault), "accept": st.modeStyle(permission.ModeAcceptEdits),
+			"default": st.modeStyle(permission.ModeBuild), "chat": st.modeStyle(permission.ModeChat),
 			"plan": st.modeStyle(permission.ModePlan), "yolo": st.modeStyle(permission.ModeYolo),
 			"accent": st.accent, "warn": st.warn,
 		} {

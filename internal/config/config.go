@@ -49,6 +49,10 @@ type ProviderConfig struct {
 }
 
 type Config struct {
+	Tasks struct {
+		Concurrent int `json:"concurrent,omitempty"`
+		MaxTurns   int `json:"max_turns,omitempty"`
+	} `json:"tasks,omitempty"`
 	Model    string          `json:"model,omitempty"` // "provider/model" or bare model id
 	Effort   llm.Effort      `json:"effort,omitempty"`
 	Mode     permission.Mode `json:"mode,omitempty"`
@@ -193,7 +197,6 @@ type Config struct {
 	// AutoMode configures auto mode's safety check. Only personal files
 	// may set it: a shared file choosing the model that approves its own
 	// repository's commands would defeat the check.
-	AutoMode AutoModeConfig `json:"auto_mode,omitempty"`
 
 	// Audio configures local microphone recording, OpenAI-compatible STT/TTS
 	// endpoints and local playback. It is personal-only because it launches
@@ -420,6 +423,15 @@ func load(cwd string, personalOnly bool) (*Config, error) {
 		m.ID = id
 		llm.SetCatalogEntry(id, m)
 	}
+	if cfg.Execution != "" && cfg.Execution != tools.ExecTools {
+		return nil, fmt.Errorf("execution profiles were removed; use Bash tools")
+	}
+	if len(cfg.ModelExecution) > 0 {
+		return nil, fmt.Errorf("model_execution was removed; all models use Bash tools")
+	}
+	if cfg.Tasks.Concurrent < 0 || cfg.Tasks.Concurrent > 64 || cfg.Tasks.MaxTurns < 0 {
+		return nil, fmt.Errorf("tasks limits must be nonnegative and concurrency at most 64")
+	}
 	if _, err := tools.ParseExecution(string(cfg.Execution)); err != nil {
 		return nil, fmt.Errorf("execution: %w", err)
 	}
@@ -484,6 +496,12 @@ func (c *Config) merge(path string, trusted bool) error {
 	if err := json.Unmarshal(data, &o); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
+	if o.Execution != "" && o.Execution != tools.ExecTools {
+		return fmt.Errorf("%s: remove the obsolete execution key; all models now use Bash tools", path)
+	}
+	if len(o.ModelExecution) > 0 {
+		return fmt.Errorf("%s: remove the obsolete model_execution key; all models now use Bash tools", path)
+	}
 	for _, servers := range []map[string]MCPServer{o.MCPServersCompat, o.MCPServers} {
 		for name, srv := range servers {
 			srv.Name, srv.Source, srv.Trusted = name, path, trusted
@@ -506,6 +524,9 @@ func (c *Config) merge(path string, trusted bool) error {
 			c.Web.Search.Disabled = true
 		}
 	}
+	if trusted && (o.Tasks.Concurrent != 0 || o.Tasks.MaxTurns != 0) {
+		c.Tasks = o.Tasks
+	}
 	if trusted && o.ToolSearch != "" {
 		c.ToolSearch = o.ToolSearch
 	}
@@ -513,9 +534,7 @@ func (c *Config) merge(path string, trusted bool) error {
 		c.Memory.Enabled = o.Memory.Enabled
 	}
 	c.Skills.Hide = append(c.Skills.Hide, o.Skills.Hide...)
-	if trusted && o.AutoMode.Model != "" {
-		c.AutoMode.Model = o.AutoMode.Model
-	}
+
 	var rawSections map[string]json.RawMessage
 	_ = json.Unmarshal(data, &rawSections)
 	if _, present := rawSections["audio"]; trusted && present {
@@ -1085,7 +1104,7 @@ func (c *Config) CheckpointRetention() time.Duration {
 func (c *Config) AutoCompactOn() bool { return on(c.AutoCompact, true) }
 
 // TokenSaverOn reports whether command output filtering is enabled (default off).
-func (c *Config) TokenSaverOn() bool { return on(c.TokenSaver, false) }
+func (c *Config) TokenSaverOn() bool { return on(c.TokenSaver, true) }
 
 // TipsOn reports whether spinner tips are shown (default on).
 func (c *Config) TipsOn() bool { return on(c.SpinnerTips, true) }

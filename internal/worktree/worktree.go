@@ -372,6 +372,12 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd.Env = gitEnv()
 	out, err := cmd.CombinedOutput()
 	s := strings.TrimSpace(string(out))
+	for _, arg := range args {
+		if arg == "-z" || arg == "--binary" {
+			s = string(out)
+			break
+		}
+	}
 	if err != nil {
 		if s == "" {
 			s = err.Error()
@@ -429,7 +435,7 @@ func gitEnv() []string {
 	out := make([]string, 0, len(os.Environ())+1)
 	for _, kv := range os.Environ() {
 		key, _, _ := strings.Cut(kv, "=")
-		if key == "GIT_EXTERNAL_DIFF" || key == "GIT_CONFIG_PARAMETERS" || key == "GIT_CONFIG_COUNT" ||
+		if key == "GIT_DIR" || key == "GIT_WORK_TREE" || key == "GIT_COMMON_DIR" || key == "GIT_INDEX_FILE" || key == "GIT_OBJECT_DIRECTORY" || key == "GIT_ALTERNATE_OBJECT_DIRECTORIES" || key == "GIT_EXTERNAL_DIFF" || key == "GIT_CONFIG_PARAMETERS" || key == "GIT_CONFIG_COUNT" ||
 			strings.HasPrefix(key, "GIT_CONFIG_KEY_") || strings.HasPrefix(key, "GIT_CONFIG_VALUE_") {
 			continue
 		}

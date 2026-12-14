@@ -76,7 +76,7 @@ To add a pane kind, implement `pane.Instance`, describe the kind and its actions
    }
    ```
 
-2. Register it: add it to `tools.Builtin()` ([tool.go:136](../internal/tools/tool.go:136)), or append it to `baseTools` in `app.Setup` ([app.go:54](../internal/app/app.go:54)) if it needs setup.
+2. Keep the four default tools minimal. Register optional capabilities in an explicit extension group in `app.Setup`; add a core capability only when it cannot be expressed through Bash or the existing controls. The helper registry `tools.Builtin()` ([tool.go:136](../internal/tools/tool.go:136)), or append it to `baseTools` in `app.Setup` ([app.go:54](../internal/app/app.go:54)) if it needs setup.
 
 3. Decide its safety properties:
    - `ReadOnly() == true` only if it never changes anything. Read-only tools skip prompts and run in plan mode.

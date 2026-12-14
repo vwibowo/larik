@@ -41,7 +41,7 @@ func TestPermissionPromptBash(t *testing.T) {
 		t.Error("the save note shows only when option 2 is selected")
 	}
 	m.permIdx = 1
-	if !strings.Contains(plain(m.permissionView()), "save to private project settings") {
+	if !strings.Contains(plain(m.permissionView()), "save for this session, including resume") {
 		t.Error("option 2 selected should say where the rule is saved")
 	}
 }
@@ -199,12 +199,12 @@ func TestPermissionPromptShowsWhyAutoModeAsks(t *testing.T) {
 	if v := ansi.Strip(m.permissionView()); strings.Contains(v, "auto mode asks") {
 		t.Errorf("no reason to show outside auto mode:\n%s", v)
 	}
-	m.perm.AutoReason = "this pushes to a remote, which the prompt didn't ask for"
-	if v := ansi.Strip(m.permissionView()); !strings.Contains(v, "✦ auto mode asks: this pushes to a remote") {
+	m.perm.Reason = "this pushes to a remote, which the prompt didn't ask for"
+	if v := ansi.Strip(m.permissionView()); !strings.Contains(v, "Review required: this pushes to a remote") {
 		t.Errorf("the check's reason should be in the prompt:\n%s", v)
 	}
 	// The mode is in the picker and the shift+tab cycle, and has a label.
-	if modeLabels[permission.ModeAuto] == "" || !slices.Contains(modeCycle, permission.ModeAuto) {
+	if modeLabels[permission.ModeBuild] == "" || !slices.Contains(modeCycle, permission.ModeChat) {
 		t.Error("auto mode is missing from the labels or the cycle")
 	}
 }

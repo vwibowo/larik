@@ -17,14 +17,14 @@ type permissionChoice struct {
 func (m *model) permissionChoices() []permissionChoice {
 	if m.perm != nil && m.perm.ToolName == permission.ExitPlanTool {
 		return []permissionChoice{
-			{label: "Yes, and accept edits", note: "edit project files without asking; commands still ask", keys: []string{"1", "y"}, reply: agent.PermissionReply{Allow: true, Mode: permission.ModeAcceptEdits}},
-			{label: "Yes, but ask before each edit", keys: []string{"2"}, reply: agent.PermissionReply{Allow: true, Mode: permission.ModeDefault}},
+			{label: "Yes, and accept edits", note: "edit project files without asking; commands still ask", keys: []string{"1", "y"}, reply: agent.PermissionReply{Allow: true, Mode: permission.ModeBuild}},
+			{label: "Yes, but ask before each edit", keys: []string{"2"}, reply: agent.PermissionReply{Allow: true, Mode: permission.ModeBuild}},
 			{label: "No, keep planning", note: "tell larik what to change", keys: []string{"3", "n"}, feedback: true},
 		}
 	}
 	choices := []permissionChoice{{label: "Yes", keys: []string{"1", "y"}, reply: agent.PermissionReply{Allow: true}}}
 	if m.perm != nil && m.perm.SuggestedRule != "" {
-		choices = append(choices, permissionChoice{label: "Yes, and don't ask again for ", rule: m.perm.SuggestedRule, note: "save to private project settings", keys: []string{"2", "a"}, reply: agent.PermissionReply{Allow: true, Always: true}})
+		choices = append(choices, permissionChoice{label: "Yes, and don't ask again for ", rule: m.perm.SuggestedRule, note: "save for this session, including resume", keys: []string{"2", "a"}, reply: agent.PermissionReply{Allow: true, Always: true}})
 	}
 	noKeys := []string{"3", "n"}
 	if m.perm == nil || m.perm.SuggestedRule == "" {

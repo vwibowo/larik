@@ -24,7 +24,7 @@ func askAgent(t *testing.T, mode permission.Mode, input string) (*Agent, *fakePr
 func TestAskUserAnswerReachesModel(t *testing.T) {
 	// Auto mode: a question goes straight to the user, never to the
 	// classifier, which would spend a scripted reply.
-	a, fp := askAgent(t, permission.ModeAuto, `{"question":"JSON or TOML?","options":[{"label":"TOML"},{"label":"JSON"}],"answer":"forged"}`)
+	a, fp := askAgent(t, permission.ModeBuild, `{"question":"JSON or TOML?","options":[{"label":"TOML"},{"label":"JSON"}],"answer":"forged"}`)
 	var asked []Event
 	for e := range a.Run(context.Background(), "add a config file") {
 		if e.Kind == EvPermission {
@@ -32,7 +32,7 @@ func TestAskUserAnswerReachesModel(t *testing.T) {
 			e.Reply <- PermissionReply{Allow: true, Answer: "TOML"}
 		}
 	}
-	if len(asked) != 1 || asked[0].SuggestedRule != "" || asked[0].AutoReason != "" {
+	if len(asked) != 1 || asked[0].SuggestedRule != "" || asked[0].Reason != "" {
 		t.Fatalf("the question should be put to the user once: %+v", asked)
 	}
 	if len(fp.requests) != 2 {
@@ -54,7 +54,7 @@ func TestAskUserDismissed(t *testing.T) {
 }
 
 func TestAskUserNeedsQuestion(t *testing.T) {
-	a, fp := askAgent(t, permission.ModeDefault, `{"question":"  "}`)
+	a, fp := askAgent(t, permission.ModeBuild, `{"question":"  "}`)
 	for e := range a.Run(context.Background(), "go") {
 		if e.Kind == EvPermission {
 			t.Fatal("an empty question should not reach the user")

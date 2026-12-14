@@ -17,7 +17,6 @@ import (
 	"larik/internal/llm"
 	"larik/internal/permission"
 	"larik/internal/providers"
-	"larik/internal/tools"
 )
 
 // settingsPanel is the /config screen: a list of settings, and for the one
@@ -271,29 +270,7 @@ var settingSpecs = []settingSpec{
 			m.opts.Config.TokenSaver = &on
 			m.agent.SetTokenSaver(on)
 		}),
-	{
-		key: "execution", title: "Default execution", section: "behavior", kind: kindChoice,
-		choices: []settingChoice{
-			{value: "tools", label: "Tool chain", desc: "one tool call per step"},
-			{value: "hybrid", label: "Hybrid", desc: "tools, plus scripts that call them when a task has many steps"},
-			{value: "code", label: "Code", desc: "ordinary tools via scripts; plan approval stays direct"},
-		},
-		applies: applyFresh,
-		later:   "default for subagent models without their own setting (/execution sets one)",
-		get: func(m *model) string {
-			e, _ := tools.ParseExecution(string(m.opts.Config.Execution))
-			return string(e)
-		},
-		store: orEmpty(string(tools.DefaultExecution)),
-		set: func(m *model, v string) {
-			e, _ := tools.ParseExecution(v)
-			m.opts.Config.Execution = e
-			if e == tools.DefaultExecution {
-				m.opts.Config.Execution = ""
-			}
-			m.agent.SetExecution(m.opts.Config.ExecutionFor(m.agent.ProviderName(), m.agent.Model()))
-		},
-	},
+
 	{
 		key: "notifications", title: "Notifications", section: "behavior", kind: kindChoice,
 		choices: []settingChoice{
@@ -683,37 +660,29 @@ var settingSpecs = []settingSpec{
 			return strconv.Itoa(n), true
 		},
 	},
-	{
-		key: "auto_mode_model", path: "auto_mode.model", title: "Auto-mode judge", section: "advanced", kind: kindText,
-		placeholder: "provider/model or a role; empty uses this session's model",
-		later:       "the model that approves safe actions in auto mode",
-		get:         func(m *model) string { return m.opts.Config.AutoMode.Model },
-		store:       orEmpty(""),
-		set:         func(m *model, v string) { m.opts.Config.AutoMode.Model = v },
-	},
+
 	{
 		key: "mode", title: "Permission mode", section: "defaults", kind: kindChoice,
 		choices: []settingChoice{
-			{value: "default", label: modeLabels[permission.ModeDefault], desc: "ask before edits and commands"},
-			{value: "accept-edits", label: modeLabels[permission.ModeAcceptEdits], desc: "edit project files freely, ask before commands"},
+			{value: "build", label: modeLabels[permission.ModeBuild], desc: "build within the project; review dangerous operations"},
+			{value: "chat", label: modeLabels[permission.ModeChat], desc: "read-only conversation"},
 			{value: "plan", label: modeLabels[permission.ModePlan], desc: "read-only: explore and propose"},
-			{value: "auto", label: modeLabels[permission.ModeAuto], desc: "edit freely; a model approves safe actions, risky ones ask"},
 			{value: "yolo", label: modeLabels[permission.ModeYolo], desc: "run everything without asking", warn: true},
 		},
 		get: func(m *model) string {
 			if md := m.opts.Config.Mode; md != "" {
 				return string(md)
 			}
-			return "default"
+			return "build"
 		},
-		store: orEmpty("default"),
+		store: orEmpty("build"),
 		set: func(m *model, v string) {
 			md, _ := permission.ParseMode(v)
 			m.opts.Config.Mode = md
-			if v == "default" {
+			if v == "build" {
 				m.opts.Config.Mode = ""
 			}
-			m.agent.Perms().SetMode(md)
+			m.agent.SetMode(md)
 		},
 	},
 	{
@@ -1411,130 +1380,4 @@ func (m *model) samplingCommand(arg string) tea.Cmd {
 		}
 	}
 	return m.println(m.st.dim.Render(describe() + " · saved to " + shortHome(cfg.UserConfigPath()) + " · active on the next turn"))
-}
-
-// executionCommand handles /execution: with no argument it shows the
-// current model's setting; a value saves it for that model ("default"
-// removes the model's own setting, so the default applies).
-func (m *model) executionCommand(arg string) tea.Cmd {
-	freehand := m.agent.Freehand()
-	cfg := m.opts.Config
-	provider, modelID := m.agent.ProviderName(), m.agent.Model()
-	key := provider + "/" + modelID
-	describe := func() string {
-		e, src := cfg.ExecutionSource(provider, modelID)
-		from := "the default"
-		if src != "" {
-			from = "model_execution[" + src + "]"
-		}
-		if freehand {
-			return fmt.Sprintf("subagent execution for %s: %s (from %s)", key, cfg.SubagentExecutionFor(provider, modelID), from)
-		}
-		return fmt.Sprintf("execution for %s: %s (from %s)", key, e, from)
-	}
-	arg = strings.TrimSpace(arg)
-	if arg == "" {
-		return m.openExecPicker()
-	}
-	var e tools.Execution
-	if arg != "default" {
-		var err error
-		if e, err = tools.ParseExecution(arg); err != nil {
-			return m.println(m.st.err.Render(err.Error() + `, or "default"`))
-		}
-	}
-	if !m.idle() || m.agent.RunningBackground() > 0 {
-		return m.println(m.st.err.Render("execution can't change while a turn or task is running"))
-	}
-	_, source := cfg.ExecutionSource(provider, modelID)
-	changesContext := arg != "default" && e != m.agent.Execution() || arg == "default" && source == key
-	if !freehand && changesContext && m.hasContext() && !m.reloadApproved {
-		return m.askReload("Execution needs a fresh context. Clear the current model context and apply it? (Transcript stays saved)", func() tea.Cmd {
-			m.reloadApproved = true
-			defer func() { m.reloadApproved = false }()
-			return m.executionCommand(arg)
-		})
-	}
-	if err := cfg.SetModelExecution(key, e); err != nil {
-		return m.println(m.st.err.Render("couldn't save execution: " + err.Error()))
-	}
-	if freehand {
-		return m.println(m.st.dim.Render(describe() + " · saved to " + shortHome(cfg.UserConfigPath())))
-	}
-	m.agent.SetExecution(cfg.ExecutionFor(provider, modelID))
-	if m.reloadApproved {
-		m.clearForSetting()
-	}
-	when := "active now"
-	if m.agent.Execution() != cfg.ExecutionFor(provider, modelID) {
-		when = "applies after /clear or in a new session"
-	}
-	return m.println(m.st.dim.Render(describe() + " · saved to " + shortHome(cfg.UserConfigPath()) + " · " + when))
-}
-
-// execChoices are the /execution picker's rows; "default" removes the
-// model's own setting.
-var execChoices = []struct{ value, label, desc string }{
-	{"tools", "Tool chain", "one tool call per step"},
-	{"hybrid", "Hybrid", "tools, plus scripts that call them when a task has many steps"},
-	{"code", "Code", "ordinary tools via scripts; plan approval stays direct"},
-	{"default", "Default", "drop this model's own setting and use the default"},
-}
-
-func (m *model) openExecPicker() tea.Cmd {
-	cfg := m.opts.Config
-	saved, src := cfg.ExecutionSource(m.agent.ProviderName(), m.agent.Model())
-	def, _ := tools.ParseExecution(string(cfg.Execution))
-	cur := "default"
-	if src != "" {
-		cur = string(saved)
-	}
-	p := &picker{}
-	for i, c := range execChoices {
-		it := pickItem{label: fmt.Sprintf("%d. %s", i+1, c.label), detail: c.desc, value: c.value}
-		if c.value == "default" {
-			it.detail = fmt.Sprintf("use the default (%s) for this model", def)
-			if src != "" && src != m.agent.ProviderName()+"/"+m.agent.Model() {
-				it.detail += "; model_execution[" + src + "] still applies"
-			}
-		}
-		if c.value == cur {
-			it.note, it.noteOK = "✓ saved", true
-		}
-		p.items = append(p.items, it)
-	}
-	p.selectWhere(func(it pickItem) bool { return it.value == cur })
-	m.execPick = p
-	return nil
-}
-
-func (m *model) handleExecPickerKey(msg tea.KeyPressMsg) tea.Cmd {
-	p := m.execPick
-	k := msg.String()
-	switch {
-	case k == "esc" || k == "ctrl+c":
-		m.execPick = nil
-		return nil
-	case len(k) == 1 && k[0] >= '1' && k[0] <= byte('0'+len(execChoices)):
-		m.execPick = nil
-		return m.executionCommand(execChoices[k[0]-'1'].value)
-	}
-	if p.handleKey(msg) {
-		it, _ := p.selected()
-		m.execPick = nil
-		return m.executionCommand(it.value.(string))
-	}
-	return nil
-}
-
-func (m *model) execPickerView() string {
-	w := max(m.width-6, 20)
-	m.execPick.height = max(m.availablePanelRows()-4, 1)
-	title := "Execution for "
-	if m.agent.Freehand() {
-		title = "Subagent execution for "
-	}
-	head := spread(m.st.accent.Render(title+m.agent.ProviderName()+"/"+m.agent.Model()), m.st.dim.Render("saved for this model"), w)
-	hint := fmt.Sprintf("1–%d or ↑/↓ + enter select · esc close", len(execChoices))
-	return m.st.modal.Width(max(m.width-2, 10)).Render(head + "\n" + m.execPick.view(m.st, w) + "\n" + m.st.dim.Render(hint))
 }

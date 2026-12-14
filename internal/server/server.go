@@ -496,7 +496,7 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request, l *live) {
 		l.a.SetEffort(eff)
 	}
 	if req.Mode != nil {
-		l.a.Perms().SetMode(mode)
+		l.a.SetMode(mode)
 	}
 	l.mu.Unlock()
 	writeJSON(w, http.StatusOK, s.describe(l))

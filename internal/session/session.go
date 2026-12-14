@@ -28,6 +28,7 @@ import (
 type EntryType string
 
 const (
+	EntryContext    EntryType = "context"
 	EntryMeta       EntryType = "meta"
 	EntryMessage    EntryType = "message"
 	EntryCompaction EntryType = "compaction"
@@ -39,6 +40,7 @@ const (
 )
 
 type Entry struct {
+	Context    []llm.Message    `json:"context,omitempty"`
 	ID         string           `json:"id"`
 	ParentID   string           `json:"parent_id,omitempty"`
 	Type       EntryType        `json:"type"`
@@ -360,6 +362,8 @@ func (s *Session) read() (*State, error) {
 			st.DelegatedTasks++
 		case EntryCodeState:
 			applyCodeState(&st.CodeState, e.CodeState)
+		case EntryContext:
+			st.Messages = e.Context
 		case EntryCompaction:
 			st.Messages = []llm.Message{CompactionMessage(e.Summary, s.Path)}
 			if e.Compaction == nil || !e.Compaction.Inherited {
@@ -752,6 +756,8 @@ func Fork(dir, src string, keep int, configure ...func(*Meta) error) (*Session, 
 				msgs = append(msgs, *e.Message)
 				entries = append(entries, e)
 			}
+		case EntryContext:
+			entries = append(entries, e)
 		case EntryCompaction:
 			entries = append(entries, e)
 		case EntryCodeState:
@@ -792,6 +798,8 @@ func Fork(dir, src string, keep int, configure ...func(*Meta) error) (*Session, 
 			}
 			n++
 			err = s.append(Entry{Type: EntryMessage, Message: e.Message})
+		} else if e.Type == EntryContext {
+			err = s.AppendContext(e.Context)
 		} else {
 			err = s.append(Entry{Type: EntryCompaction, Summary: e.Summary, Compaction: &CompactionStats{Inherited: true}})
 		}
@@ -849,4 +857,22 @@ func Fork(dir, src string, keep int, configure ...func(*Meta) error) (*Session, 
 	}
 	s.Close()
 	return Open(path)
+}
+
+// AppendContext records a replacement of active memory without rewriting history.
+func (s *Session) AppendContext(messages []llm.Message) error {
+	return s.append(Entry{Type: EntryContext, Context: messages})
+}
+
+func (s *Session) FilePath() string {
+	if s == nil {
+		return ""
+	}
+	return s.Path
+}
+func (s *Session) SessionID() string {
+	if s == nil {
+		return ""
+	}
+	return s.ID
 }

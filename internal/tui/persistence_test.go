@@ -35,7 +35,7 @@ func TestInteractiveDefaultsPersistAcrossReload(t *testing.T) {
 		t.Fatalf("reloaded defaults: model=%q effort=%q mode=%q", cfg.Model, cfg.Effort, cfg.Mode)
 	}
 	m.command("/effort default")
-	m.cycleMode() // plan -> default
+	m.command("/mode build") // return to the default
 	cfg, err = config.Load(m.opts.Config.Cwd)
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestPickerAndShortcutSaveDefaults(t *testing.T) {
 	m.handleModelPickerKey(press(tea.KeyEnter))
 	m.cycleMode() // default -> accept-edits
 	cfg, err := config.Load(m.opts.Config.Cwd)
-	if err != nil || cfg.Model != "ollama/thinking" || cfg.Effort != llm.EffortLow || cfg.Mode != permission.ModeAcceptEdits {
+	if err != nil || cfg.Model != "ollama/thinking" || cfg.Effort != llm.EffortLow || cfg.Mode != permission.ModePlan {
 		t.Fatalf("picker/shortcut defaults: %+v, %v", cfg, err)
 	}
 }
@@ -76,7 +76,7 @@ func TestFailedSaveDoesNotChangeLiveDefaults(t *testing.T) {
 	m.command("/effort high")
 	m.command("/mode plan")
 	m.cycleMode()
-	if m.agent.Model() != "m" || m.agent.Effort() != "" || m.agent.Perms().Mode() != permission.ModeDefault || m.opts.Config.Model != "" {
+	if m.agent.Model() != "m" || m.agent.Effort() != "" || m.agent.Perms().Mode() != permission.ModeBuild || m.opts.Config.Model != "" {
 		t.Fatalf("failed writes changed session: model=%s effort=%s mode=%s config=%q", m.agent.Model(), m.agent.Effort(), m.agent.Perms().Mode(), m.opts.Config.Model)
 	}
 }

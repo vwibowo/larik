@@ -10,7 +10,8 @@ import (
 )
 
 func TestPermissionRequestStampedAtCreation(t *testing.T) {
-	a, _, _ := setup(t, permission.ModeDefault, assistant(toolUse("write", "write", `{"path":"new.txt","content":"new"}`)), assistant(llm.TextBlock("done")))
+	a, _, _ := setup(t, permission.ModeBuild, assistant(toolUse("custom_write", "custom_write", `{"path":"new.txt","content":"new"}`)), assistant(llm.TextBlock("done")))
+	a.SetTools(a.Tools().With(approvalWriteTool{}))
 	start := time.Now()
 	seen := false
 	for e := range a.Run(context.Background(), "write the file") {

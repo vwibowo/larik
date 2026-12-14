@@ -1,5 +1,8 @@
 # Architecture
 
+> The [core runtime contract](core-runtime.md) describes the current Bash-first implementation. HTTP/SSE is deferred; historical transport and specialized-tool details below are reference material.
+
+
 Larik is one Go binary, `cmd/larik`, built from about 20 internal packages. This page covers how those packages depend on each other, the core types, how the process starts, and the rule that keeps the loop independent of the UI.
 
 ## Package dependencies

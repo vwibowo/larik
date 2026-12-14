@@ -40,7 +40,7 @@ func (fakeLLM) Stream(ctx context.Context, req llm.Request) iter.Seq2[llm.Stream
 		var msg llm.Message
 		switch {
 		case strings.Contains(last.Text(), "write"):
-			msg = reply(llm.Block{Type: llm.BlockToolUse, ID: "t1", Name: "bash", Input: json.RawMessage(`{"command":"printf x > made.txt"}`)})
+			msg = reply(llm.Block{Type: llm.BlockToolUse, ID: "t1", Name: "bash", Input: json.RawMessage(`{"command":"sh -c 'printf x > made.txt'"}`)})
 		case hasToolResult(last):
 			msg = reply(llm.Block{Type: llm.BlockText, Text: "done"})
 		case strings.Contains(last.Text(), "slow"):
@@ -261,7 +261,7 @@ func TestCompactReturnsAndPersistsMetrics(t *testing.T) {
 	if code := h.do("POST", "/v1/sessions/"+st.ID+"/compact", nil, &res); code != http.StatusOK {
 		t.Fatalf("compact: %d", code)
 	}
-	if res.Summary != "hi there" || res.Compaction.BeforeTokens != 10 || res.Compaction.AfterTokens != 5 || res.Compaction.SavedTokens != 5 || !res.Compaction.Available {
+	if !strings.HasPrefix(res.Summary, "hi there") || res.Compaction.BeforeTokens != 10 || res.Compaction.AfterTokens != 5 || res.Compaction.SavedTokens != 5 || !res.Compaction.Available {
 		t.Fatalf("compact response: %+v", res)
 	}
 	if code := h.do("GET", "/v1/sessions/"+st.ID, nil, &st); code != http.StatusOK {
@@ -275,7 +275,7 @@ func TestCompactReturnsAndPersistsMetrics(t *testing.T) {
 func TestPromptWait(t *testing.T) {
 	h := newHarness(t)
 	st := h.create(map[string]any{})
-	if st.Model != "m" || st.Mode != "default" || st.Busy {
+	if st.Model != "m" || st.Mode != "build" || st.Busy {
 		t.Errorf("state: %+v", st)
 	}
 	var res struct {
@@ -331,7 +331,7 @@ func TestPermissionOverSSE(t *testing.T) {
 	if code := h.do("PATCH", "/v1/sessions/"+st.ID, map[string]any{"model": "other"}, nil); code != http.StatusConflict {
 		t.Errorf("busy model change: %d", code)
 	}
-	if code := h.do("PATCH", "/v1/sessions/"+st.ID, map[string]any{"mode": "accept-edits"}, nil); code != http.StatusOK {
+	if code := h.do("PATCH", "/v1/sessions/"+st.ID, map[string]any{"mode": "build"}, nil); code != http.StatusOK {
 		t.Errorf("busy mode change: %d", code)
 	}
 	var pending struct{ Permissions []Event }
@@ -391,8 +391,8 @@ func TestAlwaysAllowReportsPersistenceAndReloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(cfg.Permissions.Allow, perm.SuggestedRule) {
-		t.Fatalf("reloaded settings lost the rule: %v", cfg.Permissions.Allow)
+	if slices.Contains(cfg.Permissions.Allow, perm.SuggestedRule) {
+		t.Fatalf("session approval leaked into project defaults: %v", cfg.Permissions.Allow)
 	}
 }
 
@@ -405,7 +405,7 @@ func TestAlwaysAllowSaveFailureIsVisibleToHTTPAndSSE(t *testing.T) {
 	}
 	evs := s.until(t, func(e Event) bool { return e.Kind == agent.EvPermission })
 	perm := evs[len(evs)-1]
-	if err := os.MkdirAll(config.LocalSettingsPath(h.cwd), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(h.srv.app.SessionDir, st.ID+".jsonl.grants.json"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	var answer struct {
@@ -661,7 +661,7 @@ func TestBackgroundResultsDeliveredWhenIdle(t *testing.T) {
 
 func TestFork(t *testing.T) {
 	h := newHarness(t)
-	st := h.create(map[string]any{"mode": "accept-edits"})
+	st := h.create(map[string]any{"mode": "build"})
 	h.do("POST", "/v1/sessions/"+st.ID+"/prompt", map[string]any{"text": "hello", "wait": true}, nil)
 	h.do("POST", "/v1/sessions/"+st.ID+"/prompt", map[string]any{"text": "hello again", "wait": true}, nil)
 
@@ -673,7 +673,7 @@ func TestFork(t *testing.T) {
 	if code := h.do("POST", "/v1/sessions/"+st.ID+"/fork", map[string]any{"at": 2}, &br); code != http.StatusCreated {
 		t.Fatalf("fork: %d", code)
 	}
-	if br.ID == st.ID || br.ForkOf != st.ID || br.Prompt != "hello again" || br.Mode != "accept-edits" {
+	if br.ID == st.ID || br.ForkOf != st.ID || br.Prompt != "hello again" || br.Mode != "build" {
 		t.Errorf("branch: %+v", br)
 	}
 	var msgs struct{ Messages []llm.Message }

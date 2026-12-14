@@ -59,6 +59,9 @@ func Run(ctx context.Context, a *agent.Agent, prompt string, opts Options, stdou
 			select {
 			case e := <-a.Background():
 				if e.Kind == agent.EvPermission {
+					p.mu.Lock()
+					p.blocked = true
+					p.mu.Unlock()
 					e.Reply <- deny(e)
 				}
 				p.handle(e)
@@ -75,6 +78,13 @@ func Run(ctx context.Context, a *agent.Agent, prompt string, opts Options, stdou
 	}()
 
 	failure := p.run(ctx, a, prompt, taskDone)
+	p.mu.Lock()
+	blocked := p.blocked
+	p.mu.Unlock()
+	if failure == "" && blocked {
+		failure = "permission required in non-interactive mode"
+		fmt.Fprintln(stderr, failure)
+	}
 	if failure == "" && ctx.Err() == nil && p.structured {
 		return p.finishStructured(ctx, a, opts.Schema, taskDone)
 	}
@@ -134,6 +144,7 @@ type printer struct {
 	atLineStart bool
 	// structured: the answer must match a schema, so text format keeps
 	// the model's prose off stdout, which gets only the final value.
+	blocked    bool
 	structured bool
 	last       string          // the main agent's latest assistant text
 	st         *status.Tracker // the session's status file
@@ -144,6 +155,9 @@ func (p *printer) consume(ch <-chan agent.Event) string {
 	var failure string
 	for e := range ch {
 		if e.Kind == agent.EvPermission {
+			p.mu.Lock()
+			p.blocked = true
+			p.mu.Unlock()
 			e.Reply <- deny(e)
 		}
 		if e.Kind == agent.EvError && e.Agent == "" {

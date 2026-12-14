@@ -41,7 +41,7 @@ func TestStatusLineCommand(t *testing.T) {
 	if err := json.Unmarshal(data, &in); err != nil {
 		t.Fatal(err)
 	}
-	if in.Model.ID != "m" || in.SessionID == "" || in.Cwd != m.opts.Config.Cwd || in.Version != "9.9" || in.Larik.Mode != "default" {
+	if in.Model.ID != "m" || in.SessionID == "" || in.Cwd != m.opts.Config.Cwd || in.Version != "9.9" || in.Larik.Mode != "build" {
 		t.Errorf("input = %s", data)
 	}
 

@@ -24,24 +24,20 @@ import (
 type Mode string
 
 const (
-	ModeDefault     Mode = "default"      // ask before edits and commands
-	ModeAcceptEdits Mode = "accept-edits" // edits inside cwd run freely; commands ask
-	ModePlan        Mode = "plan"         // read-only tools only
-	// ModeAuto lets edits inside cwd run freely, like accept-edits, and
-	// has a model judge every other call that would ask: what it finds
-	// safe runs, the rest is put to the user (see agent.AutoApprover).
-	ModeAuto Mode = "auto"
-	ModeYolo Mode = "yolo" // everything runs
+	ModeBuild Mode = "build"
+	ModeChat  Mode = "chat"
+	ModePlan  Mode = "plan"
+	ModeYolo  Mode = "yolo"
 )
 
 func ParseMode(s string) (Mode, error) {
 	switch m := Mode(s); m {
-	case ModeDefault, ModeAcceptEdits, ModePlan, ModeAuto, ModeYolo:
+	case ModeBuild, ModePlan, ModeChat, ModeYolo:
 		return m, nil
 	case "":
-		return ModeDefault, nil
+		return ModeBuild, nil
 	}
-	return "", fmt.Errorf("unknown mode %q (default, accept-edits, plan, auto, yolo)", s)
+	return "", fmt.Errorf("unknown mode %q (build, plan, chat, yolo)", s)
 }
 
 type Decision int
@@ -59,30 +55,40 @@ type Rules struct {
 
 type Checker struct {
 	*state
-	cwd string // relative paths and path rules resolve against it
+	contextPath string
+	scratchPath string
+	restriction Mode
+	cwd         string // relative paths and path rules resolve against it
 }
 
 // state is shared by a checker and those derived from it with WithCwd,
 // so mode changes and "always allow" answers apply to all of them.
 type state struct {
-	mu    sync.Mutex
-	mode  Mode
-	rules Rules
+	mu            sync.Mutex
+	mode          Mode
+	rules         Rules
+	secretPaths   []string
+	sessionScopes []string
+	grantFile     string
+	grants        map[string]bool
 }
 
 func NewChecker(mode Mode, rules Rules, cwd string) *Checker {
-	return &Checker{state: &state{mode: mode, rules: rules}, cwd: cwd}
+	return &Checker{state: &state{mode: mode, rules: Rules{Allow: append([]string(nil), rules.Allow...), Deny: append([]string(nil), rules.Deny...)}}, cwd: cwd}
 }
 
 // WithCwd returns a checker for another directory (e.g. a subagent's git
 // worktree) that shares this one's mode and rules.
 func (c *Checker) WithCwd(cwd string) *Checker {
-	return &Checker{state: c.state, cwd: cwd}
+	return &Checker{state: c.state, cwd: cwd, restriction: c.restriction}
 }
 
 func (c *Checker) Mode() Mode {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.restriction != "" {
+		return c.restriction
+	}
 	return c.mode
 }
 
@@ -104,7 +110,7 @@ func (c *Checker) AddAllow(rule string) {
 func (c *Checker) SetRules(rules Rules) {
 	c.mu.Lock()
 	c.rules = Rules{
-		Allow: append([]string(nil), rules.Allow...),
+		Allow: append(append([]string(nil), rules.Allow...), c.sessionScopes...),
 		Deny:  append([]string(nil), rules.Deny...),
 	}
 	c.mu.Unlock()
@@ -194,7 +200,29 @@ var domainTools = map[string]bool{"web_fetch": true, "browser_navigate": true}
 func (c *Checker) Decide(call Call) (Decision, string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.restriction != "" {
+		temp := &Checker{state: &state{mode: c.restriction, rules: c.rules, secretPaths: c.secretPaths}, cwd: c.cwd, contextPath: c.contextPath, scratchPath: c.scratchPath}
+		return temp.Decide(call)
+	}
 	subject := Subject(call.Tool, call.Input)
+	if call.Tool == AskUserTool {
+		for _, r := range c.rules.Deny {
+			if c.denies(r, call.Tool, subject) {
+				return Deny, "question denied by rule"
+			}
+		}
+		return Ask, ""
+	}
+	if c.mode == ModeYolo {
+		return Allow, ""
+	}
+	if call.Tool == "bash" {
+		d, why := c.decideShell(subject)
+		if d == Ask && c.grants[c.exactKey(call)] {
+			return Allow, ""
+		}
+		return d, why
+	}
 	if fileWriteTools[call.Tool] && !(subject == "" && optionalWritePath[call.Tool]) {
 		if _, err := pathpolicy.WritePath(c.cwd, subject); err != nil {
 			return Deny, err.Error()
@@ -219,27 +247,41 @@ func (c *Checker) Decide(call Call) (Decision, string) {
 		return Allow, ""
 	}
 	if call.Tool == MemoryTool {
+		if c.mode == ModePlan || c.mode == ModeChat {
+			var in struct{ Action string }
+			_ = json.Unmarshal(call.Input, &in)
+			if in.Action == "save" || in.Action == "delete" {
+				return Deny, PlanModeDenied
+			}
+		}
 		if !UserMemoryMutation(call.Tool, call.Input) || c.allows(call.Tool, subject) {
 			return Allow, ""
 		}
 		return Ask, "user-scope memory changes affect every project"
 	}
 	if call.ReadOnly {
+		if (c.mode == ModePlan || c.mode == ModeChat) && strings.HasPrefix(call.Tool, "mcp__") && !c.allows(call.Tool, subject) {
+			return Deny, "read-only mode requires a personally trusted MCP read operation"
+		}
 		return Allow, ""
 	}
-	if c.mode == ModePlan && !networkTools[call.Tool] {
+	if (c.mode == ModePlan || c.mode == ModeChat) && !networkTools[call.Tool] {
 		return Deny, PlanModeDenied
 	}
 	if c.allows(call.Tool, subject) {
 		return Allow, ""
 	}
 	switch call.Tool {
+	case "task":
+		if c.mode == ModeBuild {
+			return Allow, ""
+		}
 	case "bash":
 		if safeCommand(subject) {
 			return Allow, ""
 		}
 	case "write", "edit", "multi_edit", "notebook_edit", "apply_code_action", "browser_screenshot":
-		if (c.mode == ModeAcceptEdits || c.mode == ModeAuto) && c.insideCwd(subject) {
+		if c.mode == ModeBuild && c.insideCwd(subject) {
 			return Allow, ""
 		}
 	}
@@ -265,7 +307,10 @@ func SuggestRule(tool string, input json.RawMessage) string {
 	}
 	fields := strings.Fields(Subject(tool, input))
 	if riskyBashRule(fields) {
-		return "" // Don't turn one risky command approval into a broad persistent grant.
+		if !strings.ContainsAny(Subject(tool, input), "*?[") {
+			return "bash(" + Subject(tool, input) + ")"
+		}
+		return "" // exact scopes only for risky interpreters.
 	}
 	switch {
 	case len(fields) == 0:
@@ -290,7 +335,7 @@ func riskyBashRule(fields []string) bool {
 	}
 	base := strings.TrimPrefix(filepath.Base(fields[0]), "-")
 	switch base {
-	case "rm", "sudo", "doas", "su", "curl", "wget", "cat", "chmod", "chown", "python", "python2", "python3", "node", "ruby", "perl", "bash", "sh", "zsh", "fish", "gh", "kill", "pkill", "open", "xargs", "find", "sed", "awk", "env", "exec", "command", "time", "nice", "nohup", "busybox", "tee", "mv", "cp", "dd", "install", "truncate", "ssh", "scp", "rsync", "nc", "socat", "osascript", "launchctl", "systemctl", "service", "sqlite3", "psql", "mysql", "redis-cli", "make", "uv":
+	case "eval", "source", ".", "alias", "export", "declare", "builtin", "read", "mapfile", "rm", "sudo", "doas", "su", "curl", "wget", "cat", "chmod", "chown", "python", "python2", "python3", "node", "ruby", "perl", "bash", "sh", "zsh", "fish", "gh", "kill", "pkill", "open", "xargs", "find", "sed", "awk", "env", "exec", "command", "time", "nice", "nohup", "busybox", "tee", "mv", "cp", "dd", "install", "truncate", "ssh", "scp", "rsync", "nc", "socat", "osascript", "launchctl", "systemctl", "service", "sqlite3", "psql", "mysql", "redis-cli", "make", "uv":
 		return true
 	}
 	if base == "git" && len(fields) > 1 && strings.HasPrefix(fields[1], "-") {

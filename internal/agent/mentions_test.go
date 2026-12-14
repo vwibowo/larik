@@ -51,7 +51,7 @@ func notices(evs []Event) string {
 }
 
 func TestMentionsAttachFilesImagesAndDirs(t *testing.T) {
-	a, fp, dir := setup(t, permission.ModeDefault, assistant(llm.TextBlock("ok")))
+	a, fp, dir := setup(t, permission.ModeBuild, assistant(llm.TextBlock("ok")))
 	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "shot.png"), []byte("\x89PNG fake"), 0o644)
 	os.WriteFile(filepath.Join(dir, "blob.bin"), []byte("a\x00b"), 0o644)
@@ -119,8 +119,8 @@ func TestMentionedFileCanBeEditedWithoutReading(t *testing.T) {
 }
 
 func TestMentionDenyRuleWins(t *testing.T) {
-	a, fp, _ := setup(t, permission.ModeDefault, assistant(llm.TextBlock("ok")))
-	a.opts.Perms = permission.NewChecker(permission.ModeDefault, permission.Rules{Deny: []string{"read(**/.env)"}}, a.opts.Cwd)
+	a, fp, _ := setup(t, permission.ModeBuild, assistant(llm.TextBlock("ok")))
+	a.opts.Perms = permission.NewChecker(permission.ModeBuild, permission.Rules{Deny: []string{"read(**/.env)"}}, a.opts.Cwd)
 	os.WriteFile(filepath.Join(a.opts.Cwd, ".env"), []byte("KEY=secret\n"), 0o644)
 	evs := drain(a.Run(context.Background(), "use @.env"), PermissionReply{})
 	if len(lastPrompt(t, fp).Blocks) != 1 || !strings.Contains(notices(evs), "not attaching @.env") {
@@ -142,14 +142,14 @@ func TestShellOutputRidesOnNextPrompt(t *testing.T) {
 		t.Fatalf("prompt blocks: %+v", msg.Blocks)
 	}
 
-	a.opts.Perms = permission.NewChecker(permission.ModeDefault, permission.Rules{Deny: []string{"bash(rm*)"}}, a.opts.Cwd)
+	a.opts.Perms = permission.NewChecker(permission.ModeBuild, permission.Rules{Deny: []string{"bash(rm*)"}}, a.opts.Cwd)
 	if res := a.Shell(context.Background(), "rm -rf nothing"); !res.IsError {
 		t.Fatal("deny rules should stop shell commands")
 	}
 }
 
 func TestSystemPromptsDontExpandMentions(t *testing.T) {
-	a, fp, dir := setup(t, permission.ModeDefault, assistant(llm.TextBlock("ok")))
+	a, fp, dir := setup(t, permission.ModeBuild, assistant(llm.TextBlock("ok")))
 	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644)
 	ch := make(chan Event, 64)
 	go func() {
@@ -171,7 +171,7 @@ func (docProvider) AcceptsDocuments(mediaType string) bool { return mediaType ==
 // setupDocs is setup with a provider that accepts documents.
 func setupDocs(t *testing.T, script ...llm.Message) (*Agent, *fakeProvider, string) {
 	t.Helper()
-	a, fp, dir := setup(t, permission.ModeDefault, script...)
+	a, fp, dir := setup(t, permission.ModeBuild, script...)
 	a.opts.Provider = docProvider{fp}
 	return a, fp, dir
 }
@@ -221,7 +221,7 @@ func TestMentionsAttachAPDFWhenTheProviderTakesOne(t *testing.T) {
 // A provider with no document block would have the request rejected, so
 // Larik says so rather than sending it.
 func TestMentionsRefuseAPDFWhenTheProviderCannotReadOne(t *testing.T) {
-	a, fp, dir := setup(t, permission.ModeDefault, assistant(llm.TextBlock("ok")))
+	a, fp, dir := setup(t, permission.ModeBuild, assistant(llm.TextBlock("ok")))
 	os.WriteFile(filepath.Join(dir, "spec.pdf"), pdfFixture(2), 0o644)
 
 	evs := drain(a.Run(context.Background(), "summarize @spec.pdf"), PermissionReply{})

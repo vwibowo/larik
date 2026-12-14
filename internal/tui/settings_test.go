@@ -11,8 +11,6 @@ import (
 	"larik/internal/agent"
 	"larik/internal/llm"
 	"larik/internal/permission"
-	"larik/internal/session"
-	"larik/internal/tools"
 )
 
 func TestInstalledThemeSettingIsAccepted(t *testing.T) {
@@ -100,7 +98,7 @@ func TestConfigPanelPreviewsAndSaves(t *testing.T) {
 	m.Update(press(tea.KeyEnter))
 	m.Update(press(tea.KeyDown)) // default → accept edits
 	m.Update(press(tea.KeyEnter))
-	if m.agent.Perms().Mode() != permission.ModeAcceptEdits || m.opts.Config.Mode != permission.ModeAcceptEdits {
+	if m.agent.Perms().Mode() != permission.ModeChat || m.opts.Config.Mode != permission.ModeChat {
 		t.Fatalf("mode should apply and be remembered: %s %s", m.agent.Perms().Mode(), m.opts.Config.Mode)
 	}
 	if m.settings.values != nil || m.settings.failed {
@@ -114,7 +112,7 @@ func TestConfigPanelPreviewsAndSaves(t *testing.T) {
 	if m.agent.Effort() != llm.EffortLow {
 		t.Fatalf("effort should apply now, got %q", m.agent.Effort())
 	}
-	if data := savedConfig(t, m); !strings.Contains(data, `"mode": "accept-edits"`) || !strings.Contains(data, `"effort": "low"`) {
+	if data := savedConfig(t, m); !strings.Contains(data, `"mode": "chat"`) || !strings.Contains(data, `"effort": "low"`) {
 		t.Fatalf("settings should be saved: %s", data)
 	}
 	m.Update(press(tea.KeyEscape))
@@ -278,116 +276,6 @@ func TestSpinnerTip(t *testing.T) {
 	m.tips = false
 	if strings.Contains(plain(m.liveView()), "Tip:") {
 		t.Fatal("spinner_tips off should hide it")
-	}
-}
-
-func TestExecutionCommand(t *testing.T) {
-	m := testModel(t) // ollama/m
-	if strings.Contains(plain(m.statusLine()), "{}") {
-		t.Fatal("the tool chain, the default, needs no footer tag")
-	}
-	m.command("/execution hybrid")
-	if m.agent.Execution() != "hybrid" || m.opts.Config.ExecutionFor("ollama", "m") != "hybrid" {
-		t.Fatalf("execution = %q", m.agent.Execution())
-	}
-	if !strings.Contains(savedConfig(t, m), `"ollama/m": "hybrid"`) || strings.Contains(savedConfig(t, m), `"execution": "hybrid"`) {
-		t.Fatalf("/execution should save a setting for this model only: %s", savedConfig(t, m))
-	}
-	if !strings.Contains(plain(m.statusLine()), "{} hybrid") {
-		t.Fatalf("footer should show hybrid: %s", plain(m.statusLine()))
-	}
-	m.command("/execution fast")
-	if m.agent.Execution() != "hybrid" {
-		t.Fatal("an unknown value must not change the setting")
-	}
-
-	// The default applies to models without their own setting, so it
-	// doesn't override this one.
-	if _, _, err := m.saveSetting("execution", "tools"); err != nil {
-		t.Fatal(err)
-	}
-	if m.agent.Execution() != "hybrid" || m.opts.Config.Execution != "tools" {
-		t.Fatalf("the default must not override the model's own setting: %q", m.agent.Execution())
-	}
-	m.command("/execution default")
-	if m.agent.Execution() != "tools" || strings.Contains(savedConfig(t, m), "ollama/m") {
-		t.Fatalf("removing the model's setting should fall back to the default: %q %s", m.agent.Execution(), savedConfig(t, m))
-	}
-	if !strings.Contains(plain(m.statusLine()), "⛓ tools") {
-		t.Fatalf("footer should show tools, which isn't the default: %s", plain(m.statusLine()))
-	}
-	if _, _, err := m.saveSetting("execution", "code"); err != nil {
-		t.Fatal(err)
-	}
-	if m.agent.Execution() != "code" || strings.Contains(savedConfig(t, m), "execution") {
-		t.Fatalf("code is the default and is stored as no setting: %s", savedConfig(t, m))
-	}
-	if footer := plain(m.statusLine()); strings.Contains(footer, "{}") || strings.Contains(footer, "⛓") {
-		t.Fatalf("footer should show nothing for the default: %s", footer)
-	}
-}
-
-func TestExecutionPicker(t *testing.T) {
-	m := testModel(t) // ollama/m, no setting of its own
-	m.command("/execution")
-	if m.execPick == nil || len(m.execPick.items) != 4 {
-		t.Fatal("/execution with no value should open its picker")
-	}
-	if it, _ := m.execPick.selected(); it.value != "default" {
-		t.Fatalf("a model without its own setting starts on Default, got %v", it.value)
-	}
-	if !strings.Contains(plain(m.execPickerView()), "Execution for ollama/m") {
-		t.Errorf("the picker should name the model:\n%s", plain(m.execPickerView()))
-	}
-	m.Update(typedKey('3'))
-	if m.execPick != nil || m.agent.Execution() != "code" || !strings.Contains(savedConfig(t, m), `"ollama/m": "code"`) {
-		t.Fatalf("3 should save code for this model: %q %s", m.agent.Execution(), savedConfig(t, m))
-	}
-
-	m.command("/execution")
-	if it, _ := m.execPick.selected(); it.value != "code" || !it.noteOK {
-		t.Fatalf("the cursor should start on the model's setting, marked current: %+v", it)
-	}
-	m.Update(press(tea.KeyDown)) // Code → Default
-	m.Update(press(tea.KeyEnter))
-	if m.agent.Execution() != tools.DefaultExecution || strings.Contains(savedConfig(t, m), "ollama/m") {
-		t.Fatalf("Default should remove the model's setting: %q %s", m.agent.Execution(), savedConfig(t, m))
-	}
-
-	m.command("/execution")
-	m.Update(press(tea.KeyEscape))
-	if m.execPick != nil || m.agent.Execution() != tools.DefaultExecution {
-		t.Fatal("esc should close without changing anything")
-	}
-}
-
-func TestExecutionConfirmsBeforeFreshContext(t *testing.T) {
-	m := testModel(t)
-	m.agent.Restore(&session.State{Messages: []llm.Message{llm.UserText("earlier prompt")}})
-	m.command("/execution hybrid")
-	if m.reload == nil || m.agent.Execution() != "tools" || m.opts.Config.ExecutionFor("ollama", "m") == "hybrid" {
-		t.Fatal("execution should not save or clear before confirmation")
-	}
-	m.Update(press(tea.KeyEnter))
-	if m.reload != nil || m.agent.Execution() != "hybrid" || m.opts.Config.ExecutionFor("ollama", "m") != "hybrid" {
-		t.Fatalf("confirmed execution should be active in the fresh context: %q", m.agent.Execution())
-	}
-	m.command("/execution")
-	if it, _ := m.execPick.selected(); it.value != "hybrid" {
-		t.Fatalf("picker should show the saved choice: %+v", it)
-	}
-}
-
-func TestExecutionSettingsCannotChangeDuringTurn(t *testing.T) {
-	m := testModel(t)
-	m.running = true
-	m.command("/execution tools")
-	m.command("/config execution=hybrid")
-	if m.agent.Execution() != "tools" || m.opts.Config.ExecutionFor("ollama", "m") != tools.DefaultExecution {
-		t.Fatalf("running turn changed execution: %q", m.agent.Execution())
-	}
-	if strings.Contains(savedConfig(t, m), "execution") {
-		t.Fatalf("running turn saved execution: %s", savedConfig(t, m))
 	}
 }
 

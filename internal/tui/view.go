@@ -198,8 +198,6 @@ func (m *model) panel() (kind, text string) {
 		return "model", m.modelPickerView()
 	case m.modePick != nil:
 		return "mode", m.modePickerView()
-	case m.execPick != nil:
-		return "execution", m.execPickerView()
 	case m.sessionPick != nil:
 		return "sessions", m.sessionPickerView()
 	case m.rewindOffer != nil:
@@ -582,7 +580,7 @@ func (m *model) composerView() string {
 	box := m.st.box
 	// The border takes the permission mode's color, so the mode is in view
 	// where you type.
-	if mode := m.agent.Perms().Mode(); mode != permission.ModeDefault {
+	if mode := m.agent.Perms().Mode(); mode != permission.ModeBuild {
 		box = box.BorderForeground(m.st.modeStyle(mode).GetForeground())
 	}
 	if m.voiceActive() {
@@ -657,7 +655,7 @@ func panelRoom(room int) int {
 
 func (m *model) hasPickerPanel() bool {
 	return m.reload != nil || m.provs != nil || m.settings != nil || m.wizard != nil || m.routing != nil ||
-		m.mpick != nil || m.modePick != nil || m.execPick != nil || m.sessionPick != nil || m.rewindOffer != nil || m.promptMenu != nil || m.palette != nil ||
+		m.mpick != nil || m.modePick != nil || m.sessionPick != nil || m.rewindOffer != nil || m.promptMenu != nil || m.palette != nil ||
 		m.histPick != nil || m.mention != nil
 }
 
@@ -772,7 +770,7 @@ func taskLabel(input []byte) string {
 
 func taskIsBackground(input []byte) bool {
 	var in struct {
-		Background bool `json:"run_in_background"`
+		Background bool `json:"background"`
 	}
 	_ = json.Unmarshal(input, &in)
 	return in.Background
@@ -964,9 +962,9 @@ func (m *model) permissionView() string {
 	if hasDiff && m.previewCut(diff, limit) {
 		lines = append(lines, m.st.warn.Render("! this preview is cut off · press d to see the whole change"), "")
 	}
-	if e.AutoReason != "" {
+	if e.Reason != "" {
 		// Auto mode didn't approve this one; say why it's being asked.
-		lines = append(lines, m.st.warn.Render(wrap("✦ auto mode asks: "+e.AutoReason, w)), "")
+		lines = append(lines, m.st.warn.Render(wrap("Review required: "+e.Reason, w)), "")
 	}
 	if m.permFeedback != nil {
 		lines = append(lines, "Tell larik what to do instead:", m.permFeedback.View(), "", m.st.dim.Render("enter send denial · esc deny without feedback · ctrl+c deny and stop"))
@@ -1678,7 +1676,7 @@ func toolTitle(name string, input []byte, shorten func(string) string) string {
 	case "task":
 		name = "task › " + str(in["subagent_type"])
 		arg = str(in["description"])
-		if bg, _ := in["run_in_background"].(bool); bg {
+		if bg, _ := in["background"].(bool); bg {
 			arg += " ⧗"
 		}
 	case "task_wait":
@@ -2169,12 +2167,4 @@ func diagnosticLines(out string) string {
 
 // execTag marks the footer when the execution isn't the default (code),
 // which shows nothing.
-func (m *model) execTag() string {
-	switch m.agent.Execution() {
-	case tools.ExecHybrid:
-		return " " + m.st.accent.Render("{} hybrid")
-	case tools.ExecTools:
-		return " " + m.st.accent.Render("⛓ tools")
-	}
-	return ""
-}
+func (m *model) execTag() string { return "" }

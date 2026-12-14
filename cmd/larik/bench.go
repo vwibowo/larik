@@ -31,7 +31,7 @@ func runBench(args []string) error {
 		modelsFlag = fs.String("models", "", "comma-separated provider/model specs or config roles to compare (required); main means the configured primary model, e.g. \"main,worker,compact\"")
 		tasksFlag  = fs.String("tasks", "", "comma-separated task names to run (default: all)")
 		timeout    = fs.Duration("timeout", 3*time.Minute, "per task, per model")
-		execFlag   = fs.String("execution", "", "with --as, comma-separated execution settings to compare: tools, hybrid, code (default: code)")
+		execFlag   = fs.String("execution", "", "execution interface: tools")
 		toolsFlag  = fs.String("tools", "", "main-agent tool add-ons available in benchmark fixtures: raw_output, skills")
 		runs       = fs.Int("runs", 1, "how many times to run each task; with more than one, a table of medians and ranges follows")
 		keepFailed = fs.Bool("keep-failed", false, "keep each failed run's directory, with transcript.md and calls.jsonl (every tool call, scripts' included)")
@@ -74,6 +74,9 @@ func runBench(args []string) error {
 	}
 	if *asFlag != "" && len(addons) > 0 {
 		return fmt.Errorf("bench: --tools selects main-agent tools; --as uses the subagent definition")
+	}
+	if *execFlag != "" && *execFlag != string(tools.ExecTools) {
+		return fmt.Errorf("bench: execution profiles were removed; use tools")
 	}
 	if *asFlag == "" {
 		if *execFlag != "" && *execFlag != string(tools.ExecTools) {

@@ -31,7 +31,7 @@ func ParseAddons(names Addons) (Addons, error) {
 	for _, name := range names {
 		name = strings.TrimSpace(name)
 		switch name {
-		case AddonRawOutput, AddonLSP, AddonMCP, AddonNotebook, AddonMemory, AddonSubagents, AddonWeb, AddonSkills:
+		case AddonRawOutput, AddonLSP, AddonMCP, AddonNotebook, AddonMemory, AddonWeb, AddonSkills:
 		default:
 			return nil, fmt.Errorf("unknown tool add-on %q", name)
 		}

@@ -318,7 +318,6 @@ type model struct {
 	wizard      *wizard                   // the connect wizard, when open
 	routing     *routingWizard            // the /routing wizard, when open
 	modePick    *picker                   // the /mode dropdown, when open
-	execPick    *picker                   // the /execution dropdown, when open
 	sessionPick *picker                   // the /sessions and /resume dropdown
 	rewindOffer *rewindOffer              // /rewind asking whether to restore files
 	provs       *providerManager          // the /providers screen, when open
@@ -964,8 +963,6 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.handleModelPickerKey(msg)
 		case m.modePick != nil:
 			return m, m.handleModePickerKey(msg)
-		case m.execPick != nil:
-			return m, m.handleExecPickerKey(msg)
 		case m.sessionPick != nil:
 			return m, m.handleSessionPickerKey(msg)
 		case m.rewindOffer != nil:
@@ -1106,7 +1103,7 @@ func (m *model) pasteToPanel(msg tea.PasteMsg) (tea.Cmd, bool) {
 func (m *model) composerFocused() bool {
 	return m.perm == nil && m.diffShown() == nil && m.changesPick == nil && m.wizard == nil && m.routing == nil && m.permFeedback == nil &&
 		m.settings == nil && m.provs == nil && m.mpick == nil && m.modePick == nil &&
-		m.execPick == nil && m.sessionPick == nil && m.rewindOffer == nil && m.promptMenu == nil && m.histPick == nil && !m.showKeys
+		m.sessionPick == nil && m.rewindOffer == nil && m.promptMenu == nil && m.histPick == nil && !m.showKeys
 }
 
 func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -1701,7 +1698,7 @@ func (m *model) replyPermission(reply agent.PermissionReply) tea.Cmd {
 		}
 		mode := reply.Mode
 		if mode == "" {
-			mode = permission.ModeDefault
+			mode = permission.ModeBuild
 		}
 		return m.println(m.st.dim.Render("  ⎿ plan approved · continuing in ") + m.st.modeStyle(mode).UnsetPadding().Render(modeLabels[mode]))
 	}

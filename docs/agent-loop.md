@@ -1,5 +1,8 @@
 # The agent loop
 
+> The [core runtime contract](core-runtime.md) describes the current Bash-first implementation. HTTP/SSE is deferred; historical transport and specialized-tool details below are reference material.
+
+
 The whole loop is `Agent.runWith` in [internal/agent/agent.go:255](../internal/agent/agent.go:255), about 120 lines. This page walks through it in order.
 
 ## One turn, step by step
@@ -23,7 +26,7 @@ sequenceDiagram
     end
     A->>A: expand /skill-name, add hook context
     A->>A: checkpoints.BeginTurn()
-    A->>A: compact if context > 80% of window
+    A->>A: compact if context > 85% of window
     A->>A: prepend pending notes as system-note
     A->>S: append user message
     loop until no tool calls (max MaxTurns)
@@ -67,7 +70,7 @@ A prompt like `/release-notes v2` is replaced by the skill's instructions with `
 
 ### 5. Compaction before the request
 
-`needsCompaction` ([agent.go:481](../internal/agent/agent.go:481)) is true when the last request used more than 80% of the context window (`compactThreshold`) and there are at least four messages. The window is the one the provider reported (Ollama, LM Studio) or else the catalog's. See [compaction](#compaction).
+`needsCompaction` ([agent.go:481](../internal/agent/agent.go:481)) is true when the last request used more than 85% of the context window (`compactThreshold`) and there are at least four messages. The window is the one the provider reported (Ollama, LM Studio) or else the catalog's. See [compaction](#compaction).
 
 ### 6. Notes
 

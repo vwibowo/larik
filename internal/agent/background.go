@@ -30,7 +30,7 @@ type BgTask struct {
 	Result   string
 	Started  time.Time
 	Finished time.Time
-	// Command marks a shell command (bash run_in_background) rather than
+	// Command marks a shell command (bash background) rather than
 	// a subagent: it may never finish on its own, as a server doesn't.
 	Command bool
 }
@@ -327,8 +327,21 @@ func (a *Agent) RunNotifications(ctx context.Context) (<-chan Event, bool) {
 	return ch, true
 }
 
-// startToolBackground lets a tool, such as bash with run_in_background,
+// startToolBackground lets a tool, such as bash with background,
 // run work as a background task of this agent.
 func (a *Agent) startToolBackground(label string, fn func(ctx context.Context) (string, bool)) (string, error) {
 	return a.startBackground(label, true, func(ctx context.Context, _ func(Event)) (string, bool) { return fn(ctx) })
+}
+
+// ReserveTaskIDs avoids reusing IDs for writer artifacts restored on resume.
+func (a *Agent) ReserveTaskIDs(ids []string) {
+	h := a.hub()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, id := range ids {
+		var n int
+		if _, e := fmt.Sscanf(id, "bg-%d", &n); e == nil && n > h.seq {
+			h.seq = n
+		}
+	}
 }

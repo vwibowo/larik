@@ -46,7 +46,7 @@ func TestTaskModelRoleRunsOnCheaperModel(t *testing.T) {
 		}
 		return llm.Message{Blocks: []llm.Block{use("p1", "task", `{"description":"rename","prompt":"Rename foo to bar","subagent_type":"general-purpose","model":"worker"}`)}}
 	}
-	a, _, _ := newParent(t, main, permission.ModeDefault)
+	a, _, _ := newParent(t, main, permission.ModeBuild)
 	var asked []string
 	task := withRoles(t, a, []Role{
 		{Name: "worker", Spec: "groq/llama-4-scout", Hint: "routine edits", Price: "$0.11/$0.34 per M"},
@@ -116,7 +116,7 @@ func TestForwardedEventsCarryTheSubagentModel(t *testing.T) {
 		}
 		return llm.Message{Blocks: []llm.Block{use("p1", "task", `{"description":"find it","prompt":"Where is it?","subagent_type":"explore","model":"worker"}`)}}
 	}
-	a, _, _ := newParent(t, main, permission.ModeDefault)
+	a, _, _ := newParent(t, main, permission.ModeBuild)
 	withRoles(t, a, []Role{{Name: "worker", Spec: "groq/llama-4-scout"}}, func(string) (llm.Provider, string, error) {
 		return namedProvider{cheap, "groq"}, "llama-4-scout", nil
 	})
@@ -238,7 +238,7 @@ func roleParent(t *testing.T, repo string, role Role, childTurn func(n int) llm.
 	a := agent.New(agent.Options{
 		Provider: fp, Model: "m", Cwd: cwd,
 		Tools: tools.NewRegistry(append(tools.Builtin(), task)...),
-		Perms: permission.NewChecker(permission.ModeAcceptEdits, permission.Rules{}, cwd),
+		Perms: permission.NewChecker(permission.ModeBuild, permission.Rules{}, cwd),
 	})
 	var out string
 	var isErr bool
@@ -312,7 +312,7 @@ func TestMinimalContextRole(t *testing.T) {
 	a := agent.New(agent.Options{
 		Provider: fp, Model: "m", Cwd: dir,
 		Tools: tools.NewRegistry(append(tools.Builtin(), task)...),
-		Perms: permission.NewChecker(permission.ModeAcceptEdits, permission.Rules{}, dir),
+		Perms: permission.NewChecker(permission.ModeBuild, permission.Rules{}, dir),
 	})
 	drain(a.Run(context.Background(), "go"), true)
 
@@ -360,7 +360,7 @@ func TestSkillsIndexOnlyForSkillUsers(t *testing.T) {
 		a := agent.New(agent.Options{
 			Provider: fp, Model: "m", Cwd: dir,
 			Tools: registry,
-			Perms: permission.NewChecker(permission.ModeAcceptEdits, permission.Rules{}, dir),
+			Perms: permission.NewChecker(permission.ModeBuild, permission.Rules{}, dir),
 		})
 		drain(a.Run(context.Background(), "go"), true)
 		var child llm.Request

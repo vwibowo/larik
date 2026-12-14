@@ -221,8 +221,8 @@ func RunWith(ctx context.Context, task Task, provider llm.Provider, model string
 			verify = func() (bool, string) { return task.VerifyReply(finalText) }
 		}
 	} else {
-		system = agent.BuildFreehandPrompt(dir, agent.GitRoot(dir), configDir)
-		registry = agent.FreehandTools(o.ToolAddons)
+		system = agent.BuildPrompt(dir, agent.GitRoot(dir), configDir)
+		registry = agent.CoreTools(o.ToolAddons)
 		if skillTool != nil {
 			system += "\n\n" + skillsIndex
 			registry = registry.Defer(skillTool)
@@ -244,15 +244,14 @@ func RunWith(ctx context.Context, task Task, provider llm.Provider, model string
 		rawOutputDir = filepath.Join(root, "raw")
 	}
 	a := agent.New(agent.Options{
-		Freehand:     o.Agent == nil,
-		Provider:     provider,
-		Runtime:      o.Runtime,
-		Model:        model,
-		System:       system,
-		Cwd:          dir,
-		MaxTurns:     maxTurns,
-		Tools:        registry,
-		Execution:    exec,
+		Provider: provider,
+		Runtime:  o.Runtime,
+		Model:    model,
+		System:   system,
+		Cwd:      dir,
+		MaxTurns: maxTurns,
+		Tools:    registry,
+
 		Perms:        permission.NewChecker(permission.ModeYolo, permission.Rules{}, dir),
 		Session:      sess,
 		RawOutputDir: rawOutputDir,
@@ -330,6 +329,8 @@ func RunWith(ctx context.Context, task Task, provider llm.Provider, model string
 				res.Detail = "compacting the synthetic conversation: " + err.Error()
 			} else {
 				res.Retained, _ = scoreSummary(summary, c.summaryChecks)
+				stats := a.Stats()
+				a.Restore(&session.State{Messages: []llm.Message{session.CompactionMessage(summary, "")}, Usage: stats.Total, Cost: stats.CostUSD, Compactions: stats.Compactions, CompactionMeasurements: stats.CompactionMeasurements, CompactionSavedTokens: stats.CompactionSavedTokens})
 				for e := range a.Run(runCtx, task.Prompt) {
 					consume(e)
 				}

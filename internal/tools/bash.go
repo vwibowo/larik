@@ -21,7 +21,7 @@ import (
 
 const (
 	defaultBashTimeout = 2 * time.Minute
-	maxBashTimeout     = 10 * time.Minute
+
 	// PipeWaitDelay is how long a finished (or killed) command's output
 	// pipes may stay open, held by a process it left running, before
 	// Larik stops reading them.
@@ -40,10 +40,10 @@ func (Bash) Spec() llm.ToolSpec {
 			"Commands run with the user account’s file and network access, subject to Larik’s permission rules.",
 		Schema: schema(`{"type":"object","properties":{
 			"command":{"type":"string"},
-			"timeout":{"type":"integer","description":"Timeout in seconds (max 600)"},
+ "timeout_s":{"type":"integer","minimum":0,"description":"Timeout in seconds; zero is unlimited"},
 			"checkpoint_paths":{"type":"array","items":{"type":"string"},"description":"Project files to snapshot before running the command for /undo"},
 			"raw_output":{"type":"boolean","description":"Bypass token-saver filtering for this call"},
-			"run_in_background":{"type":"boolean","description":"Return a task id at once (servers, long builds); you're told when it exits"}},
+			"background":{"type":"boolean","description":"Return a task id at once (servers, long builds); you're told when it exits"}},
 			"required":["command"]}`),
 	}
 }
@@ -83,12 +83,19 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	in, err := decode[struct {
 		Command         string   `json:"command"`
 		Timeout         int      `json:"timeout"`
+		TimeoutSeconds  *int     `json:"timeout_s"`
 		CheckpointPaths []string `json:"checkpoint_paths"`
 		RawOutput       bool     `json:"raw_output"`
-		Background      bool     `json:"run_in_background"`
+		Background      bool     `json:"background"`
 	}](input)
 	if err != nil {
 		return errorf("%v", err)
+	}
+	if in.TimeoutSeconds != nil {
+		in.Timeout = *in.TimeoutSeconds
+	}
+	if in.Timeout < 0 || int64(in.Timeout) > int64((1<<63-1)/time.Second) {
+		return errorf("timeout must be nonnegative")
 	}
 	if len(in.CheckpointPaths) > 0 && env.BeforeWrite == nil {
 		return errorf("checkpoints are unavailable in this session")
@@ -109,16 +116,24 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	if in.Background {
 		var timeout time.Duration
 		if in.Timeout > 0 {
-			timeout = min(time.Duration(in.Timeout)*time.Second, maxBackgroundTimeout)
+			timeout = time.Duration(in.Timeout) * time.Second
 		}
 		return env.runBackground(ctx, in.Command, timeout)
 	}
 	timeout := defaultBashTimeout
-	if in.Timeout > 0 {
-		timeout = min(time.Duration(in.Timeout)*time.Second, maxBashTimeout)
+	var supplied map[string]json.RawMessage
+	_ = json.Unmarshal(input, &supplied)
+	if _, ok := supplied["timeout"]; ok || in.TimeoutSeconds != nil {
+		timeout = time.Duration(in.Timeout) * time.Second
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	if in.Timeout < 0 || int64(in.Timeout) > int64((1<<63-1)/time.Second) {
+		return errorf("timeout must be nonnegative")
+	}
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
 
 	cmd := exec.Command("bash", "-c", in.Command)
 	cmd.Dir = env.Cwd
@@ -221,7 +236,7 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	failed := errors.As(runErr, &exitErr)
 	if tokenSaver && rawFile != nil && captureErr == nil && !largeRaw && !in.RawOutput && (runErr == nil || failed) && len(raw) > 0 {
 		if filtered, ok := filterCommandOutput(in.Command, raw, failed); ok {
-			marker := fmt.Sprintf("\n[token saver: %d -> %d bytes of command output (estimate); exact output: raw_output tool_call_id=%s]", len(raw), len(filtered), callID)
+			marker := fmt.Sprintf("\n[token saver: %d -> %d bytes of command output (estimate); exact output file: %s; raw_output tool_call_id=%s]", len(raw), len(filtered), rawFile.Name(), callID)
 			if len(filtered)+len(marker) < len(output) {
 				output = filtered + marker
 			}
@@ -234,7 +249,7 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 		notes = append(notes, s)
 	}
 	if env.KeepTruncatedBashOutput && rawFile != nil && captureErr == nil && truncated {
-		note(fmt.Sprintf("[exact output: raw_output tool_call_id=%s]", callID))
+		note(fmt.Sprintf("[exact output file: %s; raw_output tool_call_id=%s]", rawFile.Name(), callID))
 	}
 	if leftRunning {
 		note("[a process the command started is still running in the background; its later output isn't captured]")

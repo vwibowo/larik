@@ -451,7 +451,7 @@ func TestCodeDescriptionDescribesCoreTools(t *testing.T) {
 		"- multi_edit({edits: [{new_string, old_string, replace_all?}], path})",
 		"- read({path, limit?, offset?}) → {path, content, start_line, end_line, more, next_offset?}",
 		"old_string must match the file exactly",
-		"timeout: Timeout in seconds",
+		"timeout_s: Timeout in seconds",
 		"Read exact output from a previous bash or run_code call",
 		"content is the lines as they are, without line numbers",
 	} {

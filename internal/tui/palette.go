@@ -20,8 +20,7 @@ type command struct {
 
 var commands = []command{
 	{"/model", "[provider/model]", "pick a model from a list, or switch directly (e.g. /model openai/gpt-5.5)", "model and mode", "alt+p"},
-	{"/mode", "[mode]", "pick the permission mode: default, accept-edits, plan, auto, yolo", "model and mode", "shift+tab"},
-	{"/execution", "[tools|hybrid|code|default]", "how subagents on this model use tools or scripts", "model and mode", ""},
+	{"/mode", "[mode]", "pick the permission mode: build, plan, chat, yolo", "model and mode", "shift+tab"},
 	{"/effort", "[level]", "show or set reasoning effort: low medium high xhigh max default", "model and mode", ""},
 	{"/sampling", "[temp=.. top_p=.. top_k=..|default|none]", "show or set this model's decoding parameters", "model and mode", ""},
 	{"/connect", "[provider]", "set up a provider: pick it, connect, choose a model, save", "model and mode", ""},
@@ -291,21 +290,20 @@ func (m *model) paletteView() string {
 
 // modeLabels are the status-line names of the permission modes.
 var modeLabels = map[permission.Mode]string{
-	permission.ModeDefault:     "default",
-	permission.ModeAcceptEdits: "⏵⏵ accept edits",
-	permission.ModePlan:        "⏸ plan mode",
-	permission.ModeAuto:        "✦ auto",
-	permission.ModeYolo:        "⚠ yolo",
+	permission.ModeBuild: "build",
+	permission.ModePlan:  "⏸ plan mode",
+	permission.ModeChat:  "chat",
+	permission.ModeYolo:  "⚠ yolo",
 }
 
 var modeChoices = []struct {
 	mode permission.Mode
 	desc string
 }{
-	{permission.ModeDefault, "Ask before edits and commands"},
-	{permission.ModeAcceptEdits, "Edit files in this project freely, ask before commands"},
+	{permission.ModeBuild, "Build in this project; ask for dangerous or unknown actions"},
+	{permission.ModeChat, "Research and chat without project changes"},
 	{permission.ModePlan, "Read-only: explore and propose, change nothing"},
-	{permission.ModeAuto, "Edit freely; a model approves safe actions and asks you about risky ones"},
+
 	{permission.ModeYolo, "Run everything without asking"},
 }
 
@@ -347,14 +345,14 @@ func (m *model) handleModePickerKey(msg tea.KeyPressMsg) tea.Cmd {
 // persistMode updates the saved default before applying it to this session.
 func (m *model) persistMode(md permission.Mode) error {
 	value := string(md)
-	if md == permission.ModeDefault {
+	if md == permission.ModeBuild {
 		value = ""
 	}
 	if err := m.opts.Config.SetUserSetting("mode", value); err != nil {
 		return err
 	}
 	m.opts.Config.Mode = permission.Mode(value)
-	m.agent.Perms().SetMode(md)
+	m.agent.SetMode(md)
 	return nil
 }
 

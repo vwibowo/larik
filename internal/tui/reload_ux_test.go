@@ -40,7 +40,7 @@ func savedMessagesModel(t *testing.T) *model {
 	m.agent = agent.New(agent.Options{
 		Provider: openaicompat.New("ollama", "", "http://127.0.0.1:1/v1"),
 		Model:    "m", Cwd: dir, Tools: tools.Default(),
-		Perms: permission.NewChecker(permission.ModeDefault, permission.Rules{}, dir), Session: s,
+		Perms: permission.NewChecker(permission.ModeBuild, permission.Rules{}, dir), Session: s,
 	})
 	m.agent.Restore(st)
 	return m
@@ -79,22 +79,5 @@ func TestLanguageChangeAfterClearDoesNotConfirmAgain(t *testing.T) {
 	m.command("/config language=Indonesian")
 	if m.reload != nil || m.opts.Config.Language != "Indonesian" {
 		t.Fatal("an already-empty model context should apply language without another confirmation")
-	}
-}
-
-func TestExecutionChangeConfirmsBeforeSaving(t *testing.T) {
-	m := savedMessagesModel(t)
-	m.command("/execution code")
-	if m.reload == nil || m.agent.Execution() == "code" {
-		t.Fatal("execution must wait for confirmation")
-	}
-	m.Update(press(tea.KeyEscape))
-	if m.reload != nil || m.agent.Execution() == "code" {
-		t.Fatal("cancel should not change execution")
-	}
-	m.command("/execution code")
-	m.Update(press(tea.KeyEnter))
-	if m.agent.Execution() != "code" {
-		t.Fatalf("confirmed execution change not active: %s", m.agent.Execution())
 	}
 }

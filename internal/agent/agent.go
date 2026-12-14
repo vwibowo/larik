@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,7 +19,6 @@ import (
 	"larik/internal/checkpoint"
 	"larik/internal/hooks"
 	"larik/internal/llm"
-	"larik/internal/lsp"
 	"larik/internal/permission"
 	"larik/internal/session"
 	"larik/internal/skills"
@@ -29,7 +29,7 @@ import (
 
 // compactThreshold is the fraction of the context window that triggers
 // automatic compaction before the next request.
-const compactThreshold = 0.8
+const compactThreshold = 0.85
 
 // Limits on how long a summary may be. 32k leaves room for a detailed
 // summary of a long conversation; the window share keeps a model with a
@@ -37,47 +37,36 @@ const compactThreshold = 0.8
 // context it is meant to free, and the floor keeps that share from
 // shrinking the allowance below any useful summary.
 const (
-	compactMaxOutput   = 32_000
+	compactMaxOutput   = 8_000
 	compactWindowShare = 0.25
 	compactMinOutput   = 1_000
 )
 
 type Options struct {
-	Freehand    bool
-	Provider    llm.Provider
-	Runtime     llm.AgentRuntime
-	Model       string
-	Effort      llm.Effort
-	System      string
-	Cwd         string
-	MaxTurns    int
-	Tools       *tools.Registry
-	Perms       *permission.Checker
-	Session     *session.Session        // optional
-	Checkpoints *checkpoint.Store       // optional
-	WillWrite   func()                  // optional; see tools.Env
-	NewTurn     func()                  // optional; told of each prompt of the main agent
-	OnAllowRule func(rule string) error // persists "always allow" answers
+	RuntimeMeter bool
+	Executor     ToolExecutor
+	TaskControl  tools.Tool
+	Provider     llm.Provider
+	Runtime      llm.AgentRuntime
+	Model        string
+	Effort       llm.Effort
+	System       string
+	Cwd          string
+	MaxTurns     int
+	Tools        *tools.Registry
+	Perms        *permission.Checker
+	Session      Transcript              // optional
+	Checkpoints  *checkpoint.Store       // optional
+	WillWrite    func()                  // optional; see tools.Env
+	NewTurn      func()                  // optional; told of each prompt of the main agent
+	OnAllowRule  func(rule string) error // persists "always allow" answers
 	// RawOutputDir optionally supplies storage for agents without a transcript.
 	RawOutputDir string
-	// AutoApprove judges calls in auto mode; nil sends them all to the user.
-	AutoApprove AutoApprover
 
 	// Subagents inherit credential policy, including personal passthrough.
 	SecretPaths []string
 	SecretEnv   []string
 	SanitizeEnv func([]string) []string
-
-	// Execution is how the model carries out actions: with tools only,
-	// or also (or only) with run_code scripts. Empty means tools.
-	Execution tools.Execution
-	// ExecutionFor, if set, gives the execution for a provider and model:
-	// it is applied when the model changes (SetModel) and to subagents,
-	// which may run another model.
-	ExecutionFor func(provider, model string) tools.Execution
-	// SubagentExecutionFor resolves child execution independently of the main
-	// agent's default. Children also use it for nested spawns and model changes.
-	SubagentExecutionFor func(provider, model string) tools.Execution
 
 	// SamplingFor, if set, gives the decoding parameters for a provider
 	// and model. It is consulted per request, so a model change and a
@@ -100,7 +89,7 @@ type Options struct {
 	MCP MCPContent
 
 	// LSP feeds language-server diagnostics back after edits; nil disables.
-	LSP *lsp.Manager
+	LSP LanguageServices
 
 	// Subagent is the agent type when this agent runs as a subagent; it
 	// switches off session-level hooks and uses SubagentStop.
@@ -146,9 +135,15 @@ type Options struct {
 }
 
 type Agent struct {
-	opts       Options
-	env        *tools.Env
-	tokenSaver *atomic.Bool
+	turnCancel context.CancelFunc
+	started    time.Time
+
+	pendingContext   []llm.Message
+	editable         contextSnapshot
+	compactRequested atomic.Bool
+	opts             Options
+	env              *tools.Env
+	tokenSaver       *atomic.Bool
 	// trace mirrors opts.Trace, and savePending says saveErr is waiting to
 	// be reported: both are read for every streamed event, without mu.
 	trace       atomic.Pointer[trace.Tracer]
@@ -173,13 +168,6 @@ type Agent struct {
 	saveReported bool
 	pending      []llm.Block // attached to the next user message, e.g. "!" output
 	toolsLoaded  bool
-	// active is opts.Tools as the model sees it under the execution
-	// setting; activeFor records what it was built from.
-	active    *tools.Registry
-	activeFor struct {
-		base *tools.Registry
-		exec tools.Execution
-	}
 	// prefixEst is the estimated size of the part of a request that stays
 	// the same within a context (see estimate.go), kept with the inputs it
 	// was computed from so it is recomputed only when they change.
@@ -203,10 +191,7 @@ type Agent struct {
 	// browser's tabs); "" for the main agent.
 	owner string
 	// undoUnit owns this subagent's edits independently of foreground turns.
-	undoUnit *checkpoint.Unit
-	// autoAllowed remembers the calls auto mode approved (tool and input),
-	// kept on the root agent for its subagents too.
-	autoAllowed    map[string]bool
+	undoUnit       *checkpoint.Unit
 	budgetWarned   bool
 	tokensWarned   bool
 	byModel        map[string]llm.Usage // spend per model, subagents included
@@ -221,9 +206,6 @@ type Agent struct {
 	// so the prompt prefix and provider caches stay stable meanwhile.
 	baseSystem string
 	nextLang   *string
-	// nextExecution waits for a fresh context so the declared tool list
-	// stays stable throughout the current conversation.
-	nextExecution *tools.Execution
 
 	// Runtime facts from providers that can report them (see probe.go).
 	windows map[string]int  // model -> context window actually in use
@@ -240,28 +222,45 @@ type Agent struct {
 }
 
 func New(opts Options) *Agent {
-	if opts.Freehand {
-		opts.Execution = tools.ExecTools
-		opts.ExecutionFor = nil
+	if opts.Cwd == "" {
+		opts.Cwd, _ = os.Getwd()
+	}
+	if opts.Perms == nil {
+		root := GitRoot(opts.Cwd)
+		if root == "" {
+			root = opts.Cwd
+		}
+		opts.Perms = permission.NewChecker(permission.ModeBuild, permission.Rules{}, root)
+	}
+	if opts.Session != nil && opts.Session.FilePath() == "" {
+		opts.Session = nil
 	}
 	if opts.MaxTurns == 0 {
 		opts.MaxTurns = 200
 	}
-	a := &Agent{opts: opts, env: tools.NewEnv(opts.Cwd), startSource: "startup", baseSystem: opts.System}
+	a := &Agent{started: time.Now(), opts: opts, env: tools.NewEnv(opts.Cwd), startSource: "startup", baseSystem: opts.System}
 	a.tokenSaver = &atomic.Bool{}
 	a.tokenSaver.Store(opts.TokenSaver)
 	a.trace.Store(opts.Trace)
 	a.cacheKey = conversationKey(opts.Session)
 	a.env.TokenSaver = a.tokenSaver
-	if opts.Tools != nil && opts.Freehand {
+	if opts.Tools != nil {
 		_, raw := opts.Tools.Get(tools.AddonRawOutput)
-		a.env.DisableRawOutputTool = !raw
-		a.env.KeepTruncatedBashOutput = raw
+		a.env.DisableRawOutputTool = false
+		a.env.KeepTruncatedBashOutput = true
+		_ = raw
 	}
 	a.env.AcceptsDocument = func(mediaType string) bool { return llm.AcceptsDocuments(a.Provider(), mediaType) }
 	a.env.RawOutputDir = opts.RawOutputDir
 	if opts.Session != nil {
-		a.env.RawOutputDir = session.RawDir(opts.Session.Path)
+		scratch := opts.Session.FilePath() + ".scratch"
+		if err := os.MkdirAll(scratch, 0700); err != nil {
+			a.saveFailed(err)
+		} else if opts.Perms != nil {
+			opts.Perms.SetScratchPath(scratch)
+			opts.Perms.SetContextPath(opts.Session.FilePath() + ".context.json")
+		}
+		a.env.RawOutputDir = session.RawDir(opts.Session.FilePath())
 	}
 	a.composeSystemLocked()
 	if opts.Checkpoints != nil {
@@ -273,7 +272,10 @@ func New(opts Options) *Agent {
 	a.env.SecretEnv = append([]string(nil), opts.SecretEnv...)
 	a.env.SanitizeEnv = opts.SanitizeEnv
 	a.env.NoReadDedup.Store(opts.Runtime != nil)
-	if opts.LSP.Enabled() {
+	if opts.Executor == nil {
+		a.opts.Executor = localExecutor{}
+	}
+	if opts.LSP != nil && opts.LSP.Enabled() {
 		a.env.Diagnostics = opts.LSP.Diagnostics
 		a.env.Touch = opts.LSP.Touch
 	}
@@ -311,20 +313,19 @@ func (a *Agent) Provider() llm.Provider {
 
 func (a *Agent) ProviderName() string { return a.Provider().Name() }
 
-func (a *Agent) Freehand() bool             { return a.opts.Freehand }
 func (a *Agent) Cwd() string                { return a.opts.Cwd }
 func (a *Agent) Perms() *permission.Checker { return a.opts.Perms }
 func (a *Agent) SessionPath() string {
 	if a.opts.Session == nil {
 		return ""
 	}
-	return a.opts.Session.Path
+	return a.opts.Session.FilePath()
 }
 func (a *Agent) SessionID() string {
 	if a.opts.Session == nil {
 		return ""
 	}
-	return a.opts.Session.ID
+	return a.opts.Session.SessionID()
 }
 
 // SetTokenSaver applies a settings change to subsequent tool calls, including children.
@@ -341,18 +342,6 @@ func (a *Agent) SetModel(p llm.Provider, model string, runtime ...llm.AgentRunti
 		a.resolved.model, a.resolved.window = "", 0
 	}
 	a.opts.Provider, a.opts.Model = p, model
-	if a.opts.ExecutionFor != nil && p != nil {
-		exec := a.opts.ExecutionFor(p.Name(), model)
-		if len(a.messages) == 0 {
-			a.opts.Execution = exec
-			a.nextExecution = nil
-			a.composeSystemLocked()
-		} else if exec == a.opts.Execution {
-			a.nextExecution = nil
-		} else {
-			a.nextExecution = &exec
-		}
-	}
 	a.opts.Runtime = nil
 	if len(runtime) > 0 {
 		a.opts.Runtime = runtime[0]
@@ -427,9 +416,6 @@ func (a *Agent) Clear() {
 	if a.nextLang != nil {
 		a.opts.Language, a.nextLang = *a.nextLang, nil
 	}
-	if a.nextExecution != nil {
-		a.opts.Execution, a.nextExecution = *a.nextExecution, nil
-	}
 	a.composeSystemLocked()
 	a.mu.Unlock()
 }
@@ -438,9 +424,16 @@ func (a *Agent) Clear() {
 // execution's section and the reply language. a.mu must be held.
 func (a *Agent) composeSystemLocked() {
 	system := a.baseSystem
-	if !a.opts.Freehand {
-		system = WithExecution(system, a.opts.Execution)
+	if a.opts.RuntimeMeter && a.opts.Perms != nil {
+		system += "\nMode at context creation: " + string(a.opts.Perms.Mode()) + "."
 	}
+	if a.opts.Runtime != nil {
+		system += "\nThis backend owns its inner context. File edits and Larik compaction apply between outer turns; native in-turn compaction is backend-managed."
+	}
+	if path := a.ContextPath(); path != "" {
+		system += "\nEditable active context: " + path + ". Edit its messages array, retain revision and complete tool pairs; changes load after the tool batch. History is separate."
+	}
+
 	a.opts.System = WithLanguage(system, a.opts.Language)
 }
 
@@ -458,46 +451,10 @@ func (a *Agent) activeTools() *tools.Registry {
 	return a.activeLocked()
 }
 
-func (a *Agent) activeLocked() *tools.Registry {
-	base, exec := a.opts.Tools, a.opts.Execution
-	if base == nil {
-		return nil
-	}
-	if a.active == nil || a.activeFor.base != base || a.activeFor.exec != exec {
-		a.active = base.ForExecution(exec)
-		a.activeFor.base, a.activeFor.exec = base, exec
-	}
-	return a.active
-}
+func (a *Agent) activeLocked() *tools.Registry { return a.opts.Tools }
 
 // Execution reports how the model carries out actions.
-func (a *Agent) Execution() tools.Execution {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.opts.Execution == "" {
-		return tools.ExecTools
-	}
-	return a.opts.Execution
-}
-
-// SetExecution changes how the model carries out actions. Once a context
-// has messages, the change waits for Clear so its tool list stays stable.
-func (a *Agent) SetExecution(e tools.Execution) {
-	if a.opts.Freehand {
-		return
-	}
-	a.mu.Lock()
-	if len(a.messages) == 0 {
-		a.opts.Execution = e
-		a.nextExecution = nil
-		a.composeSystemLocked()
-	} else if e == a.opts.Execution {
-		a.nextExecution = nil
-	} else {
-		a.nextExecution = &e
-	}
-	a.mu.Unlock()
-}
+func (a *Agent) Execution() tools.Execution { return tools.ExecTools }
 
 func (a *Agent) loadTools(ctx context.Context, emit func(Event)) {
 	a.mu.Lock()
@@ -602,6 +559,11 @@ func (a *Agent) Run(ctx context.Context, prompt string) <-chan Event {
 // runWith runs one turn. system marks Larik-generated prompts (background
 // notifications), which skip prompt hooks and skill expansion.
 func (a *Agent) runWith(ctx context.Context, prompt string, system bool, emit func(Event)) string {
+	ctx, cancel := context.WithCancel(ctx)
+	a.mu.Lock()
+	a.turnCancel = cancel
+	a.mu.Unlock()
+	defer func() { cancel(); a.mu.Lock(); a.turnCancel = nil; a.mu.Unlock() }()
 	defer a.EndCheckpoint()
 	emit = a.traceEvents(a.reportingSaveErrors(emit))
 	// A subagent a script started runs its own tools for its model.
@@ -709,6 +671,13 @@ func (a *Agent) runTurn(ctx context.Context, prompt string, system bool, emit fu
 	a.tracer().TurnStart(typed, user.Text(), attachmentNames(attached))
 	a.appendMessage(user, nil)
 	if a.opts.Runtime != nil {
+		a.syncEditableContext(emit)
+		defer a.syncEditableContext(emit)
+		if a.compactRequested.Swap(false) {
+			if err := a.compact(ctx, emit, false, "model"); err != nil {
+				emit(Event{Kind: EvNotice, Text: err.Error()})
+			}
+		}
 		return a.runRuntime(ctx, emit)
 	}
 
@@ -722,6 +691,12 @@ func (a *Agent) runTurn(ctx context.Context, prompt string, system bool, emit fu
 	var loops loopGuard
 	loopWarned := false
 	for turn := 0; turn < a.opts.MaxTurns; turn++ {
+		a.syncEditableContext(emit)
+		if a.compactRequested.Swap(false) {
+			if err := a.compact(ctx, emit, true, "model"); err != nil {
+				emit(Event{Kind: EvNotice, Text: "compaction failed: " + err.Error()})
+			}
+		}
 		if turn > 0 && a.needsCompaction() && !compactedThisTurn && !compactFailed {
 			if err := a.compact(ctx, emit, true, "auto"); err != nil {
 				// Reporting this on every request of a long turn would be
@@ -747,6 +722,14 @@ func (a *Agent) runTurn(ctx context.Context, prompt string, system bool, emit fu
 			return "budget"
 		}
 		msg, stop, err := a.stream(ctx, emit)
+		if a.restoreRejectedContext(err, emit) {
+			msg, stop, err = a.stream(ctx, emit)
+		}
+		if err == nil {
+			a.mu.Lock()
+			a.pendingContext = nil
+			a.mu.Unlock()
+		}
 		if errors.Is(err, llm.ErrContextOverflow) && !compactedThisTurn {
 			emit(Event{Kind: EvNotice, Text: "context window full; compacting"})
 			// There is no way to continue the turn without this one, so
@@ -821,6 +804,9 @@ func (a *Agent) runTurn(ctx context.Context, prompt string, system bool, emit fu
 		}
 
 		results := a.runTools(ctx, uses, emit)
+		if a.opts.RuntimeMeter && len(results) > 0 {
+			results[len(results)-1].Content += a.runtimeMeter(results)
+		}
 		a.appendMessage(llm.Message{Role: llm.RoleUser, Blocks: results}, nil)
 		if ctx.Err() != nil {
 			return "interrupted"
@@ -1045,7 +1031,7 @@ func (a *Agent) stream(ctx context.Context, emit func(Event)) (llm.Message, llm.
 		System:    a.opts.System,
 		Messages:  append([]llm.Message(nil), a.messages...),
 		Tools:     a.activeLocked().Specs(),
-		MaxTokens: min(llm.Lookup(a.opts.Model).MaxOutput, 64_000),
+		MaxTokens: min(llm.Lookup(a.opts.Model).MaxOutput, 64_000, max(1, a.windowLocked()-max(a.lastContext, a.prefixEstimateLocked()+a.messageEstimateLocked()))),
 		Effort:    a.opts.Effort,
 		CacheKey:  a.cacheKey,
 	}
@@ -1198,14 +1184,14 @@ func (a *Agent) needsCompaction(upcoming ...llm.Message) bool {
 	// An upcoming prompt cannot be compacted before it is appended, so there
 	// must be some older context to summarize. Even one prior exchange can be
 	// worth compacting when a large prompt is about to overflow the window.
-	if len(a.messages) == 0 || a.opts.NoAutoCompact || a.opts.Runtime != nil {
+	if len(a.messages) == 0 || a.opts.NoAutoCompact {
 		return false
 	}
 	window := a.windowLocked()
 	if window <= 0 {
 		return false
 	}
-	limit := compactThreshold * float64(window)
+	limit := min(compactThreshold*float64(window), float64(window-min(llm.Lookup(a.opts.Model).MaxOutput, window/10)))
 	// Compaction replaces the conversation but keeps the system prompt and
 	// tool definitions. When those fill the whole window on their own, as they
 	// can on a tiny local one, summarizing cannot make any request fit. A prefix
@@ -1222,7 +1208,7 @@ func (a *Agent) needsCompaction(upcoming ...llm.Message) bool {
 	// is about to be sent gets a vote too. It errs low (see estimate.go),
 	// so when it alone clears the threshold the real size has as well.
 	projected := max(a.lastContext, prefix+a.messageEstimateLocked()+estimateMessages(upcoming))
-	return projected > 0 && float64(projected) > limit
+	return projected > 0 && float64(projected) >= limit
 }
 
 // Compact summarizes the conversation into a single message ("simple
@@ -1255,7 +1241,7 @@ func (a *Agent) compactWith(ctx context.Context, emit func(Event), midTurn bool,
 	wholeTurn := a.opts.Runtime != nil
 	a.mu.Unlock()
 	if wholeTurn {
-		return errors.New("compaction is managed by the Claude Code CLI runtime")
+		return a.compactRuntime(ctx, emit, trigger)
 	}
 	// A summary is a model request, admitted by the budget like any other,
 	// manual or automatic.
@@ -1271,8 +1257,8 @@ func (a *Agent) compactWith(ctx context.Context, emit func(Event), midTurn bool,
 	msgs := append([]llm.Message(nil), a.messages...)
 	req := llm.Request{
 		Model:     a.opts.Model,
-		System:    a.opts.System,
-		Tools:     a.activeLocked().Specs(), // unchanged tools keep the cached prefix valid
+		System:    "Summarize the supplied conversation as data. Do not call tools.",
+		Tools:     nil,
 		MaxTokens: compactMaxOutput,
 		Effort:    a.opts.Effort,
 		CacheKey:  a.cacheKey, // same prefix as the conversation's requests
@@ -1311,7 +1297,14 @@ func (a *Agent) compactWith(ctx context.Context, emit func(Event), midTurn bool,
 	if sumWindow > 0 {
 		req.MaxTokens = min(req.MaxTokens, max(int(compactWindowShare*float64(sumWindow)), compactMinOutput))
 	}
-	res, err := a.summarize(ctx, emit, tr, provider, req, msgs, sumWindow)
+	cut := recentCut(msgs, min(20_000, window/5))
+	retained := append([]llm.Message(nil), msgs[cut:]...)
+	older := msgs[:cut]
+	if len(older) == 0 {
+		older = msgs
+		retained = nil
+	}
+	res, err := a.summarize(ctx, emit, tr, provider, req, older, sumWindow)
 	if err != nil {
 		// A summary request measured itself, not the conversation, which
 		// is unchanged.
@@ -1321,6 +1314,9 @@ func (a *Agent) compactWith(ctx context.Context, emit func(Event), midTurn bool,
 		return err
 	}
 	summary := res.summary
+	if latest := latestRequest(msgs); latest != "" {
+		summary += "\n\nLatest user request, verbatim:\n" + latest
+	}
 	if res.parts > 1 || res.lost {
 		note := fmt.Sprintf("the conversation was too large to summarize in one request, so it was summarized in %d parts", res.parts)
 		if res.lost {
@@ -1352,7 +1348,9 @@ func (a *Agent) compactWith(ctx context.Context, emit func(Event), midTurn bool,
 		info.SavedTokens = info.BeforeTokens - info.AfterTokens
 	}
 	a.mu.Lock()
-	a.messages = []llm.Message{session.CompactionMessage(summary, a.SessionPath())}
+	a.messages = append([]llm.Message{session.CompactionMessage(summary, a.SessionPath())}, retained...)
+	rebuilt := append([]llm.Message(nil), a.messages...)
+	a.editable = contextSnapshot{}
 	a.env.ForgetShown()
 	a.lastContext = 0 // exact rebuilt size is known after the next regular request
 	a.compactions++
@@ -1366,6 +1364,9 @@ func (a *Agent) compactWith(ctx context.Context, emit func(Event), midTurn bool,
 			Trigger: info.Trigger, BeforeTokens: info.BeforeTokens, AfterTokens: info.AfterTokens,
 			SavedTokens: info.SavedTokens, Estimated: info.Estimated, Available: info.Available,
 		}))
+	}
+	if a.opts.Session != nil {
+		a.saveFailed(a.opts.Session.AppendContext(rebuilt))
 	}
 	tr.Note(trace.KindCompaction, summary)
 	emit(Event{Kind: EvCompacted, Summary: summary, Compaction: &info})
@@ -1424,10 +1425,10 @@ func (a *Agent) SetTools(r *tools.Registry) {
 // conversationKey is a UUID naming the conversation for prompt caching:
 // derived from the session, so a resumed session keeps its key (and can
 // still hit the provider's cache), or random without one.
-func conversationKey(s *session.Session) string {
+func conversationKey(s Transcript) string {
 	var b [16]byte
 	if s != nil {
-		sum := sha256.Sum256([]byte("larik-cache-key\x00" + s.ID))
+		sum := sha256.Sum256([]byte("larik-cache-key\x00" + s.SessionID()))
 		copy(b[:], sum[:])
 	} else {
 		rand.Read(b[:])

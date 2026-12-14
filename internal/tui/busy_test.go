@@ -63,6 +63,9 @@ func TestPromptsWaitForCompaction(t *testing.T) {
 		t.Fatalf("the queued prompt must be sent once compaction ends: running=%v queue=%q", m.running, m.queue)
 	}
 	m.cancel()
+	// Wait for the cancelled turn before TempDir cleanup removes its journal.
+	for range m.events {
+	}
 }
 
 func TestCtrlCStopsShellCommand(t *testing.T) {

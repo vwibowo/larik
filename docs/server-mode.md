@@ -1,5 +1,8 @@
 # Server mode
 
+> The [core runtime contract](core-runtime.md) describes the current Bash-first implementation. HTTP/SSE is deferred; historical transport and specialized-tool details below are reference material.
+
+
 `larik serve` exposes the agent over a local HTTP API with one Server-Sent Events stream per session. The endpoint reference is in the [README](../README.md#server-mode); this page explains the internals.
 
 ## Structure

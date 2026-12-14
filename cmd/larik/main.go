@@ -24,11 +24,9 @@ import (
 	"larik/internal/tui"
 )
 
-var version = "2.0.1"
+var version = "3.0.0"
 
 func main() {
-	// A run_code script runner, started by Larik itself; see tools.ServeCodeIfChild.
-	tools.ServeCodeIfChild()
 	if err := run(); err != nil {
 		var reported headless.ErrReported
 		if !errors.As(err, &reported) {
@@ -40,7 +38,10 @@ func main() {
 
 func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
-		return runServe(os.Args[2:])
+		return errors.New("HTTP/SSE is unavailable during the core replacement; use the TUI or -p")
+	}
+	if len(os.Args) > 1 && os.Args[1] == "web" {
+		return runWeb(os.Args[2:])
 	}
 	if len(os.Args) > 1 && os.Args[1] == "bench" {
 		return runBench(os.Args[2:])
@@ -62,7 +63,7 @@ func run() error {
 		output  = flag.String("output", "text", "print-mode output: text or json (one event per line)")
 		model   = flag.String("model", "", "provider/model, e.g. anthropic/claude-opus-5, openai/gpt-5.5, gemini/gemini-3.8-flash, ollama/qwen3-coder")
 		effort  = flag.String("effort", "", "reasoning effort: low, medium, high, xhigh, max")
-		mode    = flag.String("mode", "", "permission mode: default, accept-edits, plan, auto, yolo")
+		mode    = flag.String("mode", "", "permission mode: build, plan, chat, yolo")
 		resume  = flag.String("resume", "", "resume a session by id (or unique prefix)")
 		cont    = flag.Bool("c", false, "continue the most recent session in this directory")
 		fork    = flag.Bool("fork", false, "with -c or --resume: branch into a new session, leaving the original untouched")
@@ -73,13 +74,13 @@ func run() error {
 		debug   = flag.Bool("debug", false, "record this session's requests, responses and tool calls for `larik trace` (also $LARIK_DEBUG=1)")
 	)
 	var addons tools.Addons
-	flag.Func("tools", "optional tools: raw_output,lsp,mcp,notebook,memory,subagents,web,skills (or none)", func(value string) error {
+	flag.Func("tools", "optional tools: raw_output,lsp,mcp,notebook,memory,web,skills (or none)", func(value string) error {
 		var err error
 		addons, err = tools.ParseAddonList(value)
 		return err
 	})
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: larik [flags] [prompt]\n       larik serve [flags]   (HTTP + SSE API; see larik serve -h)\n"+
+		fmt.Fprintf(os.Stderr, "Usage: larik [flags] [prompt]\n       larik serve   (temporarily unavailable)\n"+
 			"       larik bench --models spec1,spec2,...  (compare models on small self-checking tasks; see larik bench -h)\n"+
 			"       larik trace [session]   (review a debug trace in the browser; see larik trace -h)\n"+
 			"       larik sessions [--all] [--json]   (sessions from every project; see larik sessions -h)\n"+

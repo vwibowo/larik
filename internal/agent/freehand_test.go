@@ -3,13 +3,10 @@ package agent
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
-	"larik/internal/checkpoint"
 	"larik/internal/llm"
 	"larik/internal/permission"
 	"larik/internal/session"
@@ -17,90 +14,23 @@ import (
 )
 
 func TestFreehandPlanBashAndUndo(t *testing.T) {
-	dir, configDir := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("original"), 0o600); err != nil {
-		t.Fatal(err)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file.txt")
+	os.WriteFile(path, []byte("original"), 0600)
+	p := &fakeProvider{script: []llm.Message{assistant(toolUse("read", "bash", `{"command":"cat file.txt"}`), toolUse("blocked", "bash", `{"command":"echo changed > file.txt"}`)), assistant(llm.TextBlock("plan"))}}
+	a := New(Options{Provider: p, Model: "m", Cwd: dir, Tools: CoreTools(nil), Perms: permission.NewChecker(permission.ModePlan, permission.Rules{}, dir)})
+	drain(a.Run(context.Background(), "plan a change"), PermissionReply{})
+	if got, _ := os.ReadFile(path); string(got) != "original" {
+		t.Fatal("plan changed the file")
 	}
-	for _, args := range [][]string{{"init", "-q"}, {"add", "tracked.txt"}} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	for path, instructions := range map[string]string{
-		filepath.Join(dir, "AGENTS.md"):       "Project instructions.",
-		filepath.Join(configDir, "AGENTS.md"): "Personal instructions.",
-	} {
-		if err := os.WriteFile(path, []byte(instructions), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	p := &fakeProvider{script: []llm.Message{
-		assistant(
-			toolUse("read", "read", `{"path":"tracked.txt"}`),
-			toolUse("blocked", "bash", `{"command":"printf banned > tracked.txt"}`),
-			toolUse("write", "write", `{"path":"other.txt","content":"banned"}`),
-		),
-		assistant(toolUse("plan", "exit_plan_mode", `{"plan":"Update the tracked file."}`)),
-		assistant(toolUse("approved", "bash", `{"command":"printf updated > tracked.txt"}`)),
-		assistant(toolUse("denied", "bash", `{"command":"printf bypassed > tracked.txt"}`)),
-		assistant(llm.TextBlock("done")),
-	}}
-	perms := permission.NewChecker(permission.ModePlan, permission.Rules{}, dir)
-	registry := FreehandTools(nil)
-	a := New(Options{
-		Freehand: true, Provider: p, Model: "m", Cwd: dir,
-		Tools: registry, System: BuildFreehandPrompt(dir, dir, configDir),
-		Perms: perms, Execution: tools.ExecTools,
-		Checkpoints: checkpoint.New(t.TempDir(), dir),
-	})
-
-	var asks []string
-	for ev := range a.Run(context.Background(), "change tracked.txt") {
-		if ev.Kind == EvPermission {
-			asks = append(asks, ev.ToolName)
-			ev.Reply <- PermissionReply{Allow: len(asks) <= 2, Mode: permission.ModeDefault}
-		}
-	}
-	if got := strings.Join(asks, ","); got != "exit_plan_mode,bash,bash" {
-		t.Errorf("permission prompts = %q", got)
-	}
-	for _, id := range []string{"blocked", "write", "denied"} {
-		if r := resultOf(p, id); !r.IsError {
-			t.Errorf("result for %s = %+v", id, r)
-		}
+	if a.Perms().Mode() != permission.ModePlan {
+		t.Fatal("model changed mode")
 	}
 	if r := resultOf(p, "read"); r.IsError || !strings.Contains(r.Content, "original") {
-		t.Errorf("plan-mode read = %+v", r)
+		t.Fatalf("read: %+v", r)
 	}
-	if got := a.Execution(); got != tools.ExecTools {
-		t.Errorf("execution = %s, want direct tools", got)
-	}
-	first := p.requests[0]
-	for _, req := range p.requests {
-		if req.System != first.System || !reflect.DeepEqual(req.Tools, first.Tools) {
-			t.Fatal("prompt prefix changed after Plan mode approval")
-		}
-	}
-	if !reflect.DeepEqual(first.Tools, registry.Specs()) {
-		t.Errorf("tools = %q, want %q", declaredNames(first.Tools), declaredNames(registry.Specs()))
-	}
-	if !strings.Contains(first.System, "Project instructions.") || !strings.Contains(first.System, "Personal instructions.") ||
-		strings.Contains(first.System, instructionsNote) || strings.Contains(first.System, "Using tools") {
-		t.Errorf("system prompt = %q", first.System)
-	}
-
-	path := filepath.Join(dir, "tracked.txt")
-	if b, err := os.ReadFile(path); err != nil || string(b) != "updated" {
-		t.Fatalf("file after run = %q, %v", b, err)
-	}
-	if _, err := a.Undo(); err != nil {
-		t.Fatal(err)
-	}
-	if b, err := os.ReadFile(path); err != nil || string(b) != "original" {
-		t.Fatalf("file after undo = %q, %v", b, err)
+	if r := resultOf(p, "blocked"); !r.IsError {
+		t.Fatal("write was not denied")
 	}
 }
 
@@ -118,12 +48,11 @@ func TestFreehandRecoversTruncatedBashOutputWithTokenSaverOff(t *testing.T) {
 		assistant(llm.TextBlock("done")),
 	}}
 	a := New(Options{
-		Freehand: true,
 		Cwd:      dir,
 		Model:    "m",
 		Provider: p,
-		Tools:    FreehandTools(tools.Addons{tools.AddonRawOutput}),
-		Perms:    permission.NewChecker(permission.ModeDefault, permission.Rules{}, dir),
+		Tools:    CoreTools(tools.Addons{tools.AddonRawOutput}),
+		Perms:    permission.NewChecker(permission.ModeBuild, permission.Rules{}, dir),
 		Session:  sess,
 	})
 	drain(a.Run(context.Background(), "inspect the middle of the long command's output"), PermissionReply{Allow: true})

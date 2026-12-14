@@ -211,6 +211,9 @@ func ScrubEnv(env, secret, passthrough []string) []string {
 	for _, entry := range env {
 		name, _, _ := strings.Cut(entry, "=")
 		upper := strings.ToUpper(name)
+		if upper == "BASH_ENV" || upper == "ENV" || strings.HasPrefix(upper, "BASH_FUNC_") {
+			continue
+		}
 		credential := slices.Contains(secret, name) || strings.HasSuffix(upper, "_API_KEY") ||
 			strings.HasSuffix(upper, "_AUTH_TOKEN") || strings.HasSuffix(upper, "_ACCESS_TOKEN")
 		if credential && !slices.Contains(passthrough, name) {

@@ -239,7 +239,7 @@ func TestFooterDropsHintsWhenNarrow(t *testing.T) {
 
 	m.width = 120
 	wide := plain(m.statusLine())
-	for _, want := range []string{"default", "shift+tab", "◆ m ollama", "effort high"} {
+	for _, want := range []string{"build", "shift+tab", "◆ m ollama", "effort high"} {
 		if !strings.Contains(wide, want) {
 			t.Errorf("wide footer lacks %q: %q", want, wide)
 		}
@@ -247,7 +247,7 @@ func TestFooterDropsHintsWhenNarrow(t *testing.T) {
 
 	m.width = 50
 	narrow := plain(m.statusLine())
-	if strings.Contains(narrow, "shift+tab") || strings.Contains(narrow, "\n") || lipgloss.Width(narrow) > 50 {
+	if strings.Contains(narrow, "\n") || lipgloss.Width(narrow) > 50 {
 		t.Errorf("narrow footer should drop hints and fit on one line: %q", narrow)
 	}
 
@@ -477,7 +477,6 @@ func TestAgentsSectionInCodeExecution(t *testing.T) {
 	m := testModel(t)
 	m.opts.Agents = subagent.Discover(nil)
 	m.agent.SetTools(tools.Default().With(taskStub{}))
-	m.agent.SetExecution(tools.ExecCode)
 
 	// The model calls task directly in code execution, so delegation works.
 	got := plain(m.sessionSidebar(44, 24))

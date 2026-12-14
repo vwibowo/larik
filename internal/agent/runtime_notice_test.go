@@ -22,7 +22,7 @@ func (noticeRuntime) Run(_ context.Context, req llm.AgentRuntimeRequest) (<-chan
 }
 
 func TestRuntimeNoticeIsForwardedWithoutRewritingConversation(t *testing.T) {
-	a, _, _ := setup(t, permission.ModeDefault)
+	a, _, _ := setup(t, permission.ModeBuild)
 	a.opts.Runtime = noticeRuntime{}
 	seen := false
 	for _, e := range drain(a.Run(context.Background(), "go"), PermissionReply{}) {

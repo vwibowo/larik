@@ -30,6 +30,7 @@ require (
 	golang.org/x/term v0.48.0
 	google.golang.org/genai v1.81.0
 	gopkg.in/yaml.v3 v3.0.1
+	mvdan.cc/sh/v3 v3.15.0
 	modernc.org/sqlite v1.64.0
 )
 

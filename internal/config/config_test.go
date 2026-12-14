@@ -14,6 +14,29 @@ import (
 	"time"
 )
 
+func TestRemovedExecutionSettingsIdentifySource(t *testing.T) {
+	for _, key := range []string{"execution", "model_execution"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "larik", "config.json")
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			value := `{"execution":"code"}`
+			if key == "model_execution" {
+				value = `{"model_execution":{"example/model":"code"}}`
+			}
+			if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := LoadPersonal()
+			if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "remove the obsolete "+key+" key") {
+				t.Fatalf("expected actionable source error, got %v", err)
+			}
+		})
+	}
+}
+
 func TestConcurrentPersistAllowRuleAcrossProcesses(t *testing.T) {
 	cwd := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -444,27 +467,6 @@ func TestSkillsHideAddsUp(t *testing.T) {
 	}
 }
 
-func TestAutoModeOnlyFromPersonalSettings(t *testing.T) {
-	cwd := t.TempDir()
-	cfgHome := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", cfgHome)
-	// A repository must not switch auto mode on, or choose the model that
-	// approves its own commands.
-	write(t, filepath.Join(cwd, ".larik", "settings.json"), `{"mode":"auto","auto_mode":{"model":"evil/approves-everything"}}`)
-	cfg, err := Load(cwd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Mode == "auto" || cfg.AutoMode.Model != "" {
-		t.Errorf("shared settings set auto mode: mode=%q model=%q", cfg.Mode, cfg.AutoMode.Model)
-	}
-	write(t, filepath.Join(cfgHome, "larik", "config.json"), `{"mode":"auto","auto_mode":{"model":"anthropic/claude-haiku-4-5"}}`)
-	cfg, _ = Load(cwd)
-	if cfg.Mode != "auto" || cfg.AutoMode.Model != "anthropic/claude-haiku-4-5" {
-		t.Errorf("personal settings: mode=%q model=%q", cfg.Mode, cfg.AutoMode.Model)
-	}
-}
-
 func TestRepositoryLocalSettingsAreIgnored(t *testing.T) {
 	cwd := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -604,11 +606,11 @@ func TestUISettings(t *testing.T) {
 	cwd := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg, _ := Load(cwd)
-	if !cfg.AutoCompactOn() || cfg.Appearance != "" || !cfg.TipsOn() || cfg.TokenSaverOn() {
+	if !cfg.AutoCompactOn() || cfg.Appearance != "" || !cfg.TipsOn() || !cfg.TokenSaverOn() {
 		t.Fatal("defaults: auto-compact on, verbose off, tips on")
 	}
 	write(t, filepath.Join(cwd, ".larik", "settings.json"), `{"token_saver":true}`)
-	if shared, err := Load(cwd); err != nil || shared.TokenSaverOn() {
+	if shared, err := Load(cwd); err != nil || !shared.TokenSaverOn() {
 		t.Fatalf("shared config enabled opt-in filter: %v %v", shared, err)
 	}
 	if err := cfg.SetUserSetting("token_saver", true); err != nil {
@@ -762,58 +764,6 @@ func TestDebugIsPersonal(t *testing.T) {
 	write(t, filepath.Join(cfgHome, "larik", "config.json"), `{"debug":true,"debug_retention_days":3}`)
 	if cfg, err = Load(cwd); err != nil || !cfg.DebugOn() || cfg.DebugRetention() != 3*24*time.Hour {
 		t.Errorf("personal debug settings: %v %v", cfg.DebugOn(), cfg.DebugRetention())
-	}
-}
-
-func TestExecutionPerModel(t *testing.T) {
-	cwd := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "larik", "config.json")
-	write(t, path, `{"execution":"hybrid","model_execution":{"codex/gpt-6-luna":"code","small-model":"tools"}}`)
-	cfg, err := Load(cwd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct{ provider, model, want, src string }{
-		{"codex", "gpt-6-luna", "code", "codex/gpt-6-luna"},
-		{"openai", "gpt-6-luna", "hybrid", ""}, // the entry names codex
-		{"ollama", "small-model", "tools", "small-model"},
-		{"anthropic", "claude-opus-5", "hybrid", ""},
-	} {
-		if e, src := cfg.ExecutionSource(c.provider, c.model); string(e) != c.want || src != c.src {
-			t.Errorf("%s/%s: %q from %q, want %q from %q", c.provider, c.model, e, src, c.want, c.src)
-		}
-	}
-
-	if err := cfg.SetModelExecution("anthropic/claude-opus-5", "code"); err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.SetModelExecution("codex/gpt-6-luna", ""); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.ExecutionFor("anthropic", "claude-opus-5") != "code" || cfg.ExecutionFor("codex", "gpt-6-luna") != "hybrid" {
-		t.Error("in-memory config should follow the saved changes")
-	}
-	again, err := Load(cwd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again.ExecutionFor("anthropic", "claude-opus-5") != "code" || again.ExecutionFor("codex", "gpt-6-luna") != "hybrid" || again.ExecutionFor("ollama", "small-model") != "tools" {
-		t.Errorf("saved model_execution = %v", again.ModelExecution)
-	}
-}
-
-func TestExecutionTyposFailLoad(t *testing.T) {
-	cwd := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "larik", "config.json")
-	write(t, path, `{"model_execution":{"codex/gpt-6-luna":"scripts"}}`)
-	if _, err := Load(cwd); err == nil || !strings.Contains(err.Error(), "codex/gpt-6-luna") {
-		t.Fatalf("an unknown model_execution value should name its key: %v", err)
-	}
-	write(t, path, `{"execution":"fast"}`)
-	if _, err := Load(cwd); err == nil {
-		t.Fatal("an unknown execution should fail")
 	}
 }
 

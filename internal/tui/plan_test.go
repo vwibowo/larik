@@ -36,16 +36,16 @@ func TestPlanPrompt(t *testing.T) {
 	}
 
 	out := plain(printed(m.handlePermissionKey(tea.KeyPressMsg{Code: 'y', Text: "y"})))
-	if r := <-reply; !r.Allow || r.Mode != permission.ModeAcceptEdits || r.Always {
+	if r := <-reply; !r.Allow || r.Mode != permission.ModeBuild || r.Always {
 		t.Fatalf("y: %+v", r)
 	}
-	if !strings.Contains(out, "plan approved") || !strings.Contains(out, "accept edits") {
+	if !strings.Contains(out, "plan approved") || !strings.Contains(out, "build") {
 		t.Errorf("confirmation %q", out)
 	}
 
 	m.handleEvent(planPrompt(reply))
 	m.handlePermissionKey(tea.KeyPressMsg{Code: '2', Text: "2"})
-	if r := <-reply; !r.Allow || r.Mode != permission.ModeDefault {
+	if r := <-reply; !r.Allow || r.Mode != permission.ModeBuild {
 		t.Fatalf("2: %+v", r)
 	}
 

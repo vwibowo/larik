@@ -32,7 +32,7 @@ func gitRepo(t *testing.T) string {
 // worktreeParent runs a parent whose child, in a worktree, performs
 // childCall once and then reports.
 func worktreeParent(t *testing.T, repo, childCall string, taskInput string) (*funcProvider, []agent.Event, string) {
-	return worktreeParentMode(t, repo, childCall, taskInput, permission.ModeAcceptEdits)
+	return worktreeParentMode(t, repo, childCall, taskInput, permission.ModeBuild)
 }
 
 func worktreeParentMode(t *testing.T, repo, childCall string, taskInput string, mode permission.Mode) (*funcProvider, []agent.Event, string) {

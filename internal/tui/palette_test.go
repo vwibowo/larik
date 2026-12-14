@@ -32,7 +32,7 @@ func testModel(t *testing.T) *model {
 		Model:       "m",
 		Cwd:         dir,
 		Tools:       tools.Default(),
-		Perms:       permission.NewChecker(permission.ModeDefault, permission.Rules{}, dir),
+		Perms:       permission.NewChecker(permission.ModeBuild, permission.Rules{}, dir),
 		Session:     sess,
 		Checkpoints: checkpoint.New(filepath.Join(dir, "ckpt"), dir),
 	})
@@ -156,14 +156,14 @@ func TestPaletteEscHidesUntilInputChanges(t *testing.T) {
 func TestModePickerListsYolo(t *testing.T) {
 	m := testModel(t)
 	m.openModePicker()
-	if n := len(m.modePick.items); n != 5 {
-		t.Fatalf("want all 5 modes, got %d", n)
+	if n := len(m.modePick.items); n != 4 {
+		t.Fatalf("want all 4 modes, got %d", n)
 	}
-	if it, _ := m.modePick.selected(); it.value != permission.ModeDefault {
+	if it, _ := m.modePick.selected(); it.value != permission.ModeBuild {
 		t.Fatalf("cursor should start on the current mode, got %v", it.value)
 	}
 	m.Update(press(tea.KeyEscape))
-	if m.modePick != nil || m.agent.Perms().Mode() != permission.ModeDefault {
+	if m.modePick != nil || m.agent.Perms().Mode() != permission.ModeBuild {
 		t.Fatal("esc should close without changing the mode")
 	}
 }

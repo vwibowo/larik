@@ -24,7 +24,7 @@ func TestFreehandHeadlessCLI(t *testing.T) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	config := fmt.Sprintf(`{"providers":{"openai":{"api_key":"test","base_url":%q}},"execution":"code"}`, srv.URL)
+	config := fmt.Sprintf(`{"providers":{"openai":{"api_key":"test","base_url":%q}},"execution":"tools"}`, srv.URL)
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -67,11 +67,11 @@ func TestFreehandHeadlessCLI(t *testing.T) {
 					t.Errorf("Bash advertises a removed argument: %s", tool.Parameters)
 				}
 			}
-			want := append([]string{"bash", "read", "grep", "glob", "ask_user", "exit_plan_mode"}, tc.extra...)
+			want := append([]string{"bash", "task", "context", "ask_user"}, tc.extra...)
 			if !slices.Equal(names, want) {
 				t.Fatalf("tools = %v, want %v", names, want)
 			}
-			if !strings.Contains(req.Instructions, "Use bash") ||
+			if !strings.Contains(req.Instructions, "Use Bash") ||
 				strings.Contains(req.Instructions, "How to work:") {
 				t.Errorf("system prompt = %q", req.Instructions)
 			}

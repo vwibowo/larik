@@ -13,7 +13,7 @@ import (
 )
 
 func TestTraceRecordsATurn(t *testing.T) {
-	a, _, dir := setup(t, permission.ModeDefault,
+	a, _, dir := setup(t, permission.ModeBuild,
 		assistant(toolUse("c1", "write", `{"path":"a.txt","content":"hi"}`)),
 		assistant(llm.TextBlock("done")),
 	)
@@ -45,7 +45,7 @@ func TestTraceRecordsATurn(t *testing.T) {
 		t.Errorf("response: %+v", recs[3])
 	}
 	perm := recs[4].Data.(map[string]any)
-	if perm["decision"] != "allow" || perm["tool"] != "write" {
+	if perm["decision"] != "allow (rules or mode)" || perm["tool"] != "write" {
 		t.Errorf("permission: %v", perm)
 	}
 	second := recs[7].Data.(map[string]any)
@@ -58,7 +58,7 @@ func TestTraceRecordsATurn(t *testing.T) {
 }
 
 func TestSubagentTracesInItsOwnLane(t *testing.T) {
-	a, _, dir := setup(t, permission.ModeDefault)
+	a, _, dir := setup(t, permission.ModeBuild)
 	rec, _ := trace.Open(filepath.Join(dir, "t.trace"))
 	defer rec.Close()
 	a.SetTrace(rec.Tracer())

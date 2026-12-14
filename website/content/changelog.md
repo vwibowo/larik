@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+## v3.0.0
+
+<p class="release-meta"><time datetime="2026-12-14">December 14, 2026</time></p>
+
+### Changed
+
+- Startup errors for obsolete execution settings now identify the configuration file and key to remove.
+
+- Replaced the agent runtime with four default tools and Build, Plan, Chat, and Yolo modes. Bash uses syntax inspection, model-selected deadlines, default output compression, and durable session approvals.
+- Added editable active context with immutable history, validated replay, recent-history retention, and 85% automatic compaction.
+- Added default parallel task supervision with dirty-parent worktree snapshots and reviewed integration without automatic commits.
+- Made MCP connections lazy, added `larik web search/fetch`, removed execution profiles and automatic approval classifiers, and temporarily disabled `larik serve`.
+
+
 ## v2.0.1
 
 <p class="release-meta"><time datetime="2026-12-14">December 14, 2026</time></p>

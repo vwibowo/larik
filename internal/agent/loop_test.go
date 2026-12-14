@@ -62,7 +62,7 @@ func TestMainAgentIsWarnedNotStopped(t *testing.T) {
 		script = append(script, assistant(toolUse("t", "glob", `{"pattern":"*.none"}`)))
 	}
 	script = append(script, assistant(llm.TextBlock("done")))
-	a, _, _ := setup(t, permission.ModeDefault, script...)
+	a, _, _ := setup(t, permission.ModeBuild, script...)
 	var stop string
 	for _, e := range drain(a.Run(context.Background(), "go"), PermissionReply{Allow: true}) {
 		if e.Kind == EvDone {
@@ -97,13 +97,13 @@ func loopRun(t *testing.T, mode permission.Mode, unattended bool) (stop string, 
 }
 
 func TestRootAgentLoopGuard(t *testing.T) {
-	if stop, _ := loopRun(t, permission.ModeDefault, true); stop != "loop" {
+	if stop, _ := loopRun(t, permission.ModeBuild, true); stop != "loop" {
 		t.Errorf("unattended: stop = %q, want loop", stop)
 	}
 	if stop, _ := loopRun(t, permission.ModeYolo, false); stop != "loop" {
 		t.Errorf("yolo: stop = %q, want loop", stop)
 	}
-	stop, notices := loopRun(t, permission.ModeDefault, false)
+	stop, notices := loopRun(t, permission.ModeBuild, false)
 	if stop != string(llm.StopEnd) {
 		t.Errorf("interactive: stop = %q; the user can interrupt, so the turn continues", stop)
 	}
@@ -124,7 +124,7 @@ func TestAuthorizationDecisionsAreLogged(t *testing.T) {
 	}
 	defer sess.Close()
 	a := New(Options{Provider: fp, Model: "m", Cwd: dir, Tools: tools.Default(), Session: sess,
-		Perms: permission.NewChecker(permission.ModeDefault, permission.Rules{Deny: []string{"write(b.txt)"}}, dir)})
+		Perms: permission.NewChecker(permission.ModeBuild, permission.Rules{Deny: []string{"write(b.txt)"}}, dir)})
 	drain(a.Run(context.Background(), "go"), PermissionReply{Allow: true})
 
 	data, err := os.ReadFile(sess.Path)
@@ -144,7 +144,7 @@ func TestAuthorizationDecisionsAreLogged(t *testing.T) {
 	if _, ok := got["r1"]; ok {
 		t.Error("a read-only call allowed by mode has no decision worth logging")
 	}
-	if got["w1"] != "allow" {
+	if got["w1"] != "allow (rules or mode)" {
 		t.Errorf("approved write: %q", got["w1"])
 	}
 	if got["w2"] != "deny (rule)" {
@@ -170,7 +170,7 @@ func (r *recorder) Observe(from Origin, e Event) {
 }
 
 func TestObserverSeesEventsButNotDeltas(t *testing.T) {
-	a, _, _ := setup(t, permission.ModeDefault,
+	a, _, _ := setup(t, permission.ModeBuild,
 		assistant(toolUse("t1", "glob", `{"pattern":"*.none"}`)), assistant(llm.TextBlock("done")))
 	r := &recorder{}
 	a.opts.Observer = r
@@ -203,7 +203,7 @@ func TestObserverSeesEventsButNotDeltas(t *testing.T) {
 }
 
 func TestSubagentEventsCarryTheirOrigin(t *testing.T) {
-	parent, _, _ := setup(t, permission.ModeDefault)
+	parent, _, _ := setup(t, permission.ModeBuild)
 	r := &recorder{}
 	parent.opts.Observer = r
 	child := parent.Spawn(SpawnOptions{Type: "worker", Label: "worker: x", TraceParent: "task-7",

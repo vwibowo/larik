@@ -141,7 +141,7 @@ func TestExploreSubagent(t *testing.T) {
 		}
 		return llm.Message{Blocks: []llm.Block{use("p1", "task", `{"description":"find package","prompt":"Where is the package clause?","subagent_type":"explore"}`)}}
 	}
-	a, dir, sess := newParent(t, fp, permission.ModeDefault)
+	a, dir, sess := newParent(t, fp, permission.ModeBuild)
 	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644)
 
 	evs := drain(a.Run(context.Background(), "find the package clause"), false)
@@ -216,7 +216,7 @@ func TestParallelSubagentsAndPermissions(t *testing.T) {
 			use("p2", "task", `{"description":"two","prompt":"job 2","subagent_type":"general-purpose"}`),
 		}}
 	}
-	a, dir, _ := newParent(t, fp, permission.ModeDefault)
+	a, dir, _ := newParent(t, fp, permission.ModeBuild)
 
 	start := time.Now()
 	evs := drain(a.Run(context.Background(), "run both jobs"), true)
@@ -389,7 +389,7 @@ func TestChildDoneIsReported(t *testing.T) {
 			use("p2", "task", `{"description":"two","prompt":"do two","subagent_type":"explore"}`),
 		}}
 	}
-	a, _, _ := newParent(t, fp, permission.ModeDefault)
+	a, _, _ := newParent(t, fp, permission.ModeBuild)
 	task, _ := a.Tools().Get(ToolName)
 	var mu sync.Mutex
 	var done []string

@@ -37,7 +37,7 @@ func deferredAgent(t *testing.T, mode permission.Mode, rules permission.Rules, s
 
 func TestCallToolRunsTheDeferredToolUnderItsOwnName(t *testing.T) {
 	call := `{"tool":"mcp__tracker__create_issue","arguments":{"title":"Bug"}}`
-	a, fp, ran := deferredAgent(t, permission.ModeDefault, permission.Rules{},
+	a, fp, ran := deferredAgent(t, permission.ModeBuild, permission.Rules{},
 		assistant(toolUse("1", tools.CallToolName, call)),
 		assistant(llm.TextBlock("done")))
 	evs := drain(a.Run(context.Background(), "file it"), PermissionReply{Allow: true})
@@ -70,14 +70,14 @@ func TestCallToolRunsTheDeferredToolUnderItsOwnName(t *testing.T) {
 func TestCallToolFollowsTheToolsRules(t *testing.T) {
 	call := `{"tool":"mcp__tracker__create_issue","arguments":{}}`
 	// A deny rule on the server blocks it through the wrapper too.
-	a, _, ran := deferredAgent(t, permission.ModeYolo, permission.Rules{Deny: []string{"mcp__tracker"}},
+	a, _, ran := deferredAgent(t, permission.ModeBuild, permission.Rules{Deny: []string{"mcp__tracker"}},
 		assistant(toolUse("1", tools.CallToolName, call)), assistant(llm.TextBlock("ok")))
 	drain(a.Run(context.Background(), "go"), PermissionReply{})
 	if res := lastToolResult(t, a); len(*ran) != 0 || !res.IsError || !strings.Contains(res.Content, "denied by rule") || res.Name != tools.CallToolName {
 		t.Errorf("a deny rule on the tool should hold: ran=%v %+v", *ran, res)
 	}
 	// An allow rule lets it run without asking.
-	a, _, ran = deferredAgent(t, permission.ModeDefault, permission.Rules{Allow: []string{"mcp__tracker__create_issue"}},
+	a, _, ran = deferredAgent(t, permission.ModeBuild, permission.Rules{Allow: []string{"mcp__tracker__create_issue"}},
 		assistant(toolUse("1", tools.CallToolName, call)), assistant(llm.TextBlock("ok")))
 	if evs := drain(a.Run(context.Background(), "go"), PermissionReply{}); len(permissionEvents(evs)) != 0 || len(*ran) != 1 {
 		t.Errorf("an allow rule on the tool should apply: ran=%v", *ran)
@@ -90,7 +90,7 @@ func TestCallToolFollowsTheToolsRules(t *testing.T) {
 		t.Error("plan mode should block the deferred tool")
 	}
 	// An unknown name is an error for the model to fix, not a crash.
-	a, _, _ = deferredAgent(t, permission.ModeYolo, permission.Rules{},
+	a, _, _ = deferredAgent(t, permission.ModeBuild, permission.Rules{},
 		assistant(toolUse("1", tools.CallToolName, `{"tool":"mcp__tracker__nope","arguments":{}}`)), assistant(llm.TextBlock("ok")))
 	drain(a.Run(context.Background(), "go"), PermissionReply{})
 	if res := lastToolResult(t, a); !res.IsError || !strings.Contains(res.Content, "tool_search") {
@@ -149,7 +149,7 @@ func TestCallToolRejectsMalformedArgumentsBeforeAsking(t *testing.T) {
 	dir := t.TempDir()
 	a := New(Options{Provider: fp, Model: "m", Cwd: dir,
 		Tools: tools.NewRegistry().Defer(strictTool{remoteTool{&ran}}),
-		Perms: permission.NewChecker(permission.ModeDefault, permission.Rules{}, dir)})
+		Perms: permission.NewChecker(permission.ModeBuild, permission.Rules{}, dir)})
 	evs := drain(a.Run(context.Background(), "file it"), PermissionReply{Allow: true})
 
 	if len(permissionEvents(evs)) != 0 {

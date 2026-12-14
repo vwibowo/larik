@@ -23,13 +23,9 @@ func TestCredentialReadDeniedInEveryExecutionMode(t *testing.T) {
 			}
 			input, _ := json.Marshal(map[string]string{"path": secret})
 			call := toolUse("read-secret", "read", string(input))
-			if mode != tools.ExecTools {
-				code := `try { console.log(tools.read(` + string(input) + `)); } catch(e) { console.log(String(e)); }`
-				script, _ := json.Marshal(map[string]string{"code": code})
-				call = toolUse("script", "run_code", string(script))
-			}
+
 			provider := &fakeProvider{script: []llm.Message{assistant(call), assistant(llm.TextBlock("done"))}}
-			a := New(Options{Provider: provider, Model: "m", Cwd: dir, Tools: tools.Default(), Execution: mode, SecretPaths: []string{secret}, Perms: permission.NewChecker(permission.ModeYolo, permission.Rules{}, dir)})
+			a := New(Options{Provider: provider, Model: "m", Cwd: dir, Tools: tools.Default(), SecretPaths: []string{secret}, Perms: permission.NewChecker(permission.ModeYolo, permission.Rules{}, dir)})
 			denied := false
 			for _, e := range drain(a.Run(context.Background(), "read the file"), PermissionReply{}) {
 				if strings.Contains(e.Output, "PRIVATE_TOKEN") {

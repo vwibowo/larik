@@ -24,7 +24,7 @@ func TestBudgetWarnsThenStops(t *testing.T) {
 	for range 10 {
 		script = append(script, assistant(toolUse("t", "glob", `{"pattern":"*"}`)))
 	}
-	a, _, _ := setup(t, permission.ModeDefault, script...)
+	a, _, _ := setup(t, permission.ModeBuild, script...)
 	a.opts.Budget = func() (float64, float64) { return 0.25, 0.5 }
 
 	evs := drain(a.Run(context.Background(), "loop"), PermissionReply{Allow: true})
@@ -60,7 +60,7 @@ func TestBudgetWarnsThenStops(t *testing.T) {
 
 func TestSubagentSpendCountsAgainstParentBudget(t *testing.T) {
 	pricedModel(t, "m", 1000, 0)
-	parent, _, _ := setup(t, permission.ModeDefault)
+	parent, _, _ := setup(t, permission.ModeBuild)
 	parent.opts.Budget = func() (float64, float64) { return 0.15, 0.8 }
 	parent.AddUsage("m", llm.Usage{Input: 200}) // $0.20 already spent by another subagent
 
@@ -93,7 +93,7 @@ func (switching) Stream(_ context.Context, req llm.Request) iter.Seq2[llm.Stream
 func TestFallbackNoticeAndUsageByServingModel(t *testing.T) {
 	pricedModel(t, "m", 1000, 0)
 	pricedModel(t, "cheap", 10, 0)
-	a, _, _ := setup(t, permission.ModeDefault)
+	a, _, _ := setup(t, permission.ModeBuild)
 	a.opts.Provider = switching{}
 
 	evs := drain(a.Run(context.Background(), "hi"), PermissionReply{})
@@ -118,7 +118,7 @@ func TestFallbackNoticeAndUsageByServingModel(t *testing.T) {
 }
 
 func TestCompactUsesCompactRole(t *testing.T) {
-	a, main, _ := setup(t, permission.ModeDefault,
+	a, main, _ := setup(t, permission.ModeBuild,
 		assistant(llm.TextBlock("one")), assistant(llm.TextBlock("two")))
 	drain(a.Run(context.Background(), "first"), PermissionReply{})
 	drain(a.Run(context.Background(), "second"), PermissionReply{})
@@ -126,7 +126,7 @@ func TestCompactUsesCompactRole(t *testing.T) {
 	summarizer := &fakeProvider{script: []llm.Message{{Role: llm.RoleAssistant, Model: "small", Blocks: []llm.Block{llm.TextBlock("<summary>short</summary>")}}}}
 	a.opts.CompactWith = func() (llm.Provider, string) { return summarizer, "small" }
 	summary, _, err := a.Compact(context.Background(), nil)
-	if err != nil || summary != "short" {
+	if err != nil || !strings.HasPrefix(summary, "short") {
 		t.Fatalf("summary %q err %v", summary, err)
 	}
 	if len(summarizer.requests) != 1 || summarizer.requests[0].Model != "small" || len(main.requests) != 2 {
@@ -148,7 +148,7 @@ func TestTokenBudgetWarnsThenStopsIncludingSubagents(t *testing.T) {
 	for range 10 {
 		script = append(script, assistant(toolUse("t", "glob", `{"pattern":"*"}`)))
 	}
-	a, _, _ := setup(t, permission.ModeDefault, script...) // each request is 110 tokens
+	a, _, _ := setup(t, permission.ModeBuild, script...) // each request is 110 tokens
 	a.opts.TokenBudget = func() (int64, float64) { return 250, 0.5 }
 
 	var notices, errs []string
@@ -177,7 +177,7 @@ func TestTokenBudgetWarnsThenStopsIncludingSubagents(t *testing.T) {
 	}
 
 	// Tokens spent by other subagents count against the parent's cap.
-	parent, _, _ := setup(t, permission.ModeDefault)
+	parent, _, _ := setup(t, permission.ModeBuild)
 	parent.opts.TokenBudget = func() (int64, float64) { return 100, 0.8 }
 	parent.AddUsage("m", llm.Usage{Input: 150})
 	child := parent.Spawn(SpawnOptions{Type: "worker", Provider: &fakeProvider{script: []llm.Message{assistant(llm.TextBlock("hi"))}}, Model: "m", Tools: tools.NewRegistry()})

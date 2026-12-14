@@ -18,7 +18,7 @@ import (
 	"larik/internal/textutil"
 )
 
-var modeCycle = []permission.Mode{permission.ModeDefault, permission.ModeAcceptEdits, permission.ModeAuto, permission.ModePlan}
+var modeCycle = []permission.Mode{permission.ModeBuild, permission.ModePlan, permission.ModeChat}
 
 func (m *model) sttLanguageCommand(arg string, info, fail func(string) tea.Cmd) tea.Cmd {
 	if m.opts.Config == nil {
@@ -211,8 +211,6 @@ func (m *model) command(line string) tea.Cmd {
 		}
 		return m.setMode(md)
 
-	case "/execution":
-		return m.executionCommand(arg)
 	case "/sampling":
 		return m.samplingCommand(arg)
 
@@ -600,7 +598,7 @@ func (m *model) tasksCommand(args []string, info, fail func(string) tea.Cmd) tea
 	}
 	tasks := m.agent.BackgroundTasks()
 	if len(tasks) == 0 {
-		return info("no background tasks (the model starts them with task(run_in_background: true))")
+		return info("no background tasks (the model starts them with task(background: true))")
 	}
 	var b strings.Builder
 	for _, t := range tasks {

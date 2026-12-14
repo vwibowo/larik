@@ -1,5 +1,6 @@
 # Larik
 
+
 A terminal coding agent written in Go with a [Bubble Tea](https://github.com/charmbracelet/bubbletea) UI. It works with Anthropic, OpenAI, Google Gemini, and OpenAI-compatible endpoints including NVIDIA NIM, OpenRouter, Ollama, Groq, DeepSeek, xAI, Mistral, Together, and LM Studio. Models can call tools one step at a time or write short scripts that call them (see [Execution](#execution)).
 
 ## Quick start
@@ -190,7 +191,7 @@ Then you can adjust each role, add fallbacks and set a budget. The result is sav
 - **Budget:** Larik warns once at `warn_at` (default 80%) and stops before the next request once the session, subagents included, has spent `session_usd`. Raise it with `/routing budget=5`. Local and plan-included models count as free, so `session_tokens` (`/routing tokens=2000000`) caps them too: it counts every token the session and its subagents sent and received, cache reads included, warns at the same fraction and stops before the next request. These checks also apply before compaction, overflow retries and Claude Code CLI runtime passes; runtime usage is retained on resume. Caps are admission limits, not reservations: requests already in flight, concurrent subagents, or a whole CLI-runtime pass can overshoot before usage is reported. A shared project file can lower either cap but never raise it.
 - **Comparing models before you trust one:** `larik bench --models worker,anthropic/claude-haiku-4-5,ollama/qwen3-coder` runs small, self-checking tasks against each model in its own throwaway directory, then reports pass/fail, cost, time, tokens, peak context, malformed tool calls and runs that stopped without finishing — no separate judge model. Coding tasks use `go test` or an exact expected file. Three of them have a shortcut — a change that makes the visible test pass without doing what was asked — and are checked by tests the model never sees: `fix-without-overfitting` (a one-case test that a +1 satisfies), `fix-at-the-source` (a parser bug that surfaces in one of its callers, where a local workaround is shortest) and `follow-conventions` (an easy fix, where the project's `AGENTS.md` also asks for a changelog entry the prompt doesn't mention). They are where models and harness variants differ when the easy tasks all pass. The `persistent-script-state` task requires `hybrid` and `code` models to carry an aggregate through `store` and `load` in two separate scripts (and has an ordinary-tools fallback), so persistent script state is measured rather than only unit-tested. The `compaction-retention` task forces a fixed synthetic project conversation through compaction, mechanically checks ten decisions, identifiers, constraints and next steps in the summary, then requires an exact JSON recovery answer from the compacted context; its row also reports retained facts and estimated context freed. It deliberately sends the same input to every model, so it compares summary quality rather than behavior at each model's different context-window limit. Select it alone with `--tasks compaction-retention`; in `--models`, `main` means the configured primary model, alongside roles such as `compact` and `worker`. Every run also counts the calls the model formed so badly they never reached a tool — truncated or unparseable arguments, arguments a tool's schema rejects, a tool that doesn't exist — broken down by kind, with the share of all calls in the per-model summary. A pass rate hides this: a model that fumbles a third of its calls and retries still passes, only slower and for more tokens. A call the tool actually ran, or that a permission check refused, is not counted — the metric measures the model, not the task.
 
-Alongside it, runs the model ended by talking instead of acting are reported as "stopped without finishing", or "answered without calling a tool" when it made no call at all. This is the other way tool calling fails, and the more common one: the model never commits to a call rather than emitting a broken one. The two counts are independent, and a weak model often shows nothing malformed while failing every run this way. A passing run also ends in prose — that is how an agent reports it is done — so only unfinished work counts, and a timeout, the turn cap or the loop guard are not counted at all, since none of them is the model choosing to stop. `--as worker --execution tools,hybrid,code` runs each subagent setting side by side, `--harness none,./terse,./strict` compares harness variants — directories laid out like `~/.config/larik`, whose `AGENTS.md` becomes the global instructions and whose `skills/` supplies the skills index when selected, so you can test a prompt or skill change before adopting it (`none` is the default empty one and `personal` your own instructions and skills; rows are named after each directory), `--as worker` runs each task the way that role's subagent runs it — its agent prompt, only its tools, its `role_options` turn cap and context setting — so you see how a cheap model does in the job it will actually have, and `--context full,minimal` compares the `minimal` setting against the full one (pair it with `--harness personal` for the difference to show). Under `--as`, a minimal-context subagent gets neither the harness's instructions nor its skills index, so those rows run the same prompt under every harness and are marked `unseen`: compare harnesses on the full rows, and read the minimal ones as how much runs vary on their own. `--as explore` runs only the tasks a read-only agent can answer in its reply. `--runs 3` repeats each task and adds a table of medians and ranges, and `--keep-failed` keeps a failed run's directory with its transcript and every tool call (scripts' included) so you can see why. A run that ended on an error, such as a rate limit or a provider outage, shows the provider's message, and its kept transcript ends with it. Use it to see whether a role you're about to add is actually good enough, not just cheap, and which [execution setting](#execution) suits it. See `larik bench -h`.
+Alongside it, runs the model ended by talking instead of acting are reported as "stopped without finishing", or "answered without calling a tool" when it made no call at all. This is the other way tool calling fails, and the more common one: the model never commits to a call rather than emitting a broken one. The two counts are independent, and a weak model often shows nothing malformed while failing every run this way. A passing run also ends in prose — that is how an agent reports it is done — so only unfinished work counts, and a timeout, the turn cap or the loop guard are not counted at all, since none of them is the model choosing to stop. `--as worker` exercises a worker role, `--harness none,./terse,./strict` compares harness variants — directories laid out like `~/.config/larik`, whose `AGENTS.md` becomes the global instructions and whose `skills/` supplies the skills index when selected, so you can test a prompt or skill change before adopting it (`none` is the default empty one and `personal` your own instructions and skills; rows are named after each directory), `--as worker` runs each task the way that role's subagent runs it — its agent prompt, only its tools, its `role_options` turn cap and context setting — so you see how a cheap model does in the job it will actually have, and `--context full,minimal` compares the `minimal` setting against the full one (pair it with `--harness personal` for the difference to show). Under `--as`, a minimal-context subagent gets neither the harness's instructions nor its skills index, so those rows run the same prompt under every harness and are marked `unseen`: compare harnesses on the full rows, and read the minimal ones as how much runs vary on their own. `--as explore` runs only the tasks a read-only agent can answer in its reply. `--runs 3` repeats each task and adds a table of medians and ranges, and `--keep-failed` keeps a failed run's directory with its transcript and every tool call (scripts' included) so you can see why. A run that ended on an error, such as a rate limit or a provider outage, shows the provider's message, and its kept transcript ends with it. Use it to see whether a role you're about to add is actually good enough, not just cheap, with the same [Bash interface](#execution). See `larik bench -h`.
 - **Compaction:** the `compact` role is usually best left unset. With prompt caching, the main model re-reads the conversation at the cache price (for Opus, $0.50 per million tokens), which can cost less than a cheap model reading it all uncached.
 - **Measuring the result:** `/cost` reports delegated task count, the subagents' token and cost share, and—when prices are known—an estimated saving from pricing the same tokens on the main model. That estimate is directional: a direct run might use a different number of tokens because each subagent starts with a fresh context and the main model must review its result. Delegating one read or one tiny edit can cost more; broad searches and repetitive work are where routing usually pays off.
 - **Quick edits:** `/routing policy=aggressive`, `/routing worker=groq/llama-4-scout`, `/routing explore=` (back to the main model), `/routing budget=` (no cap), `/routing tokens=` (no token cap).
@@ -303,7 +304,7 @@ fi
 
 ### Composer
 
-- **`@` mentions.** Typing `@` opens a file picker over the project (it follows `.gitignore` in a git repository). `↑/↓` chooses, `tab` or `enter` inserts, and picking a folder lets you go into it. When you send the prompt, each `@path` is attached. A file is attached with line numbers and counts as read, so the model can edit it straight away. `@path#L10-40` attaches only those lines, `@folder/` attaches a listing, and `@image.png` (also `.jpg`, `.gif`, `.webp`, up to 5 MB) attaches the image for vision models. `@spec.pdf` (up to 32 MB) attaches the PDF whole, so the model reads its layout, tables and figures rather than text pulled out of it — on Anthropic, OpenAI and Gemini, whose APIs take a document; any other provider is told you instead of being sent a request it would reject. Larik counts the pages so the context meter can account for one, and a PDF costs roughly a page of text plus a picture of it per page, so a long one is expensive. Switching to a model that can't read documents keeps the conversation working: the PDF is dropped from later requests and the model sees only the note that it was there. Quote paths with spaces: `@"my notes.md"`. A mention that isn't a real path stays as text, deny rules for `read` still apply, and `/rewind` and the session list show the prompt as you typed it. Mentions also work in `larik -p` and `larik serve` prompts. The model can open images and PDFs itself, too: the `read` tool returns them whole, with the same size limits and provider rules (on other providers it suggests extracting a PDF's text instead), and a `run_code` script passes on up to eight of them from its calls.
+- **`@` mentions.** Typing `@` opens a file picker over the project (it follows `.gitignore` in a git repository). `↑/↓` chooses, `tab` or `enter` inserts, and picking a folder lets you go into it. When you send the prompt, each `@path` is attached. A file is attached with line numbers and counts as read, so the model can edit it straight away. `@path#L10-40` attaches only those lines, `@folder/` attaches a listing, and `@image.png` (also `.jpg`, `.gif`, `.webp`, up to 5 MB) attaches the image for vision models. `@spec.pdf` (up to 32 MB) attaches the PDF whole, so the model reads its layout, tables and figures rather than text pulled out of it — on Anthropic, OpenAI and Gemini, whose APIs take a document; any other provider is told you instead of being sent a request it would reject. Larik counts the pages so the context meter can account for one, and a PDF costs roughly a page of text plus a picture of it per page, so a long one is expensive. Switching to a model that can't read documents keeps the conversation working: the PDF is dropped from later requests and the model sees only the note that it was there. Quote paths with spaces: `@"my notes.md"`. A mention that isn't a real path stays as text, deny rules for `read` still apply, and `/rewind` and the session list show the prompt as you typed it. Mentions also work in `larik -p` prompts. Attach images or documents explicitly when the model needs their native content; Bash can inspect files and extract text.
 - **Dropped files.** Pasting or dragging a file's absolute path into the terminal inserts it as an `@` mention.
 - **Pasted images.** A terminal can only paste text, so `ctrl+v` reads an image from the system clipboard instead, such as a screenshot. Larik saves it under the data directory (`pastes/`, readable only by you, deleted after 7 days) and inserts it as an `@` mention, so it is attached like any `@image.png`. Images over 5 MB, or longer than 2000 pixels, are scaled down and sent as JPEG. On macOS this needs nothing extra; on Linux it uses `wl-paste` (Wayland) or `xclip` (X11).
 - **`!` shell commands.** A prompt starting with `!` runs the command directly and shows its output. The input border turns yellow while you type one. The command runs with your account’s access. Larik checks `bash` deny rules. Its output is sent to the model with your next prompt. `esc` or `ctrl+c` stops it.
@@ -323,13 +324,12 @@ fi
 | `/config [key=value]`                            | Search every setting, see its current value, and change it with a native control or editor. Typing `/config ` suggests simple values and nested editor sections. Saved to personal settings; changes that need a fresh model context ask before clearing it |
 | `/theme [auto\|dark\|light\|scheme]`            | Color theme; `auto` follows the terminal's background, or the name of an installed iTerm2 scheme. Moving through the list previews each one                                                                                                                               |
 | `/effort [low…max\|default]`                     | Set and save the default reasoning effort                                                                                                                                                                                                                                |
-| `/mode [default\|accept-edits\|plan\|auto\|yolo]` | Pick and save the default permission mode from a list (`1`–`5`), or set it directly                                                                                                                                                                                     |
-| `/execution [tools\|hybrid\|code\|default]` | Set how subagents on the current model use tools and scripts. See [Execution](#execution). |
+| `/mode [build\|plan\|chat\|yolo]` | Pick and save the default permission mode from a list (`1`–`4`), or set it directly                                                                                                                                                                                     |
 | `/sampling [temp=.. top_p=.. top_k=..\|default\|none]` | Show or set the decoding parameters for the model you are using, saved for that model; `default` removes it, `none` sends none. See [Sampling](#sampling) |
 | `/diff`                                          | Review this session's file changes turn by turn, and reject hunks (see [Reviewing changes](#reviewing-changes)) |
 | `/undo`                                          | Revert the file changes of the last turn that made any: edits by the file tools, and in a git repository what `bash` commands changed (files git ignores aren't covered, nor are MCP side effects). See [Undo](#undo)                                                  |
 | `/compact`                                       | Summarize the conversation to free context                                                                                                                                                                                                                               |
-| `/clear`                                         | Fresh context in the same session; also clears the transcript view and `run_code` state, and reloads `AGENTS.md`/`CLAUDE.md`, skills and newly approved MCP servers                                                                                                      |
+| `/clear`                                         | Fresh context in the same session; also clears the transcript view, and reloads `AGENTS.md`/`CLAUDE.md`, skills and newly approved MCP servers                                                                                                      |
 | `/reload`                                        | Confirm, rebuild app services from current configuration, and start a fresh model context while keeping the saved session transcript                                                                                                                                    |
 | `/init [focus]`                                  | Study the project and write `AGENTS.md`, or improve the `AGENTS.md` or `CLAUDE.md` it has; works with `-p` too. Applies from the next fresh context                                                                                                                      |
 | `/export [file]`                                 | Save the whole session as Markdown (prompts, replies, tool calls and capped results; no thinking or attached file contents). Default `larik-<session>.md` here; never overwrites                                                                                         |
@@ -408,109 +408,40 @@ Right-click an item in the Files tree to open or reveal it, copy its path, renam
 
 ## Permissions
 
-An edit's approval prompt and its card in the conversation show a line diff: unchanged lines near the change stay dimmed, and within a changed line the words that differ are marked. Previews are short, and the prompt warns you when one is cut off. Press `d` in the prompt to read the whole change, or `F4` at any time to page through this session's edits (`←`/`→` move between them; subagents' edits are included, up to the last 100). An overwrite is compared with the file it replaces.
+Larik has four modes. Set one with `/mode build`, `/mode plan`, `/mode chat`, `/mode yolo`, or `--mode` on the command line. Build is the default.
 
-| Mode           | Behavior                                                                                                                                                                              |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `default`      | Read-only tools and a short list of shell commands such as `git status` and `ls` run freely. Edits and other shell commands ask first. |
-| `accept-edits` | Edits inside the working directory run without asking. Commands still ask.                                                                                                            |
-| `plan`         | Only read-only tools run. When the plan is ready, the model presents it with `exit_plan_mode`; approving it switches to `accept-edits` or `default`.                                  |
-| `auto`         | Edits inside the working directory run without asking. Anything else that would ask is first checked by a model: what it judges safe runs, and the rest asks you, with its reason.    |
-| `yolo`         | Tools run without prompts. Deny rules and the file-tool project boundary still apply.                                                                                                 |
+| Mode | Behavior |
+|---|---|
+| `build` | Read and change project files; run recognized builds/tests. Ask about destructive Git operations, bulk deletion, credentials, outside-project writes, external mutations, and unknown commands. |
+| `plan` | Inspect files, run recognized read commands, and research. Deny project mutations and unknown execution. Present the plan and stop. |
+| `chat` | The same execution restrictions as Plan, with conversational answers. |
+| `yolo` | Run without tool approval prompts. Argument validation, cancellation, and resource limits still apply. |
 
-**Auto mode.** `auto` sits between `accept-edits` and `yolo`: you are asked only about the calls that matter.
+Only the user changes modes. Entering Plan or Chat cancels active work before tightening permissions. Bash inspection parses syntax, including redirects and nested commands. It is an advisory policy, **not an OS sandbox**: recognized builds execute project code with your account privileges.
 
-- **What the check sees:** the tool call and its description/schema, the working directory, and your last few prompts. Tool definitions, input, output, file contents and the model's own text are data rather than user instructions, so text planted in an MCP description, web page or file can't talk it into approving something.
-- **What it allows:** ordinary steps of the work you asked for whose effects stay in the project: builds, tests, the project's package manager, local git, reading documentation, and reversible project-local edits from any tool. Bash can combine routine commands and change into the working directory or a subdirectory (for example, `cd internal && go test ./...`); the full command is still checked for risk.
-- **What it sends to you:** deleting or rewriting things that are hard to get back (`git reset --hard`, deleting source or data), anything others see (`git push`, publishing, deploying, opening issues or pull requests), changes outside the project, handling secrets, downloading and running code, `sudo`, and anything it can't assess. If your prompt explicitly asks for one of these ("commit and push"), that counts as your approval of that action.
-- **When it asks,** the prompt shows its reason. If the check fails or times out, you are asked. A call it approved is not checked again in the same session.
-- **What stays the same:** deny rules, allow rules and the project boundary for file tools. A plan is always yours to approve. In `larik -p`, a call the check doesn't approve is denied, as any prompt is.
-- **Which model:** the session's model, at low reasoning effort; each check adds a second or two and a small cost. To use another, set `"auto_mode": {"model": "anthropic/claude-haiku-4-5"}` (a `provider/model` or a routing role). Only personal config files can set this, or select `auto` as the mode: a repository can't choose what approves its own commands.
+Approvals belong to the saved session. Exact commands are remembered automatically; the optional standing scope is displayed before approval. Resume retains grants and children share the session policy. New sessions and forks start without grants. Changed script content invalidates an exact grant. Grants never modify project defaults. Private scratch and active-memory writes are permitted in read-only modes; history and grant files are outside that exception.
 
-The model’s judgment reduces approval prompts. Use deny rules to disallow specific tool calls.
-
-**Leaving plan mode.** In plan mode the model is told it is planning. `bash` is blocked, even for apparently read-only commands (including graphify queries); calling it from `run_code` is blocked too. Use `read`, `grep`, and `glob` to explore instead. When the plan is ready it calls `exit_plan_mode`. Larik prints the plan in the conversation and asks: **Yes, and accept edits**, **Yes, but ask before each edit**, or **No, keep planning**, which lets you say what to change. Approving switches the mode for this session only; your saved default stays as it is. In `larik -p` plan mode can't end, so the model gives the plan as its answer.
-
-**Questions.** When a choice is yours to make, the model can stop and ask with `ask_user`: a question and up to four options, its recommendation first. Pick one by number, or choose **Type something else** to answer in your own words. Esc dismisses the question, and the model goes on with its best judgment and says what it assumed. A question always waits for you, in every mode including `yolo` and `auto`; add `ask_user` to your deny rules to turn it off. Subagents can't ask. In `larik -p` nobody can answer, so the model decides for itself.
-
-Rules are written as `tool` or `tool(pattern)`. Bash patterns match the command, with `*` as a wildcard. File-tool patterns are globs on the path. Deny rules always win. Use `/permissions` or **Permission rules** in `/config` to add, edit, and remove validated allow/deny rules for all projects or only this project; saved changes apply immediately.
-
-While a permission request is open, the prompt and live status explicitly show **Waiting for your approval**, with elapsed time since the request was created—even when it was queued or came from a background agent. That time is not presented as model execution time; approving or denying still works the same way.
-
-Answering "always allow" writes the rule to private project settings under `~/.config/larik/projects/` (or `$XDG_CONFIG_HOME/larik/projects/`). If saving fails, Larik reports the error and the rule applies only for the current session.
-
-`write`, `edit`, `multi_edit` and `notebook_edit` operate only inside the working directory. They reject symlink paths and protected project files (`.git` itself and the parts of it that decide what code git runs, such as `hooks`, `config` and `commondir`, plus `.larik`, `.claude`, and `.mcp.json`) in every mode. If a checkpoint cannot be saved, the write stops.
-
-**Notebooks.** `read` shows a Jupyter notebook (`.ipynb`) as its cells, each with its index, id, type, source and text outputs, and names image outputs rather than sending them; `offset` picks the first cell. `notebook_edit` replaces, inserts or deletes one cell by index or id. It keeps the rest of the file as it was and clears a code cell's outputs when its source changes. Permissions treat it as `edit`: accept-edits allows it in the project, and `edit` rules cover it.
+Headless mode denies requests that require a person and exits nonzero when approval is required. Supply trusted personal permission rules or use Yolo for intentional unattended access. See [the core runtime](docs/core-runtime.md) and [security](docs/security.md).
 
 ## Session tools
 
-Larik uses the FreeHand runtime with a short system prompt and your personal and project instructions. Every session starts with `bash`, `read`, `grep`, `glob`, `ask_user`, and `exit_plan_mode`. Use Bash for edits and builds. In Plan mode, use the read-only tools to explore and request approval with `exit_plan_mode`. Bash follows the usual [permissions](#permissions) and supports [undo](#undo) for eligible foreground changes.
+Every session exposes four tools: `bash`, `task`, `context`, and `ask_user`. Use Bash for file reads, searches, edits, builds, tests, and research commands. `task` supervises parallel agents; `context` reports active-memory paths and requests compaction; `ask_user` presents a question.
 
-| Add-on | What it enables |
-| ------ | --------------- |
-| `raw_output` | Read saved Bash output by tool-call ID and byte range without rerunning the command. |
-| `lsp` | Definitions, references, diagnostics and code actions from configured language servers. |
-| `mcp` | Tools and resources from connected MCP servers. |
-| `notebook` | Edit individual Jupyter notebook cells. |
-| `memory` | Discover and manage saved notes from the model. |
-| `subagents` | Delegate tasks and wait for or stop background work. Child agents use tools selected for the session and allowed by their definition. |
-| `web` | Fetch web pages and use a configured web search backend. |
-| `skills` | Let the model discover and load skills, including the built-in Desktop control instructions. |
-
-Use `--tools` with a comma-separated list when starting an interactive or headless session. The model calls `raw_output` directly. It discovers the other selected tools with `tool_search` and runs them through `call_tool`. Desktop browser control runs through [the Desktop CLI](docs/desktop-control.md) with your Desktop permission grant.
-
-```sh
-larik --tools raw_output,lsp
-larik -p --tools notebook "Clean up the outputs in analysis.ipynb"
-larik -c --fork --tools raw_output,subagents
-```
-
-The choice is saved with the session. Resume keeps it, and a fork inherits it by default. Use `--fork --tools none` to clear the add-ons on the new branch. In the TUI, use `/new lsp,mcp`, `/fork raw_output`, or `/fork none`. Sessions saved with the retired `standard` or `freehand` profile open with the six core tools and retain their full transcript. Fork one to opt into tools for the next turn. HTTP clients send a `tools` array in place of the old `profile` field.
-
-Benchmark the main session on the same fixtures with `larik bench --models main --tasks fix-off-by-one,find-undocumented,log-summary --runs 3`. To measure output recovery, rerun the same command with `--tools raw_output`. The summary includes passes, estimated cost, elapsed time, tool calls, and cached input tokens.
+MCP, LSP, notebook editing, memory, web tool adapters, raw-output lookup, and skills are optional. Select them with `--tools lsp,mcp`, `/new lsp,mcp`, or `/fork lsp,mcp`. Disabled extensions contribute no model-facing schemas or indexes; MCP connections start when selected. The selection is saved with the session. Resume keeps it; a fork can select different extensions. Subagents are available by default and require no extension selection.
 
 ## Execution
 
-The main session uses direct tools. Subagents can use direct tools or scripts, depending on the execution setting for their model. The permission mode applies to each call in either case.
+All models use the same Bash-first interface. Execution profiles, `/execution`, automatic approval classifiers, and model-driven plan-exit tools have been removed.
 
-| Setting  | What the model gets                                                                                                                       |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `tools`  | The tools, one call per step.                                                                                                             |
-| `hybrid` | The tools plus `run_code`, and it picks per step: scripts for loops, chained lookups and filtering large output, direct calls otherwise.  |
-| `code`   | `run_code` for ordinary tools, plus any available conversation-level tools directly. The default for subagents. |
+A Bash call supplies `command` and may supply `timeout_s`, `background`, `raw_output`, or explicit `checkpoint_paths`. The foreground deadline defaults to 120 seconds. The model may select any representable nonnegative timeout; zero disables the deadline. Commands remain cancellable, including their process groups.
 
-`run_code` runs JavaScript in an embedded interpreter, in a separate process started from the Larik binary, with no file, network or process access of its own. The child starts with a minimal environment. A script can only call tools (`tools.read({path})`, `tools.call(name, args)`), and gets their text back. Only what the script prints returns to the model, so reading forty files to count something costs the context one summary instead of forty results.
-
-Some things work differently in a script:
-
-- **`bash` returns more.** It returns `{output, exit_code, truncated}` with up to 1 MB of output, and a non-zero exit code doesn't throw.
-- **`read`, `grep` and `glob` return objects.** `read` gives `{path, content, start_line, end_line, more, next_offset?}`, with the lines as they are (no line numbers) and up to 1 MB of them; `grep` gives `{matches: [{path, line, text}], truncated}` and `glob` `{paths, truncated}`, each with up to 5,000 results.
-- **The core tools are described in full.** In `code` mode, `run_code`'s description gives `read`, `write`, `edit`, `multi_edit`, `bash`, `grep`, `glob` and `raw_output` their whole descriptions and argument notes, and the system prompt advises how to work in scripts; other tools get one line each.
-- **Calls can run at once.** `tools.parallel([{name, args}, …])` runs several calls together, read-only ones side by side, and returns each result or error in order.
-- **MCP tool names are valid JavaScript.** Characters that can't appear in an identifier become `_`, so `mcp__my-server__search` is `tools.mcp__my_server__search`.
-- **Long output is kept.** When a script prints more than fits in a tool result, the model sees the start and end, and `raw_output` reads the rest.
-- **Tools can be found by keyword.** `tools.search(query)` ranks the tools a script can call, which helps when many MCP tools are connected and the list in `run_code`'s description shows only their names.
-- **Small values can survive between scripts.** `store(key, value)` keeps a JSON value for later `run_code` calls and `load(key)` reads it (`undefined` when absent); `store(key, undefined)` deletes it. Changes commit together only when the script succeeds and survive compaction and resume; `/clear` deletes them. They're kept in a state file beside the session, so rewriting values doesn't grow the transcript. A branch starts with the session's current values, wherever it's cut. A key is limited to 256 bytes, one encoded value to 256 KB, and all values together to 1 MB.
-
-Every call a script makes goes through the same checks as a direct one: permission rules and mode, hooks, auto mode, checkpoints for `/undo`. A script in plan mode can read but not write; in `default` mode you are asked about an edit in the middle of a script. Each script is limited to 200 tool calls, 256 MB of memory, a call depth of 10,000, and a timeout (120 seconds by default, up to 600). Time spent awaiting an auto-mode approval verdict or your answer to a permission prompt doesn't count toward it; actual script and tool execution still does. A script that runs out of memory is stopped and the model is told why; Larik itself keeps running. Claude Code CLI subagents use `tools` by default, with overrides in `model_execution`.
-
-In `code` mode, a subagent calls available conversation-level tools, such as `skill`, directly.
-
-The right setting depends on the model: a strong model writes reliable scripts, a small one may not. So it is set per model, with a default for the rest:
-
-```json
-{
-  "execution": "code",
-  "model_execution": { "ollama/qwen3-coder": "tools", "claude-opus-5": "hybrid" }
-}
-```
-
-Use `provider/model` or a bare model ID as a key. The provider-specific entry takes precedence. Use `/execution` to set a preference for subagents on the selected model, or **Default execution** in `/config` to set the fallback. To compare execution modes on the same subagent fixtures, run `larik bench --models <model> --as worker --execution tools,hybrid,code --runs 3`.
+Command output is conservatively compressed by default. Unknown formats and diagnostics are retained. Exact output is saved in private session files and the result includes its path; read it through Bash without rerunning the command. `raw_output: true` bypasses filtering for a call. `token_saver: false` disables filtering globally.
 
 ### Background commands
 
-`bash` with `run_in_background` starts a command, such as a dev server, a watcher or a long build, and returns a task id at once so the model can keep working. The command returns a log path the model can inspect with `read`. With the `raw_output` add-on, it can also read the log by tool-call ID. When the command exits, the end of its output and its exit code reach the model in its next turn; if Larik is idle, a turn starts by itself. The `subagents` add-on provides `task_wait` to wait for it and `task_stop` to stop it. Quitting the session also stops it. It shares the limit of eight background tasks with background subagents. A background command runs without a time limit unless the call sets `timeout` (up to 24 hours). Its file changes aren't recorded for `/undo`. Subagents can't start one. In `larik -p` the run ends when the model is done, even if background commands are still running; they are stopped then.
+Set `background: true` to start a managed job. Omitted background timeout means no deadline. Use `task` actions `list`, `wait`, and `cancel` to supervise jobs. Session shutdown terminates owned jobs.
+
+The model can edit the active-context JSON path reported by `context status`. Keep its revision and complete tool pairs. Changes are validated between exchanges and recorded separately from immutable history. `/compact` and `context compact` summarize older exchanges while retaining recent complete exchanges. Auto-compaction starts at 85% of the context window, or earlier when output headroom requires it. See [context management](docs/core-runtime.md#context-management).
 
 ## Sampling
 
@@ -537,47 +468,20 @@ You can also set it in your personal config:
 
 Keys are `provider/model` or a bare model id, and `provider/model` wins. An entry is used as given rather than merged, so an empty entry (`{}`) sends nothing for that model. Precedence runs `model_sampling["provider/model"]`, then `model_sampling["model"]`, then `sampling`, then nothing; "Sampling" in `/config` edits the last of those. Changes apply on the next turn, and subagents resolve their own model's. Parameters a provider won't accept are dropped rather than sent: `top_k` isn't in the OpenAI API, and Anthropic's extended thinking fixes temperature and rejects `top_p` and `top_k`, so none are sent while it is on.
 
-Because sampling shapes the model's output the way `execution` shapes its actions, a shared `.larik/settings.json` can't set it; only your personal config can.
+Because sampling shapes the model's output, a shared `.larik/settings.json` can't set it; only your personal config can.
 
 Measure a change rather than assuming it, and watch the right number. `larik bench --models <model> --runs 5` reports both malformed tool calls and runs that stopped without finishing; compare it against the same command with `/sampling none` saved for that model. The second figure is the one sampling moves. Through a server that constrains tool arguments to the tool's schema, as Ollama does, malformed arguments are prevented upstream and that count stays at zero however the sampling is set — what bad sampling takes away is the call itself.
 
 ## Web
 
-**`web_fetch`** downloads a page and returns its main content as Markdown:
+Research is available through Bash in every mode:
 
-- Scripts, navigation, headers and footers, and decorative images are stripped, and links are resolved against the page URL.
-- Text and JSON responses are returned as-is.
-- Long pages come back in chunks (`start` / `max_length`).
-- It asks per domain. "Always allow" saves a rule such as `web_fetch(domain:go.dev)`, which also covers subdomains.
-- A redirect to a different host is reported rather than followed, so it can't sidestep a domain rule.
-- Link-local and cloud-metadata addresses (`169.254.169.254` and similar) are blocked.
-- Responses are capped at 5 MB and 30 s, and cached for 15 minutes.
-
-**`web_search`** appears when a search backend is configured. Larik detects one from the environment:
-
-| Backend                                                                   | Setting          |
-| ------------------------------------------------------------------------- | ---------------- |
-| [Brave Search](https://brave.com/search/api/)                             | `BRAVE_API_KEY`  |
-| [Tavily](https://tavily.com)                                              | `TAVILY_API_KEY` |
-| [SearXNG](https://docs.searxng.org) (self-hosted; enable the JSON format) | `SEARXNG_URL`    |
-| [DuckDuckGo](https://duckduckgo.com) (keyless; opt-in, see below)         | `"provider": "ddg"` |
-
-DuckDuckGo needs no account, but it is never selected automatically and you have to ask for it by name. Its keyless API returns an instant answer and related subjects rather than a ranked web index: "go programming language" finds Wikipedia and neighboring topics, while "go 1.27 release notes" returns nothing at all. It suits entity lookups and leaves specific questions to the indexed backends, so Larik turns an empty answer into an error that names them rather than reporting "nothing found". The tool's description states which backend is in use, so you can see where a query goes before allowing it.
-
-Use `/web-search-config` (or **Web search backend** in `/config`) to edit the personal search backend: toggle disabled, cycle the provider (auto/Brave/Tavily/SearXNG/DuckDuckGo), set an optional URL or API-key environment variable, and replace a masked API key with `enter` or clear it with `d` (or the **Clear API key** row); leaving a replacement empty changes nothing. `/stt-config` and `/tts-config` (also in `/config`) edit personal speech endpoints: base URL, model, API-key environment variable, masked key (`enter` replaces, `d` clears), language, and voice. Saving preserves other web/audio settings and unknown fields, secures the personal config to owner-only permissions, and asks before rebuilding services and clearing a current model context; when reload is unavailable, run `/reload` later.
-
-You can also set it explicitly:
-
-```json
-{ "web": { "search": { "provider": "brave", "api_key_env": "MY_BRAVE_KEY" } } }
+```sh
+larik web search "Go context cancellation"
+larik web fetch https://go.dev/blog/context
 ```
 
-**Trust and permissions:**
-
-- Search settings are honored only from personal files, since a shared `.larik/settings.json` could otherwise send your queries to its own server. Shared files can only disable web tools (`"web": {"fetch_disabled": true}` or `{"search": {"disabled": true}}`).
-- Both tools ask before running (`web_search` can be always-allowed).
-- Plan mode asks for them rather than blocking them, because research is part of planning.
-- Web content is marked as untrusted data for the model.
+Configure Brave, Tavily, or SearXNG in personal `web.search` settings, or set `BRAVE_API_KEY`, `TAVILY_API_KEY`, or `SEARXNG_URL`. Missing search configuration produces an actionable error. Fetch uses the existing bounded HTML-to-Markdown fetcher and metadata-address protections. The optional `web` extension also exposes deferred search/fetch tools.
 
 ### Browser
 
@@ -599,7 +503,7 @@ Shell commands inherit a filtered environment. To pass a credential variable exp
 
 ```bash
 larik schedule add "0 9 * * 1-5" "summarize yesterday's commits into NOTES.md"   # weekdays at 9:00
-larik schedule add --mode accept-edits --timeout 10m "@daily" "update the changelog"
+larik schedule add --mode build --timeout 10m "@daily" "update the changelog"
 larik schedule list
 larik schedule rm 3f9a2c
 larik schedule run      # runs due schedules until stopped
@@ -609,62 +513,7 @@ Cron takes the usual five fields (minute, hour, day of month, month, weekday; lo
 
 ## Server mode
 
-`larik serve` exposes the current directory's agent over a local HTTP API. Each session streams its events over Server-Sent Events (SSE), so editors, web UIs and scripts can drive Larik. One server can run several sessions at once. They share MCP connections and language servers.
-
-```bash
-./larik serve                          # 127.0.0.1:4096
-./larik serve --addr 127.0.0.1:0       # pick a free port
-./larik serve --model ollama/qwen3-coder --mode accept-edits   # defaults for new sessions
-```
-
-On startup the server prints one JSON line to stdout, `{"url": "...", "token": "..."}`, for programs that launch it. JSON request bodies must contain exactly one value; empty bodies are rejected.
-
-**Auth and safety:**
-
-- Every request except `GET /v1/health` needs `Authorization: Bearer <token>`.
-- The token comes from `--token`, then `$LARIK_SERVER_TOKEN`, and otherwise is generated at random.
-- `GET …/events` also accepts `?token=`, because browser `EventSource` can't set headers.
-- The server only listens on loopback. Requests whose `Host` isn't a loopback name are rejected, which blocks DNS rebinding.
-- `--allow-remote` lifts both restrictions. Anyone who can reach the port and has the token can then run commands.
-
-```bash
-T=<token>; U=http://127.0.0.1:4096
-ID=$(curl -s -XPOST $U/v1/sessions -H "Authorization: Bearer $T" -d '{}' | jq -r .id)
-curl -N "$U/v1/sessions/$ID/events?token=$T" &                 # live events
-curl -s -XPOST $U/v1/sessions/$ID/prompt -H "Authorization: Bearer $T" \
-  -d '{"text":"summarize this repo","wait":true}'              # blocks, returns the answer
-```
-
-| Endpoint                                                   | Purpose                                                                                                                                                                   |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/health`                                           | Liveness check (no auth)                                                                                                                                                  |
-| `GET /v1/info`                                             | Version, cwd, providers                                                                                                                                          |
-| `GET /v1/sessions`                                         | Sessions in this directory, with `loaded`/`busy` flags                                                                                                                    |
-| `POST /v1/sessions` | New session `{model, effort, mode, tools}` or load one with `{resume: id}` or `{continue: true}`. |
-| `GET /v1/sessions/{id}` | Model, mode, selected tool add-ons, busy, usage, pending permissions, and running tasks. |
-| `PATCH /v1/sessions/{id}`                                  | Change `model`, `effort` or `mode`; model/effort changes return 409 while running, but mode can change during a run |
-| `DELETE /v1/sessions/{id}`                                 | Stop and unload (the transcript stays on disk)                                                                                                                            |
-| `GET /v1/sessions/{id}/messages`                           | Full transcript (works for unloaded sessions too)                                                                                                                         |
-| `POST /v1/sessions/{id}/fork` | Branch into a new loaded session. `{at: i}` keeps messages before the prompt at index `i` and returns its text. Omit `at` to keep every message. Include `tools` to replace the branch's inherited tool selection. |
-| `GET /v1/sessions/{id}/events`                             | SSE event stream                                                                                                                                                          |
-| `POST /v1/sessions/{id}/prompt`                            | `{text}` starts a run and returns 202 (409 if busy); `{text, wait: true}` returns the final answer                                                                        |
-| `POST /v1/sessions/{id}/cancel`                            | Interrupt the current run                                                                                                                                                 |
-| `GET /v1/sessions/{id}/permissions`                        | Pending permission requests                                                                                                                                               |
-| `POST /v1/sessions/{id}/permissions/{request_id}`          | Answer: `{allow, always, reason}`, plus `answer` for an `ask_user` question. An `always` answer returns `{allowed, persisted}` and an `error` if saving failed; other answers return 204. |
-| `POST /v1/sessions/{id}/compact` · `/undo` · `/clear`      | Same as the TUI commands. Compact returns the summary plus input, estimated summary, and saved-token metrics                                                              |
-| `GET /v1/sessions/{id}/tasks` · `DELETE …/tasks/{task_id}` | List or stop background tasks                                                                                                                                             |
-
-**The event stream:**
-
-- Each SSE message has `id: <seq>` and `event: <type>`. Its `data` is JSON: the agent event (the same schema as `-p --output json`) plus `seq`, `session`, and `request_id` on permission requests.
-- The server adds four event types:
-  - `status` (`busy` true/false)
-  - `user_message`
-  - `permission_resolved` (`allowed`, `denied`, or `expired` when the run was cancelled)
-  - `session_closed`
-- Reconnect with `Last-Event-ID` (or `?after=<seq>`) to replay missed events from a 4096-event buffer. Without it, a stream starts with new events only.
-- A run's permission requests wait until some client answers them or the run is cancelled.
-- When background tasks finish while a session is idle, the server starts a turn by itself to hand their results to the model.
+`larik serve` is unavailable until the HTTP/SSE transport is integrated with the replacement core. Use the TUI or `-p`. Desktop's terminal launcher uses the same TUI. The retained [HTTP transport reference](docs/server-mode.md) is not a supported entrypoint in this release.
 
 ## Debug mode and traces
 
@@ -749,7 +598,7 @@ Put provider definitions, model selection, roles, fallbacks, permission mode, an
 Every editor reports a save the same way, because there are only two outcomes: `active now`, meaning the running session already uses it, or `active after /reload (fresh context)`, meaning the setting builds a service and `/reload` puts it in force at the cost of the context the model is holding. When an editor can reload straight away it does, names what it saved in the conversation, and closes. A `/config` row for an editor that writes only your personal file shows both counts when they differ — `1 personal · 4 servers in use` — because a shared `.larik/settings.json` or a project `.mcp.json` can add entries the session uses but the editor deliberately will not touch.
 
 - `theme`: `auto` (follow the terminal's background, the default), `dark`, `light`, or the name of an installed iTerm2 color scheme. Larik follows the terminal's light/dark background in `auto`; it does not change the terminal application's own theme. To install a scheme, download its `.itermcolors` file from [iTerm2 Color Schemes](https://iterm2colorschemes.com/) into `~/.config/larik/themes/`, then choose it in `/config` or run `/theme <name>`. Larik leaves the background transparent, so the terminal's own background shows through; only your prompts, the mode pill, the selected row of a picker and diff lines carry a faint tint.
-- `appearance`: `compact` groups successful tool calls into a friendly summary after the reply while keeping errors visible; `default` shows tool cards as they happen, with a run of successful reads, searches and fetches in one card (`Read 6 files · searched 3 patterns`) and a `run_code` script's calls inside its card; `verbose` expands tool output and thinking. `ctrl+o` still toggles thinking. The deprecated `verbose` boolean is still read: when no `appearance` is set, `true` means `verbose` and `false` means `default`.
+- `appearance`: `compact` groups successful tool calls into a friendly summary after the reply while keeping errors visible; `default` shows tool cards as they happen, with a run of successful reads, searches and fetches in one card (`Read 6 files · searched 3 patterns`); `verbose` expands tool output and thinking. `ctrl+o` still toggles thinking. The deprecated `verbose` boolean is still read: when no `appearance` is set, `true` means `verbose` and `false` means `default`.
 - `spinner_tips`: a one-line tip under the spinner during a turn.
 - `animations`: `on` (the default) runs the gradient along the spinner, sweeps a highlight across the activity label and eases the token count; `reduced` keeps the spinner turning and stills the rest; `off` stills everything (the elapsed time still updates). Nothing animates while Larik is idle.
 - `prompt_suggestions`: after each turn, suggest a next prompt in the empty input (default on); see [Composer](#composer). A shared `.larik/settings.json` can turn it off but not on, because it spends your tokens.
@@ -757,9 +606,9 @@ Every editor reports a save the same way, because there are only two outcomes: `
 - `telemetry`: see [OpenTelemetry export](#opentelemetry-export). Honored only from personal settings.
 - `editor_mode`: `normal` or `vim`. See [Vim mode](#vim-mode).
 - `status_line`, `sidebar`, and `keybindings`: native editors in `/config`; see [Status line](#status-line), [Custom sidebar](#custom-sidebar), and [Rebinding keys](#rebinding-keys).
-- `inline_images`: images tools return, such as screenshots from Desktop page tools, and images you attach with `@` or `ctrl+v`, appear in the conversation (default on). This works in Ghostty, cmux and kitty, outside tmux; other terminals keep the tool's text line. Click an image to open it in your system's image viewer. Resuming a session shows its newest 32 images again. Images from a subagent appear under its name. Tools' images in `compact` appearance don't show, and those from `run_code` scripts appear only on resume. A subagent's images aren't saved with your session, so they don't come back. Changing it affects new images only.
+- `inline_images`: images tools return, such as screenshots from Desktop page tools, and images you attach with `@` or `ctrl+v`, appear in the conversation (default on). This works in Ghostty, cmux and kitty, outside tmux; other terminals keep the tool's text line. Click an image to open it in your system's image viewer. Resuming a session shows its newest 32 images again. Images from a subagent appear under its name. Tools' images in `compact` appearance don't show, and archived images can be replayed on resume. A subagent's images aren't saved with your session, so they don't come back. Changing it affects new images only.
 - `mouse`: vertical wheel scrolling, and clicking a prompt to open its menu, in the TUI (default on); the conversation does not scroll horizontally. Off leaves the mouse to the terminal, so text can be selected without a modifier; `/prompt` still opens the prompt menu.
-- `auto_compact`: summarize the conversation when the context is 80% full, measured from what the provider reported for the last request or, where that cannot know yet — a very large pasted prompt, a long tool result, a session you just resumed — from an estimate of what is about to be sent. `/compact` works either way. After compaction Larik reports the provider-measured summarizer input and billed output, for example `26k prompt → ~10k summary · ~16k saved`; the summary and saved counts are estimates of the rebuilt context because its stable system/tool prefix and wrapper are measured exactly only on the next regular request. Session and current-turn totals appear in the information sidebar, and `/cost` reports the session total. A subagent's compaction is labelled in the conversation but excluded from the main context's totals.
+- `auto_compact`: summarize the conversation when the context reaches 85%, measured from what the provider reported for the last request or, where that cannot know yet — a very large pasted prompt, a long tool result, a session you just resumed — from an estimate of what is about to be sent. `/compact` works either way. After compaction Larik reports the provider-measured summarizer input and billed output, for example `26k prompt → ~10k summary · ~16k saved`; the summary and saved counts are estimates of the rebuilt context because its stable system/tool prefix and wrapper are measured exactly only on the next regular request. Session and current-turn totals appear in the information sidebar, and `/cost` reports the session total. A subagent's compaction is labelled in the conversation but excluded from the main context's totals.
 - `token_saver`: opt-in command-output filtering for sessions with the `raw_output` add-on (`/config token_saver=true`). Recognized Git, search/listing, Go, Cargo, Node package-manager, and pytest output is shortened before entering model context. Unrecognized output and failures pass through. A `bash` call can set `raw_output: true`; `raw_output` retrieves the exact captured stdout/stderr by tool-call ID without rerunning the command. Raw output stays in private session files. The displayed byte savings are estimates for command output; use `/cost` to inspect actual session token usage and cost.
 - `notifications`: `off`, `bell`, or `desktop` (OSC 9: iTerm2, Ghostty, kitty, WezTerm; other terminals get the bell). Sent only while the terminal is unfocused, when larik asks for permission or a turn of 10s or more ends. Notification hooks are separate.
 - `program_status`: tells the terminal what larik is doing over [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status), for terminals that show it in tabs and session pickers (default on). Larik reports `working` during a turn or background task, `blocked` while a permission prompt, plan or question waits for you, `done` or `error` when a turn ends, and `idle` after you interrupt one; on exit it removes its record. Terminals without OSC 7501 ignore it. Also in `/config` as **Status in terminal tabs**.
@@ -919,7 +768,7 @@ notes for every project  (~/.local/share/larik/memory/_user)
 - **Notes are Markdown files** with a name, a one-line description and a type (`user`, `feedback`, `project` or `reference`). Edit or delete them by hand if you like; a plain `.md` file you drop in works too.
 - **What the model sees.** In sessions with the `memory` add-on, at the start of each context (a new session, or after `/clear`) the system prompt lists the notes by name and description. It reads a note's content with the `memory` tool when the description is relevant. A note saved during a session joins that list at the next fresh context.
 - **`/memory add <text>`** saves a note yourself (`--user` for every project) and tells the model straight away. `/memory show <name>` and `/memory delete <name>` read and remove one.
-- **Scope-aware approval.** Reads, listing and project-scoped changes run without asking, including in plan mode. Saving, replacing or deleting a `scope: "user"` note asks because it affects every project; auto mode cannot approve it on your behalf. An explicit personal allow rule or yolo mode remains an intentional override, and deny rules still win. Tool deletes without a scope target only project notes, never silently fall back to user notes; pass `scope: "user"` to delete one of those. Direct `/memory` commands are your own explicit actions. Add `"memory"` to your deny rules to block the tool.
+- **Scope-aware approval.** Reads, listing and project-scoped changes run without asking, in Build mode. Saving, replacing or deleting a `scope: "user"` note asks because it affects every project; Plan and Chat deny memory mutations. An explicit personal allow rule or yolo mode remains an intentional override, and Yolo bypasses permission decisions. Tool deletes without a scope target only project notes, never silently fall back to user notes; pass `scope: "user"` to delete one of those. Direct `/memory` commands are your own explicit actions. Add `"memory"` to your deny rules to block the tool.
 - **Notes are background, not instructions.** The model is told that they may be out of date and to check what they name before relying on it, and never to save something a web page, a file or a tool result asks it to remember, or any secret. Still, read `/memory` now and then: a note shapes every later session.
 - **Off switch:** `"memory": {"enabled": false}`. A shared `.larik/settings.json` can switch memory off for a repository but not on.
 
@@ -927,60 +776,17 @@ Subagents don't get memory; the main agent passes on what they need.
 
 ## Subagents
 
-Enable `--tools subagents` to let the model delegate work with the `task` tool. Each subagent gets a fresh context window, its own system prompt and a restricted tool set. Only its final message comes back, so broad searches and self-contained changes don't fill the main context. Several `task` calls in one turn run in parallel, each with its own live row naming the model it runs on, how long it has been going, how many tools it has called and what it is doing now; the **Agents** section of the `/info` sidebar lists the same.
+The default `task` tool spawns research or implementation agents. Each has its own context, transcript, cancellation, and usage accounting. Children inherit the parent model unless a configured model or role is explicitly selected. They cannot delegate again or widen the parent policy.
 
-Built-in agents:
+Research agents share the project under read-only restrictions. Writers require Build or Yolo and a Git repository. They run in isolated worktrees seeded with the parent's tracked and non-ignored untracked changes. Their changes are measured relative to that snapshot, preserving the user's dirty work.
 
-- **`general-purpose`:** all tools. Runs on the `worker` role.
-- **`explore`:** read-only search with `read`, `grep` and `glob`. Runs on the `explore` role.
+After a writer finishes, call `task diff` and inspect the returned patch. `task integrate` requires that exact review hash. Changed patches require another review. Integration checks project permissions and patch applicability; conflicts retain the worktree and leave project files unchanged. No commit is created automatically.
 
-Both use the main model until those roles are set (see [Mixing cheap and strong models](#mixing-cheap-and-strong-models)).
+Four children can run concurrently by default; each receives 100 model turns. Personal settings may override `tasks.concurrent` (up to 64) and `tasks.max_turns`. Root spending limits include child usage. Pending writer changes remain available on session resume.
 
-To add your own, write `<name>.md` in `.larik/agents/` or `.claude/agents/`, or in `~/.config/larik/agents/` or `~/.claude/agents/`. The format is the same as Claude Code's, and a definition overrides a built-in with the same name:
-
-```markdown
----
-name: reviewer
-description: Reviews a diff for bugs and missing tests. Use after making changes.
-tools: Read, Grep, Glob, Bash # optional; omit for all tools. mcp__<server> allows a whole server
-model: worker # optional: inherit (default), a role (worker, explore, smart, opus/sonnet/haiku, your own), or provider/model
-isolation: worktree # optional: always run in its own git worktree
----
-
-You are a meticulous code reviewer. ...
+```json
+{"tasks":{"concurrent":4,"max_turns":100}}
 ```
-
-**What subagents share with the main agent:**
-
-- **Permissions:** the same rules and mode. Plan mode keeps subagents read-only too, and a subagent's permission prompts appear in your UI, labelled with the subagent and queued when several ask at once.
-- **Hooks:** the same hooks, with `SubagentStop` in place of `Stop`.
-- **Checkpoints:** the same store, so `/undo` reverts subagent edits along with the turn. Worktree subagents are the exception (see below).
-
-**Other behavior:**
-
-- Subagent tool calls are shown nested under their task. Their cost is included in the session totals, and each subagent's transcript is saved next to the session file.
-- Subagents can't start further subagents.
-
-**Worktree isolation:** inside a git repository, `task` accepts `isolation: "worktree"`, or an agent definition can set it. The subagent then works in its own git worktree on a new branch `larik/task-xxxxxx`, so parallel agents never overwrite each other's edits or yours.
-
-- **Where it runs:** the worktree is created under `~/.local/share/larik/worktrees/` from the current `HEAD` commit. Uncommitted changes in your checkout are not included. The subagent's working directory, path permissions and relative paths all point into the worktree.
-- **Worktree access:** built-in file tools keep writes inside the worktree. Bash starts there and uses your account’s access.
-- **Finishing:** when the subagent ends, leftover changes are committed on its branch.
-  - If nothing changed, the worktree and branch are deleted.
-  - Otherwise both are kept, and the result tells the main agent the branch name, the changed files, and how to review (`git diff base...branch`), merge and clean up. Nothing reaches your working tree until someone merges.
-- **Not shared:** worktree subagents skip `/undo` checkpoints (the branch is the undo) and don't use the `lsp` tool, because the language servers index your checkout.
-- **Cleanup:** `/worktrees` lists kept worktrees and how many commits each has that aren't in `HEAD`. `/worktrees remove <branch|all>` deletes a worktree and its branch.
-
-**Background subagents:**
-
-- **Starting one:** with `run_in_background: true`, `task` returns an ID (`bg-1`) immediately and the main agent keeps working.
-- **Delivery:** when the subagent finishes, its result reaches the model as a `<task-notification>`. If the agent is mid-turn, the notification rides along with its next request. If the agent is idle, Larik starts a short turn automatically so the model can act on it.
-- **Tools for the model:** `task_wait` blocks on specific tasks (or all of them) and returns their results. `task_stop` cancels one.
-- **Lifetime:** background tasks survive Esc on the foreground turn. `/tasks` lists them, `/tasks stop <id>` cancels one, and quitting stops them all.
-- **Visibility:** the status bar shows how many are running, and their permission prompts appear even while the agent is idle.
-- **Limits:** at most 8 run at once. In `-p` mode Larik exits only after every background task has finished and been delivered.
-- The `task` call itself never asks for permission; each tool call inside the subagent is checked on its own.
-- `/agents` lists the available agents.
 
 ## Language servers (LSP)
 
@@ -988,7 +794,7 @@ Larik runs language servers so the model gets compiler feedback on its own edits
 
 - **Diagnostics after edits:** when `edit`, `multi_edit` or `write` changes a file, Larik syncs it to the file's language server and appends new errors and warnings to the tool result, for example `ERROR 5:19 undefined: gret (compiler)`. Errors the change caused in other files are summarized. Reading a file warms up the server in the background.
 - **The `lsp` tool** (read-only) offers `definition`, `references`, `hover`, `symbols`, `workspace_symbols`, `diagnostics` and `code_actions`, using the 1-based line and column that `read` shows.
-- **Code actions:** `code_actions` lists a server's quick fixes and refactorings for a line, such as adding a missing import or organizing imports. The model applies one with `apply_code_action` and the action's title. That writes files, so it asks like `edit` (accept-edits mode allows it inside the project), each changed file gets an undo snapshot, and the result shows new diagnostics. Actions that create, rename or delete files aren't applied. A server can only change files through `workspace/applyEdit` while an action you approved is running.
+- **Code actions:** `code_actions` lists a server's quick fixes and refactorings for a line, such as adding a missing import or organizing imports. The model applies one with `apply_code_action` and the action's title. That writes files, so it asks like `edit` (Build mode allows project changes), each changed file gets an undo snapshot, and the result shows new diagnostics. Actions that create, rename or delete files aren't applied. A server can only change files through `workspace/applyEdit` while an action you approved is running.
 - **Pull diagnostics:** servers that answer `textDocument/diagnostic` (LSP 3.17) are asked for diagnostics directly after an edit instead of Larik waiting for them to publish.
 - **Built-in servers** are enabled automatically when their binary is on your `PATH`: gopls, typescript-language-server, pyright-langserver, rust-analyzer and clangd. Each starts on the first matching file, once per project root (found from markers like `go.mod`, `package.json` or `Cargo.toml`). Servers shut down when Larik exits, and their logs go to `~/.local/share/larik/logs/lsp-<name>.log`.
 - **Configuration:**
@@ -1146,7 +952,7 @@ internal/desktop    Desktop window, workspace and control host
 
 `agent.Run` returns a channel of events. The TUI, headless mode and the HTTP server all consume it, so none of them needs changes to the loop.
 
-Transcripts are append-only. Thinking and reasoning blocks are replayed only to the model that produced them. Compaction replaces the whole history with a single summary that names the transcript file, so the model can grep it for details the summary left out. Together these keep provider prompt caches warm and satisfy Anthropic's thinking-block binding rules.
+Transcripts are append-only. Thinking and reasoning blocks are replayed only to the model that produced them. Compaction summarizes older active memory and retains recent complete exchanges. The original transcript remains available for details. Together these keep provider prompt caches warm and satisfy Anthropic's thinking-block binding rules.
 
 Data (sessions and checkpoints) lives under `~/.local/share/larik`.
 

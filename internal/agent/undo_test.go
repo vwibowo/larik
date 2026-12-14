@@ -27,7 +27,7 @@ func present(t *testing.T, path string) bool {
 }
 
 func TestSubagentChangesJoinTheTurnThatRanThem(t *testing.T) {
-	parent, _, dir := setup(t, permission.ModeDefault)
+	parent, _, dir := setup(t, permission.ModeBuild)
 	parent.opts.Checkpoints.BeginTurn() // the parent's turn calls the task tool
 	child := parent.Spawn(SpawnOptions{Type: "worker", Provider: writer("x.txt", "x"), Model: "m", Tools: tools.Default()})
 	drain(child.Run(context.Background(), "write x"), PermissionReply{Allow: true})
@@ -46,7 +46,7 @@ func TestSubagentChangesJoinTheTurnThatRanThem(t *testing.T) {
 }
 
 func TestBackgroundSubagentChangesStayOutOfTheNextTurn(t *testing.T) {
-	parent, _, dir := setup(t, permission.ModeDefault,
+	parent, _, dir := setup(t, permission.ModeBuild,
 		assistant(toolUse("p", "write", `{"path":"y.txt","content":"y"}`)),
 		assistant(llm.TextBlock("done")),
 	)
@@ -69,7 +69,7 @@ func TestBackgroundSubagentChangesStayOutOfTheNextTurn(t *testing.T) {
 }
 
 func TestUndoRefusesWhileABackgroundSubagentChangedTheFile(t *testing.T) {
-	parent, _, dir := setup(t, permission.ModeDefault,
+	parent, _, dir := setup(t, permission.ModeBuild,
 		assistant(toolUse("p", "write", `{"path":"p.txt","content":"turn"}`)),
 		assistant(llm.TextBlock("done")),
 	)
@@ -99,7 +99,7 @@ func TestUndoRefusesWhileABackgroundSubagentChangedTheFile(t *testing.T) {
 }
 
 func TestGrandchildRunDoesNotEndItsParentsUnit(t *testing.T) {
-	parent, _, _ := setup(t, permission.ModeDefault)
+	parent, _, _ := setup(t, permission.ModeBuild)
 	parent.opts.Checkpoints.BeginTurn()
 	child := parent.Spawn(SpawnOptions{Type: "worker", Provider: &fakeProvider{}, Model: "m", Tools: tools.Default()})
 	grandchild := child.Spawn(SpawnOptions{Type: "worker", Provider: &fakeProvider{script: []llm.Message{assistant(llm.TextBlock("hi"))}}, Model: "m", Tools: tools.Default()})
@@ -118,7 +118,7 @@ func TestGrandchildRunDoesNotEndItsParentsUnit(t *testing.T) {
 }
 
 func TestWorktreeSubagentHasNoUnit(t *testing.T) {
-	parent, _, _ := setup(t, permission.ModeDefault)
+	parent, _, _ := setup(t, permission.ModeBuild)
 	child := parent.Spawn(SpawnOptions{Type: "worker", Provider: &fakeProvider{}, Model: "m", Tools: tools.Default(), Cwd: t.TempDir()})
 	if child.checkpointUnit() != nil || child.env.BeforeWrite != nil {
 		t.Error("a worktree subagent's changes are not checkpointed")

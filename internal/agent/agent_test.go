@@ -96,7 +96,7 @@ func kinds(evs []Event) []EventKind {
 }
 
 func TestUsageEventCarriesRequestTiming(t *testing.T) {
-	a, _, _ := setup(t, permission.ModeDefault)
+	a, _, _ := setup(t, permission.ModeBuild)
 	var got Event
 	a.recordUsageMeasured("m", llm.Usage{Input: 100, Output: 10}, 2400*time.Millisecond, 350*time.Millisecond, func(e Event) { got = e })
 	if got.Kind != EvUsage || got.Usage == nil || got.Usage.RequestMS != 2400 || got.Usage.TTFTMS != 350 {
@@ -105,14 +105,14 @@ func TestUsageEventCarriesRequestTiming(t *testing.T) {
 }
 
 func TestWriteThenUndo(t *testing.T) {
-	a, fp, dir := setup(t, permission.ModeDefault,
+	a, fp, dir := setup(t, permission.ModeBuild,
 		assistant(toolUse("t1", "write", `{"path":"hello.txt","content":"hi\n"}`)),
 		assistant(llm.TextBlock("done")),
 	)
 	evs := drain(a.Run(context.Background(), "create hello.txt"), PermissionReply{Allow: true})
 
 	got := kinds(evs)
-	want := []EventKind{EvAssistant, EvPermission, EvToolStart, EvToolEnd, EvAssistant, EvDone}
+	want := []EventKind{EvAssistant, EvToolStart, EvToolEnd, EvAssistant, EvDone}
 	if strings.Join(toStrings(got), ",") != strings.Join(toStrings(want), ",") {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
@@ -135,7 +135,7 @@ func TestWriteThenUndo(t *testing.T) {
 }
 
 func TestWriteFilesUsesPerFilePermissionsAndUndo(t *testing.T) {
-	a, fp, dir := setup(t, permission.ModeDefault,
+	a, fp, dir := setup(t, permission.ModeBuild,
 		assistant(toolUse("batch", tools.WriteFilesToolName, `{"files":[{"path":"index.html","content":"<h1>Hi</h1>"},{"path":"script.js","content":"console.log('hi')"}]}`)),
 		assistant(llm.TextBlock("done")),
 	)
@@ -149,7 +149,7 @@ func TestWriteFilesUsesPerFilePermissionsAndUndo(t *testing.T) {
 			writes++
 		}
 	}
-	if permissions != 2 || writes != 2 || len(fp.requests) != 2 {
+	if permissions != 0 || writes != 2 || len(fp.requests) != 2 {
 		t.Fatalf("permissions=%d writes=%d requests=%d", permissions, writes, len(fp.requests))
 	}
 	result := fp.requests[1].Messages[len(fp.requests[1].Messages)-1].Blocks[0]
@@ -188,11 +188,11 @@ func TestWriteFilesRejectsUnsafeBatchBeforeWriting(t *testing.T) {
 }
 
 func TestWriteFilesKeepsPerFileDenyRules(t *testing.T) {
-	a, fp, dir := setup(t, permission.ModeYolo,
+	a, fp, dir := setup(t, permission.ModeBuild,
 		assistant(toolUse("batch", tools.WriteFilesToolName, `{"files":[{"path":"safe.txt","content":"safe"},{"path":"secret.txt","content":"blocked"}]}`)),
 		assistant(llm.TextBlock("done")),
 	)
-	a.opts.Perms = permission.NewChecker(permission.ModeYolo, permission.Rules{Deny: []string{"write(secret.txt)"}}, dir)
+	a.opts.Perms = permission.NewChecker(permission.ModeBuild, permission.Rules{Deny: []string{"write(secret.txt)"}}, dir)
 	drain(a.Run(context.Background(), "create files"), PermissionReply{})
 	result := fp.requests[1].Messages[len(fp.requests[1].Messages)-1].Blocks[0]
 	if !result.IsError || !strings.Contains(result.Content, "Stopped at file 2 of 2") {
@@ -222,12 +222,13 @@ func TestWriteFilesRespectsPlanMode(t *testing.T) {
 }
 
 func TestAlwaysAllowSaveFailureIsReportedAndSessionRuleRemains(t *testing.T) {
-	a, _, dir := setup(t, permission.ModeDefault,
-		assistant(toolUse("t1", "write", `{"path":"first.txt","content":"first"}`)),
+	a, _, dir := setup(t, permission.ModeBuild,
+		assistant(toolUse("t1", "custom_write", `{"path":"first.txt","content":"first"}`)),
 		assistant(llm.TextBlock("done")),
-		assistant(toolUse("t2", "write", `{"path":"second.txt","content":"second"}`)),
+		assistant(toolUse("t2", "custom_write", `{"path":"second.txt","content":"second"}`)),
 		assistant(llm.TextBlock("done")),
 	)
+	a.SetTools(a.Tools().With(approvalWriteTool{}))
 	a.opts.OnAllowRule = func(string) error { return fmt.Errorf("disk unavailable") }
 	result := make(chan error, 1)
 	evs := drain(a.Run(context.Background(), "first"), PermissionReply{Allow: true, Always: true, Persisted: result})
@@ -254,8 +255,8 @@ func TestAlwaysAllowSaveFailureIsReportedAndSessionRuleRemains(t *testing.T) {
 }
 
 func TestDeniedPermissionReturnsError(t *testing.T) {
-	a, fp, dir := setup(t, permission.ModeDefault,
-		assistant(toolUse("t1", "bash", `{"command":"touch x"}`)),
+	a, fp, dir := setup(t, permission.ModeBuild,
+		assistant(toolUse("t1", "bash", `{"command":"sh -c 'touch x'"}`)),
 		assistant(llm.TextBlock("ok")),
 	)
 	drain(a.Run(context.Background(), "go"), PermissionReply{Allow: false, Reason: "not now"})
@@ -292,7 +293,7 @@ func TestPlanModeAndInvalidJSON(t *testing.T) {
 func TestSessionResume(t *testing.T) {
 	a, _, _ := setup(t, permission.ModeYolo, assistant(llm.TextBlock("hello back")))
 	drain(a.Run(context.Background(), "hello"), PermissionReply{})
-	path := a.opts.Session.Path
+	path := a.opts.Session.FilePath()
 	a.opts.Session.Close()
 
 	s, st, err := session.Open(path)
@@ -431,7 +432,7 @@ func TestToolImagesReachTheModel(t *testing.T) {
 		assistant(llm.TextBlock("I see it")),
 	}}
 	a := New(Options{Provider: fp, Model: "m", Cwd: t.TempDir(), Tools: tools.NewRegistry(shotTool{}),
-		Perms: permission.NewChecker(permission.ModeDefault, permission.Rules{}, t.TempDir())})
+		Perms: permission.NewChecker(permission.ModeBuild, permission.Rules{}, t.TempDir())})
 	drain(a.Run(context.Background(), "look"), PermissionReply{})
 	if len(fp.requests) != 2 {
 		t.Fatalf("got %d requests", len(fp.requests))
@@ -465,7 +466,7 @@ func TestThinkingTimeIsSaved(t *testing.T) {
 	a, _, _ := setup(t, permission.ModeYolo)
 	a.opts.Provider = thinkingProvider{}
 	drain(a.Run(context.Background(), "hello"), PermissionReply{})
-	path := a.opts.Session.Path
+	path := a.opts.Session.FilePath()
 	a.opts.Session.Close()
 
 	s, st, err := session.Open(path)
@@ -498,13 +499,13 @@ func TestLanguageAppliesOnFreshContext(t *testing.T) {
 		t.Fatalf("language should be in the system prompt: %q", a.opts.System)
 	}
 	a.SetLanguage("")
-	if a.opts.System != WithExecution("base", "") {
+	if a.opts.System != "base" {
 		t.Fatalf("an empty context should apply the language immediately: %q", a.opts.System)
 	}
 
 	a.messages = []llm.Message{llm.UserText("hello")}
 	a.SetLanguage("French")
-	if a.opts.System != WithExecution("base", "") {
+	if a.opts.System != "base" {
 		t.Fatal("a nonempty context should stay stable until it is cleared")
 	}
 	a.Clear()
@@ -517,11 +518,11 @@ func TestClearRebuildsSystemPrompt(t *testing.T) {
 	version := "v1"
 	a := New(Options{System: "base v1", BuildSystem: func() string { return "base " + version }, Language: "Indonesian"})
 	version = "v2"
-	if a.opts.System != WithLanguage(WithExecution("base v1", ""), "Indonesian") {
+	if a.opts.System != WithLanguage("base v1", "Indonesian") {
 		t.Fatalf("the prompt should stay fixed within a context: %q", a.opts.System)
 	}
 	a.Clear()
-	if a.opts.System != WithLanguage(WithExecution("base v2", ""), "Indonesian") {
+	if a.opts.System != WithLanguage("base v2", "Indonesian") {
 		t.Fatalf("clearing should rebuild the prompt and keep the language: %q", a.opts.System)
 	}
 }
@@ -799,4 +800,16 @@ func TestNoResolverLeavesSamplingUnset(t *testing.T) {
 			t.Errorf("request %d carried sampling %v", i, r.Sampling)
 		}
 	}
+}
+
+type approvalWriteTool struct{}
+
+func (approvalWriteTool) ReadOnly() bool { return false }
+func (approvalWriteTool) Spec() llm.ToolSpec {
+	spec := (tools.Write{}).Spec()
+	spec.Name = "custom_write"
+	return spec
+}
+func (approvalWriteTool) Run(ctx context.Context, env *tools.Env, input json.RawMessage) tools.Result {
+	return (tools.Write{}).Run(ctx, env, input)
 }
