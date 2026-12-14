@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## v3.1.0
+
+<p class="release-meta"><time datetime="2026-12-14">December 14, 2026</time></p>
+
+### Added
+
+- MCP is reached from Bash with `larik mcp list|describe|call|resources|read`, so MCP servers no longer add tools to the model's request. Inside a session the command uses the session's warm connections, and `larik mcp call SERVER TOOL` is judged by the same `mcp__SERVER__TOOL` permission rules.
+- Trusted folders: a repository's `AGENTS.md`/`CLAUDE.md` and project skills reach the model only after `/trust on`, or `--trust-project` for one headless run.
+- Bash calls carry a short display-only `description`, shown as the call's title.
+- Progress updates: during a long run of tool calls with no text, the model is asked for a one-line status (`progress_updates`, on by default).
+
+### Changed
+
+- The conversation folds each run of successful commands into one card ("Ran 6 commands", with what each was for). Failures, diffs, background commands and tasks keep their own cards; `appearance: verbose` shows every call.
+- Build mode stops re-asking for commands you already approved. "Don't ask again" now covers similar commands (`sed -n 81,160p` after `sed -n 1,80p`, `tree | head` after `tree`), and a rule covers only the command it names within a chain.
+- More reads run without a prompt in Build and Plan: printing `sed` and `awk` programs, `find`, `tree`, `diff`, `sort`, `cut`, `jq`, `git grep|blame`, `go doc|list|env` and others. `grep -i`, `grep -w` and `rg -o` no longer ask; `find -exec`, `sort -o`, `go env -w` and credential paths still do. `sed -i` with a printing script is a project edit.
+- Subagent rows show each task's calls and permission prompts, labelled by kind and prompt.
+
+### Removed
+
+- The `delegation` policy, `role_options` and `/agents`, which had no effect since tasks moved to research and build kinds. Existing settings still load, and saving `/routing` drops the keys.
+- The `run_code` script runner and its leftover code, and the unused `tool_search` setting.
+
 ## v3.0.0
 
 <p class="release-meta"><time datetime="2026-12-14">December 14, 2026</time></p>
