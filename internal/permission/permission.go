@@ -288,8 +288,10 @@ func (c *Checker) Decide(call Call) (Decision, string) {
 	return Ask, ""
 }
 
-// SuggestRule proposes an "always allow" rule for a call: the command's
-// first word(s) for bash, the tool name for everything else.
+// SuggestRule proposes an "always allow" rule for a call, the tool name for
+// most tools. For bash it scopes the command that needs approval, not the
+// whole line: its first word(s), or the exact command when a prefix would be
+// too broad, or the exact line when a substitution or redirect needs it.
 func SuggestRule(tool string, input json.RawMessage) string {
 	if tool == ExitPlanTool || tool == AskUserTool {
 		return "" // approving a plan or answering a question is never standing permission
@@ -305,12 +307,13 @@ func SuggestRule(tool string, input json.RawMessage) string {
 		}
 		return tool
 	}
-	fields := strings.Fields(Subject(tool, input))
-	if riskyBashRule(fields) {
-		if !strings.ContainsAny(Subject(tool, input), "*?[") {
-			return "bash(" + Subject(tool, input) + ")"
+	part, whole := askingPart(strings.TrimSpace(Subject(tool, input)))
+	fields := strings.Fields(part)
+	if riskyBashRule(fields) || whole {
+		if !strings.ContainsAny(part, "*?[") {
+			return "bash(" + part + ")"
 		}
-		return "" // exact scopes only for risky interpreters.
+		return "" // exact scopes only, for risky commands and whole lines
 	}
 	switch {
 	case len(fields) == 0:
@@ -477,8 +480,8 @@ func (c *Checker) allows(tool, subject string) bool {
 		return false
 	}
 	for _, r := range c.rules.Allow {
-		if m := ruleRe.FindStringSubmatch(strings.TrimSpace(r)); m != nil && m[1] == "bash" && (m[2] == "" || m[2] == "*") {
-			return true // every command, chained or not
+		if m := ruleRe.FindStringSubmatch(strings.TrimSpace(r)); m != nil && m[1] == "bash" && (m[2] == "" || m[2] == "*" || m[2] == strings.TrimSpace(subject)) {
+			return true // every command, or this exact command line
 		}
 	}
 	parts, ok := simpleCommands(subject)

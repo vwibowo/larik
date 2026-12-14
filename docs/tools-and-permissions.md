@@ -160,13 +160,16 @@ In plan mode each prompt carries a short `<system-note>` saying so (in the user 
 
 - **Dynamic execution** (command or process substitution, function definitions), non-literal arguments, environment overrides and executables named by path → Ask (Deny in Plan/Chat).
 - **Redirects** to `/dev/null`, fd duplication, here-documents and input are fine. A redirect to a file outside the project asks; in Plan/Chat any file redirect is denied except to the context file and scratch directory.
-- **Recognized reads** (`ls`, `cat`, `rg`, `git status|diff|log|show`, `larik web search|fetch`, `larik mcp list|describe|resources|read`, …) → Allow, unless an argument names a credential path or an option that writes or executes (`-o`, `--exec`, `-delete`, `--pre`, …).
+- **Recognized reads** (`ls`, `cat`, `head`, `rg`, `grep`, `find`, `tree`, `diff`, `sort`, `jq`, `git status|diff|log|show|grep|blame`, `go doc|list|env`, `larik web search|fetch`, `larik mcp list|describe|resources|read`, …) → Allow, unless an argument names a credential path or an option that writes or executes. Options are judged per command: `grep -i` and `rg -o` are reads, while `find -exec|-delete`, `sort -o`, `xxd -r`, `go env -w`, `rg --pre` and any `--output…`/`--exec…` option ask.
+- **`sed` and `awk`** are reads when their program can only print: a `sed` script of `p`, `d`, `q`, `=` and `s///` without the `w`/`e` flags, and an `awk` program with no `system`, `getline`, pipe, `>` redirection or `ENVIRON`. `sed -i` with such a script is a project file operation (below). Anything else asks.
 - **Recognized builds** (`go build|test|vet`, `cargo build|test|check`, `npm|pnpm|yarn run build|test`) → Allow in Build. They execute repository code with account privileges.
-- **Project file operations** (`mkdir`, `touch`, `cp`, `mv`, `rm` of one literal path) → Allow in Build when every path stays in the project and out of `.git`.
+- **Project file operations** (`mkdir`, `touch`, `cp`, `mv`, `rm` of one literal path, `sed -i` with a script of the kind above) → Allow in Build when every path stays in the project and out of `.git`.
 - **`larik mcp call SERVER TOOL`** is judged as `mcp__SERVER__TOOL`: a deny rule stops it, a personal allow rule permits it in every mode, otherwise it asks in Build and is denied in Plan/Chat. Server annotations never grant authority.
 - **Anything else** → Ask in Build, Deny in Plan/Chat.
 
-A deny rule is checked against each command in the line. After the whole tree is inspected, an Ask becomes Allow when an allow rule covers every command in the line, or the exact call was granted earlier in the session. Inspection is **advisory, not an OS sandbox**: an approved program can do things the inspector cannot see.
+Deny and allow rules are checked against each simple command in the line, by its source text. An allow rule lifts only the question that command raised itself, so after `bash(tsc*)` is approved, `tsc --noEmit | head` runs while `tsc && rm -rf src` still asks about `rm`. A substitution or a redirect out of the project is not any one command's question: only a rule naming the exact line, or the exact call granted earlier in the session, covers it. Rules never lift a deny or a read-only mode.
+
+"Yes, and don't ask again" offers the rule `permission.SuggestRule` builds from the command that needed approval, not from the first word of the line: `bash(npx*)` for `cat a | npx prettier`, `bash(git commit*)` for a commit, the exact command for families where a prefix would be too broad (interpreters, `rm`, `curl`, `make`, `go`, `docker`, …), and the exact line when the question came from a substitution or redirect. Inspection is **advisory, not an OS sandbox**: an approved program can do things the inspector cannot see.
 
 ### Rules
 
