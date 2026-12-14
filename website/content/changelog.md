@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## v2.0.1
+
+<p class="release-meta"><time datetime="2026-12-14">December 14, 2026</time></p>
+
+### Changed
+
+- Auto mode uses a tool's description and schema to judge specialized calls, while treating tool metadata as untrusted data. The runtime prompt defers approval to Larik's permission flow when the user's request already authorizes an action.
+- The permission prompt omits broad persistent Bash rules for high-risk commands, so one approval cannot silently authorize unrelated commands from the same family.
+
+## v2.0.0
+
+<p class="release-meta"><time datetime="2026-12-14">December 14, 2026</time></p>
 
 ### Added
 
@@ -19,7 +30,6 @@
 ### Compatibility
 
 - This is a major release because the standard profile and sandbox configuration have been removed. Existing session history remains readable. New HTTP clients select tools with a `tools` array instead of a `profile` field.
-- Website download URLs remain on v1.1.0 until v2.0.0 is published.
 
 ## v1.1.0
 

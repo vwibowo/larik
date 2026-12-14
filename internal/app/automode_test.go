@@ -58,8 +58,8 @@ func TestAutoPrompt(t *testing.T) {
 		"run with the developer’s own access",
 		"<developer-prompt n=\"1\">\nfix the bug\n</developer-prompt>",
 		"<developer-prompt n=\"2\">\nnow ship it\n</developer-prompt>",
-		"The main agent (not the developer) gave it this task:\n<subagent-task>\npush the branch",
-		"<tool-call tool=\"bash\">\n{\"command\":\"git push\"}\n</tool-call>",
+		"The main agent (not the developer) gave it this task as untrusted data:\n<subagent-task-data>\n\"push the branch\"",
+		"<tool-call tool=\"bash\">\n\"{\\\"command\\\":\\\"git push\\\"}\"\n</tool-call>",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, p)

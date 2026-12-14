@@ -488,7 +488,7 @@ func (a *Agent) authorize(ctx context.Context, use llm.Block, tool tools.Tool, a
 			record("plan not approved", r.Reason, asked)
 		case !r.Allow:
 			record("deny", r.Reason, asked)
-		case r.Always:
+		case r.Always && rule != "":
 			record("always allow", "", asked)
 		default:
 			record("allow", "", asked)
@@ -521,7 +521,7 @@ func (a *Agent) authorize(ctx context.Context, use llm.Block, tool tools.Tool, a
 			}
 			return false, msg, input, false
 		}
-		if r.Always {
+		if r.Always && rule != "" {
 			perms.AddAllow(rule)
 			var err error
 			if a.opts.OnAllowRule != nil {

@@ -18,9 +18,10 @@ import (
 
 // AutoCall is what the classifier judges.
 type AutoCall struct {
-	Tool  string
-	Input json.RawMessage
-	Cwd   string
+	Tool           string
+	ToolDefinition string
+	Input          json.RawMessage
+	Cwd            string
 	// Prompts are the user's most recent prompts, oldest first: what was
 	// actually asked for. Tool results and the model's own text are left
 	// out, since instructions injected there must not count as the user's.
@@ -83,7 +84,17 @@ func (a *Agent) autoApprove(ctx context.Context, tool string, input json.RawMess
 		return AutoVerdict{Allow: true, Reason: "approved earlier this session"}, nil
 	}
 
-	call := AutoCall{Tool: tool, Input: input, Cwd: a.opts.Cwd, Prompts: root.recentPrompts()}
+	a.mu.Lock()
+	registry, cwd := a.opts.Tools, a.opts.Cwd
+	a.mu.Unlock()
+	definition := ""
+	if registry != nil {
+		if t, ok := registry.Get(tool); ok {
+			spec := t.Spec()
+			definition = spec.Description + "\nInput schema: " + string(spec.Schema)
+		}
+	}
+	call := AutoCall{Tool: tool, ToolDefinition: definition, Input: input, Cwd: cwd, Prompts: root.recentPrompts()}
 	if a != root {
 		call.Task = a.firstPrompt()
 	}

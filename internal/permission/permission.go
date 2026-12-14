@@ -264,6 +264,9 @@ func SuggestRule(tool string, input json.RawMessage) string {
 		return tool
 	}
 	fields := strings.Fields(Subject(tool, input))
+	if riskyBashRule(fields) {
+		return "" // Don't turn one risky command approval into a broad persistent grant.
+	}
 	switch {
 	case len(fields) == 0:
 		return "bash"
@@ -272,6 +275,43 @@ func SuggestRule(tool string, input json.RawMessage) string {
 	default:
 		return fmt.Sprintf("bash(%s*)", fields[0])
 	}
+}
+
+// riskyBashRule identifies command families where the prefix rule generated
+// from one approval would be broader than a reasonable standing permission.
+// Users can still approve a call once or add a deliberately scoped rule in
+// the permissions editor.
+func riskyBashRule(fields []string) bool {
+	if len(fields) == 0 {
+		return false
+	}
+	if strings.ContainsRune(fields[0], filepath.Separator) {
+		return true // An executable path is too specific to generalize safely.
+	}
+	base := strings.TrimPrefix(filepath.Base(fields[0]), "-")
+	switch base {
+	case "rm", "sudo", "doas", "su", "curl", "wget", "cat", "chmod", "chown", "python", "python2", "python3", "node", "ruby", "perl", "bash", "sh", "zsh", "fish", "gh", "kill", "pkill", "open", "xargs", "find", "sed", "awk", "env", "exec", "command", "time", "nice", "nohup", "busybox", "tee", "mv", "cp", "dd", "install", "truncate", "ssh", "scp", "rsync", "nc", "socat", "osascript", "launchctl", "systemctl", "service", "sqlite3", "psql", "mysql", "redis-cli", "make", "uv":
+		return true
+	}
+	if base == "git" && len(fields) > 1 && strings.HasPrefix(fields[1], "-") {
+		return true // A wrapper/global option makes the suggested rule too broad to assess.
+	}
+	if len(fields) > 1 && base == "git" {
+		switch fields[1] {
+		case "push", "reset", "clean", "checkout", "tag", "filter-branch", "rebase":
+			return true
+		}
+	}
+	if base == "docker" || base == "kubectl" || base == "pnpm" || base == "yarn" || base == "bun" || base == "cargo" || base == "go" {
+		return true
+	}
+	if len(fields) > 1 && base == "npm" {
+		switch fields[1] {
+		case "install", "publish", "unpublish", "exec", "init", "login", "logout", "token", "config":
+			return true
+		}
+	}
+	return false
 }
 
 var subcommandTools = map[string]bool{"git": true, "go": true, "npm": true, "pnpm": true, "yarn": true, "cargo": true, "docker": true, "kubectl": true, "make": true, "uv": true, "bun": true}

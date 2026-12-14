@@ -972,20 +972,10 @@ func (m *model) permissionView() string {
 		lines = append(lines, "Tell larik what to do instead:", m.permFeedback.View(), "", m.st.dim.Render("enter send denial · esc deny without feedback · ctrl+c deny and stop"))
 		return m.st.modal.Width(max(m.width-2, 10)).Render(strings.Join(lines, "\n"))
 	}
-	opts := []struct{ text, rule, key, note string }{
-		{text: "Yes", key: "y"},
-		{text: "Yes, and don't ask again for ", rule: e.SuggestedRule, key: "a", note: "save to private project settings"},
-		{text: "No, tell larik what to do instead", key: "n"},
-	}
-	if e.ToolName == permission.ExitPlanTool {
-		opts = []struct{ text, rule, key, note string }{
-			{text: "Yes, and accept edits", key: "y", note: "edit project files without asking; commands still ask"},
-			{text: "Yes, but ask before each edit", key: "2"},
-			{text: "No, keep planning", key: "n", note: "tell larik what to change"},
-		}
-	}
+	opts := m.permissionChoices()
 	for i, o := range opts {
-		line := fmt.Sprintf("%d. %s", i+1, o.text)
+		line := fmt.Sprintf("%d. %s", i+1, o.label)
+		key := o.keys[len(o.keys)-1]
 		cursor := "  "
 		if i == m.permIdx {
 			cursor = m.st.accent.Render("› ")
@@ -993,7 +983,7 @@ func (m *model) permissionView() string {
 		} else if o.rule != "" {
 			line += m.st.accent.Render(o.rule)
 		}
-		lines = append(lines, spread(cursor+line, m.st.dim.Render(o.key), w))
+		lines = append(lines, spread(cursor+line, m.st.dim.Render(key), w))
 		if o.note != "" && i == m.permIdx {
 			lines = append(lines, m.st.dim.Render("     "+o.note))
 		}

@@ -24,7 +24,7 @@ import (
 	"larik/internal/tui"
 )
 
-var version = "2.0.0"
+var version = "2.0.1"
 
 func main() {
 	// A run_code script runner, started by Larik itself; see tools.ServeCodeIfChild.

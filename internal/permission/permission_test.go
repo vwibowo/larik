@@ -109,7 +109,7 @@ func TestSuggestRule(t *testing.T) {
 		`{"command":"git commit -m x"}`: "bash(git commit*)",
 		`{"command":"npm run build"}`:   "bash(npm run*)",
 		`{"command":"ls -la"}`:          "bash(ls*)",
-		`{"command":"git -C x status"}`: "bash(git*)",
+		`{"command":"git -C x status"}`: "",
 	}
 	for in, want := range cases {
 		if got := SuggestRule("bash", json.RawMessage(in)); got != want {

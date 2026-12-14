@@ -1627,46 +1627,36 @@ func (m *model) handlePermissionKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.openPermDiff()
 		return nil
 	}
-	const options = 3
+	choices := m.permissionChoices()
 	var reply *agent.PermissionReply
 	switch msg.String() {
 	case "up", "k", "shift+tab":
-		m.permIdx = (m.permIdx + options - 1) % options
+		m.permIdx = (m.permIdx + len(choices) - 1) % len(choices)
 	case "down", "j", "tab":
-		m.permIdx = (m.permIdx + 1) % options
-	case "1", "y":
-		reply = &m.permAllows()[0]
-	case "2", "a":
-		reply = &m.permAllows()[1]
-	case "3", "n":
-		m.startPermissionFeedback()
-		return nil
+		m.permIdx = (m.permIdx + 1) % len(choices)
 	case "esc":
 		reply = &agent.PermissionReply{Allow: false}
 	case "ctrl+c":
 		reply = &agent.PermissionReply{Allow: false}
 		m.interrupt()
 	case "enter":
-		if m.permIdx == 2 {
+	default:
+		if index := m.permissionChoiceIndex(msg.String()); index >= 0 {
+			m.permIdx = index
+		}
+	}
+	if msg.String() == "enter" || m.permissionChoiceIndex(msg.String()) >= 0 {
+		choice := choices[m.permIdx]
+		if choice.feedback {
 			m.startPermissionFeedback()
 			return nil
 		}
-		reply = &m.permAllows()[m.permIdx]
+		reply = &choice.reply
 	}
 	if reply == nil {
 		return nil
 	}
 	return m.replyPermission(*reply)
-}
-
-// permAllows are the replies of the prompt's first two options: allow once
-// and always for a tool; for a plan, approve and accept edits or approve
-// and keep asking.
-func (m *model) permAllows() []agent.PermissionReply {
-	if m.perm != nil && m.perm.ToolName == permission.ExitPlanTool {
-		return []agent.PermissionReply{{Allow: true, Mode: permission.ModeAcceptEdits}, {Allow: true, Mode: permission.ModeDefault}}
-	}
-	return []agent.PermissionReply{{Allow: true}, {Allow: true, Always: true}}
 }
 
 func (m *model) startPermissionFeedback() {
@@ -1718,7 +1708,7 @@ func (m *model) replyPermission(reply agent.PermissionReply) tea.Cmd {
 	if !reply.Allow {
 		return m.println(m.st.dim.Render("  ⎿ denied " + toolTitle(ev.ToolName, ev.Input, m.shortPaths)))
 	}
-	if reply.Always {
+	if reply.Always && ev.SuggestedRule != "" {
 		return m.println(m.st.dim.Render("  ⎿ won't ask again for " + ev.SuggestedRule + " this session"))
 	}
 	return nil
