@@ -40,93 +40,36 @@ The interval defaults to one second and accepts 300–60000 milliseconds. Comman
 
 ## Subagents
 
-The `task` tool ([task.go](../internal/subagent/task.go)) lets the model delegate. A subagent is a full `Agent`, created with `parent.Spawn` ([spawn.go:50](../internal/agent/spawn.go:50)).
+The `task` tool's schema is `agent.TaskTool` ([task_tool.go](../internal/agent/task_tool.go)). Its work is done by `subagent.Control` ([control.go](../internal/subagent/control.go)), which `App.Open` sets as `Options.TaskControl`. The actions are `spawn`, `list`, `wait`, `cancel`, `diff` and `integrate`.
+
+**Spawning.** `spawn` takes a self-contained `prompt`, a `kind` (`research`, the default, or `build`) and an optional `model` (a `provider/model` or a routing role). It returns a task id at once. The child runs as a background task of the parent (`parent.StartBackground`, [background.go](../internal/agent/background.go)). A slot channel holds the number running to `tasks.concurrent` (default 4). The rest wait for a slot, and can be cancelled while they wait.
 
 **What the child gets:**
 
-- A fresh context (it can't see the conversation, so the prompt must be self-contained).
-- A system prompt: the definition's body + a footer asking for a complete final report + the skills index, when the definition allows the `skill` tool + the shared context: the main prompt's safety rules, the env block, instructions and the date.
-- The parent's tools filtered by the definition's `tools` list, minus `task`, `task_wait` and `task_stop` (no nesting).
-- A model chosen by the task's `model` input, else the definition's `model`, else the parent's ([`Tool.model`](../internal/subagent/task.go)). Either can name a role (`worker`, `explore`, …) or a `provider/model`. The built-ins default to the `worker` and `explore` roles, and an unset role inherits. The task tool reads roles through `Tool.Roles` on every request, so `/routing` changes apply without a restart, and offers the `model` input only once some role has a model. Unmapped `opus`/`sonnet`/`haiku` aliases resolve only on Anthropic; elsewhere the child falls back to the parent's model with a notice.
-- At most 100 model turns, or the role's `max_turns`. When the cap is hit, or the loop guard ([loop.go](../internal/agent/loop.go)) sees the same calls with the same results 4 times in 8 turns, the parent gets an error result telling it to check the child's changes, followed by the child's last message.
-- Its own worktree when its role has `isolation: "worktree"` and neither the task nor the definition sets isolation. Only inside a git repository; elsewhere it works in place, with a notice.
-- A smaller shared context when its role has `context: "minimal"`: `Tool.MinimalContextFunc` ([app.go](../internal/app/app.go)) in place of `ContextFunc`, built from `agent.MinimalContextSections` ([prompt.go](../internal/agent/prompt.go)) — the safety rules, the env block, this project's own `AGENTS.md`/`CLAUDE.md` with project scope for the instruction files.
+- A fresh context and its own transcript under `<session>.agents/`.
+- The runtime prompt (`agent.BuildPrompt`) for its own working directory, with project instruction files only when the folder is trusted (`Control.Trusted`). A footer asks for a concise final report and no commits.
+- Two tools, `bash` and `context`. Children get no `task` tool, so delegation is one level deep.
+- At most `tasks.max_turns` model turns (default 100), on the parent's model unless the spawn names another.
+- For `research`, the project with a read-only checker (`SpawnOptions.ReadOnly`). For `build`, a git worktree (see below). Writers need Build or Yolo mode and a Git repository.
 
-**What it shares with the parent:** the permission checker (same mode and rules), hooks (with `SubagentStop` instead of `Stop`), the checkpoint store, language servers and the shell credential filter. Its usage is added to the parent's totals, priced for the model that served each request (`UsageInfo.Model`). A transcript is saved under `<session>-agents/`. The parent's session budget covers it too: `checkBudget` ([budget.go](../internal/agent/budget.go)) walks up to the root agent, whose cost already includes every subagent's spend.
+**What it shares with the parent:** the permission policy within its scope, hooks (`SubagentStop` instead of `Stop`) and the shell credential filter. Its usage is added to the parent's totals once (`AddSubagentUsage`), so root spending limits include it.
 
-**What comes back:** only the child's final text message, truncated to the tool output cap. Tool calls and permission prompts are forwarded as events labelled `Agent: "explore: find auth"`, so the UI can nest them, but they never enter the parent's context.
+**What comes back:** the child's final text, delivered as a `<task-notification>` with the parent's next request, or as a new turn when the parent is idle. `wait` blocks for one task or all of them. `cancel` stops one. `list` shows running jobs and writers whose changes are still waiting for review. The child's tool calls and permission prompts reach the front end as events carrying its task id, but never enter the parent's context.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant P as Parent Agent
-    participant T as task tool
-    participant W as worktree
-    participant C as Child Agent
-    participant F as Front end
-    P->>T: tool_use task{subagent_type, prompt, isolation?}
-    T->>T: agent.FromContext(ctx) → parent, emit
-    opt isolation = worktree
-        T->>W: Create(repo): git worktree add -b larik/task-xxxxxx at HEAD
-        W-->>T: path, branch, base
-        Note over T: cwd, perms.WithCwd,<br/>no checkpoints, no lsp tool
-    end
-    T->>C: parent.Spawn(opts).Run(ctx, prompt)
-    loop child turn
-        C-->>T: EvToolStart / EvToolEnd / EvPermission / EvNotice
-        T-->>F: forwarded with Agent label
-        C-->>T: EvUsage
-        T->>P: AddUsage(model, usage)
-    end
-    C-->>T: EvAssistant (final text), EvDone
-    opt worktree
-        T->>W: Finish: commit leftovers, then remove if no commits or keep
-        W-->>T: report: branch, files, how to diff and merge
-    end
-    T-->>P: tool_result = final text (+ worktree report)
-```
+### Writers, review and integration
 
-`task` reports itself as read-only. The call itself changes nothing (every tool call inside the child is checked on its own), and read-only tools run in parallel, so several `task` calls in one response run as parallel subagents.
+A `build` child works in a worktree created by `worktree.Create` under `~/.local/share/larik/worktrees/`. `Worktree.Snapshot` seeds it with the parent's tracked and non-ignored untracked files, deletions included, and records that state as an index-tree baseline without making a commit. When the child finishes, its worktree and baseline are kept, and saved to `<session>.tasks.json` so they can be reviewed after a resume.
 
-### Worktree isolation
+- `diff` returns the patch against the baseline and a review hash (SHA-256 of the patch).
+- `integrate` requires Build or Yolo mode and that exact hash. Under a repository lock it recomputes the patch and refuses if the hash no longer matches. It checks each changed path against the path policy and the parent's permission rules, as an `edit`, then applies the patch to the project. The write is checkpointed for `/undo`, and no commit is made. A patch that doesn't apply leaves both the worktree and the project untouched.
 
-With `isolation: "worktree"` (or `isolation: worktree` in the definition), the child works in its own checkout ([worktree.go](../internal/worktree/worktree.go)):
+### Background work
 
-- Created under `~/.local/share/larik/worktrees/` from the current `HEAD`, on branch `larik/task-xxxxxx`. Uncommitted changes in your checkout are not included.
-- The child's cwd, relative paths and path rules point into the worktree. Writes elsewhere ask for permission like any path outside cwd.
-- On finish, leftover changes are committed (with `--no-verify`, falling back to a Larik identity). No commits → worktree and branch are deleted. Otherwise both are kept and the result tells the parent how to review (`git diff base...branch`) and merge.
-- Git operations on the shared repo are serialized with a per-repo lock, so parallel tasks can start and finish safely.
-
-### Background tasks
-
-With `run_in_background: true`, `task` calls `parent.StartBackground` ([background.go:78](../internal/agent/background.go:78)) and returns `bg-N` immediately. At most 8 run at once.
-
-```mermaid
-sequenceDiagram
-    participant M as Model
-    participant A as Agent
-    participant B as background hub
-    participant F as Front end
-    M->>A: task{run_in_background: true}
-    A->>B: StartBackground(label, runChild)
-    A-->>M: "Started background task bg-1…"
-    Note over B: child runs on its own context,<br/>events go to Agent.Background()
-    B-->>F: EvToolStart / EvPermission (labelled)
-    B-->>F: EvTaskDone{bg-1, status, result}
-    alt agent mid-turn
-        A->>A: next loop iteration: takeNotifications()
-        A->>M: task-notification appended to the next request
-    else agent idle
-        F->>A: RunNotifications(ctx)
-        A->>M: new turn: task-notification + "Background task results arrived…"
-    end
-```
-
-The model can also block with `task_wait` (all tasks or specific ids) or cancel with `task_stop`. Background tasks survive Esc on the foreground turn; `/tasks stop` or quitting stops them. In `-p` mode Larik exits only after every task has finished and been delivered.
+Background Bash commands (`bash` with `background: true`) and tasks share the parent's background hub. Results that finish mid-turn ride along with the next request. Results that finish while the agent is idle start a new turn (`RunNotifications`). Background work survives Esc on the foreground turn. `/tasks stop` or quitting ends it. In `-p` mode Larik waits for every task to finish and be delivered before it exits.
 
 ### Definitions
 
-Files are `<name>.md` with YAML frontmatter (`name`, `description`, `tools`, `model`, `isolation`) and a body that becomes the system prompt, the same format as Claude Code. Discovery ([defs.go](../internal/subagent/defs.go)), lowest to highest precedence: `~/.claude/agents`, `~/.config/larik/agents`, then `.claude/agents` and `.larik/agents` in each directory from the repo root down to cwd. Built-ins: `general-purpose` (all tools) and `explore` (read, grep, glob, lsp).
+Agent definition files (`<name>.md` with YAML frontmatter, the Claude Code format) are still discovered by [defs.go](../internal/subagent/defs.go) from `~/.claude/agents`, `~/.config/larik/agents`, and `.claude/agents` and `.larik/agents` from the repo root down to cwd. `/agents` lists them, but the `task` tool doesn't use them: a spawn chooses only `kind` and `model`.
 
 ## MCP servers
 

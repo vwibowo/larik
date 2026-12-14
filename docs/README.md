@@ -89,7 +89,7 @@ flowchart TB
 | **Branch** | A new session file that starts with a copy of another session's messages and records `fork_of`. Made by `/fork`, `/rewind` or `--fork`. |
 | **Subagent** | A child `Agent` with a fresh context, its own prompt and a restricted tool set, started by the `task` tool. |
 | **Worktree subagent** | A subagent that works in its own git worktree on a new `larik/task-*` branch. |
-| **Background task** | A subagent started with `run_in_background`; its result comes back later as a `<task-notification>`. |
+| **Background task** | A `task` child, or a `bash` command run with `background: true`; its result comes back later as a `<task-notification>`. |
 | **Personal vs shared config** | Personal files (`~/.config/larik/config.json`, `~/.config/larik/projects/`) are trusted. Shared files (`.larik/settings.json`, `.mcp.json`) may only tighten security. |
 
 ## Source map
@@ -105,7 +105,7 @@ internal/permission modes and allow/deny rules
 internal/hooks      Claude Code–compatible lifecycle hooks
 internal/session    append-only JSONL transcripts and branches
 internal/checkpoint per-turn file snapshots for /undo
-internal/subagent   task / task_wait / task_stop tools, agent definitions
+internal/subagent   task supervisor (spawn, wait, diff, integrate), agent definitions
 internal/worktree   git worktrees for isolated subagents
 internal/mcp        MCP client and tool adapter
 internal/skills     Agent Skills discovery and the skill tool

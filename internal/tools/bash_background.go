@@ -11,10 +11,6 @@ import (
 	"larik/internal/procgroup"
 )
 
-// maxBackgroundTimeout bounds a background command that sets a timeout;
-// without one it runs until it exits, is stopped, or the session ends.
-const maxBackgroundTimeout = 24 * time.Hour
-
 // backgroundTail is how much of a finished background command's output
 // goes into its notification; the rest stays in its log.
 const backgroundTail = 4000

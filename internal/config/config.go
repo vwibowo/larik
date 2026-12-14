@@ -1113,7 +1113,7 @@ func (c *Config) AutoCompactOn() bool { return on(c.AutoCompact, true) }
 // ProgressUpdatesOn reports whether progress reminders are enabled (default on).
 func (c *Config) ProgressUpdatesOn() bool { return on(c.ProgressUpdates, true) }
 
-// TokenSaverOn reports whether command output filtering is enabled (default off).
+// TokenSaverOn reports whether command output filtering is enabled (default on).
 func (c *Config) TokenSaverOn() bool { return on(c.TokenSaver, true) }
 
 // TipsOn reports whether spinner tips are shown (default on).
