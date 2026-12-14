@@ -69,7 +69,7 @@ func TestBashScrubsSecretEnvironment(t *testing.T) {
 	}
 }
 
-func TestRipgrepSingleFileIncludesStructuredPath(t *testing.T) {
+func TestRipgrepSingleFileIncludesPath(t *testing.T) {
 	rg := ripgrepPath()
 	if rg == "" {
 		t.Skip("ripgrep is not installed")
@@ -79,17 +79,12 @@ func TestRipgrepSingleFileIncludesStructuredPath(t *testing.T) {
 	if err := os.WriteFile(path, []byte("structured match\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	lines := newSearchLines(dir).forScript(true)
+	lines := newSearchLines(dir)
 	if err := ripgrep(context.Background(), rg, path, grepInput{Pattern: "structured"}, lines); err != nil {
 		t.Fatal(err)
 	}
-	data := grepData(lines)
-	matches, ok := data["matches"].([]map[string]any)
-	if !ok || len(matches) != 1 {
-		t.Fatalf("structured matches = %#v", data["matches"])
-	}
-	if matches[0]["path"] != "one.txt" || matches[0]["line"] != 1 || matches[0]["text"] != "structured match" {
-		t.Fatalf("structured match = %#v", matches[0])
+	if got := lines.String(""); got != "one.txt:1:structured match\n" || lines.n != 1 {
+		t.Fatalf("match = %q", got)
 	}
 }
 

@@ -15,7 +15,6 @@ require (
 	github.com/charmbracelet/harmonica v0.2.0
 	github.com/charmbracelet/ultraviolet v0.0.0-20261204153200-39a299002c94
 	github.com/charmbracelet/x/ansi v0.12.0
-	github.com/dop251/goja v0.0.0-20261002135814-104bc28c3abd // held: newer parser changes syntax error locations reported to users
 	github.com/ebitengine/purego v0.11.3
 	github.com/egoist/mygo v0.7.4 // local fork below; upstream tags do not replace its Larik patches
 	github.com/go-sql-driver/mysql v1.11.0

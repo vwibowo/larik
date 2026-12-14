@@ -253,7 +253,6 @@ func Setup(cwd, version string) (*App, error) {
 	// MCP servers connect in the background for user commands and sessions
 	// that opt in to their tools.
 	a.MCP = mcp.NewManager(cfg, version)
-	a.MCP.Base = nil // extensions must not reintroduce the retired built-in suite
 	return a, nil
 }
 

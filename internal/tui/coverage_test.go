@@ -33,7 +33,6 @@ var jsonOnly = map[string]string{
 	"tasks":                 "personal task supervision limits",
 	"execution":             "retired configuration ignored by the Bash-only runtime",
 	"verbose":               "superseded by appearance; kept only so old configs keep working",
-	"tool_search":           "legacy MCP setting; selected session tools are always deferred",
 	"shell_env_passthrough": "explicit personal access grants for named credentials",
 }
 

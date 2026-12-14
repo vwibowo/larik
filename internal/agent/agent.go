@@ -580,8 +580,6 @@ func (a *Agent) runWith(ctx context.Context, prompt string, system bool, emit fu
 	defer func() { cancel(); a.mu.Lock(); a.turnCancel = nil; a.mu.Unlock() }()
 	defer a.EndCheckpoint()
 	emit = a.traceEvents(a.reportingSaveErrors(emit))
-	// A subagent a script started runs its own tools for its model.
-	ctx = tools.OutsideScript(ctx)
 	stop := a.runTurn(ctx, prompt, system, emit)
 	a.tracer().TurnEnd(stop)
 	a.observe(Event{Kind: EvDone, StopReason: stop})

@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -12,7 +11,6 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"larik/internal/llm"
-	"larik/internal/textutil"
 	"larik/internal/tools"
 )
 
@@ -233,91 +231,6 @@ func contentText(c sdk.Content) string {
 		return fmt.Sprintf("(resource %s)", c.URI)
 	}
 	return ""
-}
-
-// Resource tools, offered when a connected server has resources.
-
-// ListResourcesTool lists MCP resources.
-type ListResourcesTool struct{ M *Manager }
-
-func (ListResourcesTool) ReadOnly() bool { return true }
-func (ListResourcesTool) Spec() llm.ToolSpec {
-	return llm.ToolSpec{
-		Name:        "list_mcp_resources",
-		Description: "List the resources (documents, records, files) that connected MCP servers offer. Read one with read_mcp_resource.",
-		Schema: json.RawMessage(`{"type":"object","properties":{
-			"server":{"type":"string","description":"Only this server's resources"}}}`),
-	}
-}
-
-func (t ListResourcesTool) Run(ctx context.Context, _ *tools.Env, input json.RawMessage) tools.Result {
-	var in struct {
-		Server string `json:"server"`
-	}
-	_ = json.Unmarshal(input, &in)
-	rs, err := t.M.Resources(ctx, in.Server)
-	if len(rs) == 0 {
-		if err != nil {
-			return tools.Result{Content: err.Error(), IsError: true}
-		}
-		return tools.Result{Content: "No resources."}
-	}
-	var b strings.Builder
-	for _, r := range rs {
-		fmt.Fprintf(&b, "server=%s uri=%s", r.Server, r.URI)
-		if r.Name != "" {
-			fmt.Fprintf(&b, " name=%q", r.Name)
-		}
-		if r.MIMEType != "" {
-			b.WriteString(" type=" + r.MIMEType)
-		}
-		if r.Description != "" {
-			b.WriteString(" — " + textutil.OneLine(r.Description, 120))
-		}
-		b.WriteString("\n")
-	}
-	if err != nil {
-		fmt.Fprintf(&b, "(some servers couldn't list theirs: %v)\n", err)
-	}
-	return tools.Result{Content: tools.Truncate(b.String(), tools.MaxOutputBytes)}
-}
-
-// ReadResourceTool reads an MCP resource.
-type ReadResourceTool struct{ M *Manager }
-
-func (ReadResourceTool) ReadOnly() bool { return true }
-func (ReadResourceTool) Spec() llm.ToolSpec {
-	return llm.ToolSpec{
-		Name:        "read_mcp_resource",
-		Description: "Read a resource from an MCP server, by server name and URI (see list_mcp_resources).",
-		Schema: json.RawMessage(`{"type":"object","properties":{
-			"server":{"type":"string"},
-			"uri":{"type":"string"}},
-			"required":["server","uri"]}`),
-	}
-}
-
-func (t ReadResourceTool) Run(ctx context.Context, _ *tools.Env, input json.RawMessage) tools.Result {
-	var in struct {
-		Server string `json:"server"`
-		URI    string `json:"uri"`
-	}
-	if json.Unmarshal(input, &in) != nil || in.Server == "" || in.URI == "" {
-		return tools.Result{Content: "INVALID_JSON: expected server and uri", IsError: true}
-	}
-	blocks, err := t.M.ReadResource(ctx, in.Server, in.URI)
-	if err != nil {
-		return tools.Result{Content: err.Error(), IsError: true}
-	}
-	var parts []string
-	for _, b := range blocks {
-		if b.Type == llm.BlockImage {
-			parts = append(parts, "(an image; the user can attach it with @"+in.Server+":"+in.URI+")")
-			continue
-		}
-		parts = append(parts, b.Text)
-	}
-	return tools.Result{Content: tools.Truncate(strings.Join(parts, "\n"), tools.MaxOutputBytes)}
 }
 
 // IsServer reports whether name is a connected server.

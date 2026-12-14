@@ -160,11 +160,6 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	// Own process group so cancellation kills children too.
 	procgroup.Configure(cmd)
 	var buffer capBuffer // bounded: a chatty command can't exhaust memory
-	// A script gets more of the output than the model would.
-	script := InScript(ctx)
-	if script {
-		buffer.limit = scriptBashOutput / 2
-	}
 	var rawFile *os.File
 	var captureErr error
 	callID := CallID(ctx)
@@ -178,7 +173,7 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	}
 	out := lockedWriter{w: outputWriter, fallback: &buffer}
 	cmd.Stdout, cmd.Stderr = &out, &out
-	if report := progressOf(ctx); report != nil && !script {
+	if report := progressOf(ctx); report != nil {
 		tail := &tailWriter{report: report}
 		cmd.Stdout = io.MultiWriter(&out, tail)
 		cmd.Stderr = cmd.Stdout
@@ -259,39 +254,12 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 			}
 		}
 	}
-	// notes are what Larik adds to the output; a script gets them apart.
-	var notes []string
-	note := func(s string) {
-		output += "\n" + s
-		notes = append(notes, s)
-	}
+	note := func(s string) { output += "\n" + s }
 	if env.KeepTruncatedBashOutput && rawFile != nil && captureErr == nil && truncated {
 		note(fmt.Sprintf("[exact output file: %s; raw_output tool_call_id=%s]", rawFile.Name(), callID))
 	}
 	if leftRunning {
 		note("[a process the command started is still running in the background; its later output isn't captured]")
-	}
-	// data is what a script gets: the output, more of it than the model
-	// sees and unfiltered, and the exit code, which isn't an error to it.
-	data := func(code int) any {
-		if !script {
-			return nil
-		}
-		out, complete := buffer.view(scriptBashOutput), buffer.complete()
-		if rawFile != nil && captureErr == nil {
-			var err error
-			if out, complete, err = readEnds(rawFile.Name(), scriptBashOutput); err != nil {
-				out, complete = raw, false
-			}
-		}
-		d := map[string]any{"output": cleanTerminal(out), "exit_code": code, "truncated": !complete}
-		if rawFile != nil && captureErr == nil {
-			d["raw_output_id"] = callID
-		}
-		if len(notes) > 0 {
-			d["notes"] = notes
-		}
-		return d
 	}
 	switch {
 	case errors.Is(runErr, context.DeadlineExceeded):
@@ -300,14 +268,14 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 		return Result{Content: output + "\n[command interrupted by user]", IsError: true}
 	case errors.As(runErr, &exitErr):
 		content := fmt.Sprintf("%s\n[exit code %d]", output, exitErr.ExitCode())
-		return Result{Content: content, IsError: true, Data: data(exitErr.ExitCode())}
+		return Result{Content: content, IsError: true}
 	case runErr != nil:
 		return errorf("%v", runErr)
 	}
 	if output == "" {
 		output = "(no output)"
 	}
-	return Result{Content: output, Data: data(0)}
+	return Result{Content: output}
 }
 
 // readEnds reads the file at path when it is at most budget bytes, and

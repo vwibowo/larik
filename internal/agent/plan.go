@@ -13,18 +13,16 @@ import (
 // rather than the system prompt so the cached prefix stays the same.
 const (
 	planModeNote = "Plan mode is on: explore and plan with read-only tools, and don't change anything. " +
-		"Bash allows inspected read commands; mutations and unknown commands are denied%s. " +
+		"Bash allows inspected read commands; mutations and unknown commands are denied. " +
 		"Do not retry denied calls.%s When ready, present the plan and stop. Only the user can change modes. " +
 		"If the request is a question, answer it."
-	// planCodeClause joins planModeNote when the model has run_code.
-	planCodeClause = "; wrapping bash in run_code does not bypass this"
 	// planWebClause joins planModeNote with the network tools the model has.
 	planWebClause = " %s still work; each call asks the user first."
 	planEndedNote = "Plan mode is off now: you may edit files and run commands again, subject to the usual permissions."
 	// planSubagentNote is planModeNote for a subagent, which has no
 	// exit_plan_mode: it reports back instead of presenting a plan.
 	planSubagentNote = "Plan mode is on: explore with read-only tools, and don't change anything. " +
-		"Bash allows inspected read commands; mutations and unknown commands are denied%s. Do not retry a denied command.%s " +
+		"Bash allows inspected read commands; mutations and unknown commands are denied. Do not retry a denied command.%s " +
 		"Instead of making changes, report in your final message what you found and what should change."
 	// Hints that follow permission.PlanModeDenied.
 	planDenyMain     = " Present your plan and stop; only the user changes modes."
@@ -76,18 +74,11 @@ func (a *Agent) planNotesLocked() {
 	}
 	switch {
 	case a.opts.Perms.Mode() == permission.ModePlan:
-		clause, web := "", ""
-		if reg := a.activeLocked(); reg != nil {
-			if _, ok := reg.Get(tools.CodeToolName); ok {
-				clause = planCodeClause
-			}
-		}
-		// Under code execution the network tools are reached from scripts,
-		// so look for them among all the tools, not just the declared ones.
+		web := ""
 		if a.opts.Tools != nil {
 			web = planWebNote(a.opts.Tools)
 		}
-		a.notes = append(a.notes, fmt.Sprintf(note, clause, web))
+		a.notes = append(a.notes, fmt.Sprintf(note, web))
 		a.planNoted = true
 	case a.planNoted:
 		a.notes = append(a.notes, planEndedNote)

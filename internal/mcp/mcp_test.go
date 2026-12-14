@@ -50,6 +50,16 @@ func call(t *testing.T, m *Manager, name, input string) (string, bool) {
 	return "", false
 }
 
+// toolNamed waits for the servers and returns the named tool.
+func toolNamed(m *Manager, name string) (tools.Tool, bool) {
+	for _, tl := range m.Tools(context.Background()) {
+		if tl.Spec().Name == name {
+			return tl, true
+		}
+	}
+	return nil, false
+}
+
 func TestStdioServer(t *testing.T) {
 	bin := buildServer(t)
 	t.Setenv("LARIK_TEST_ARG", "expanded")
@@ -60,20 +70,19 @@ func TestStdioServer(t *testing.T) {
 	m.Start()
 	defer m.Close()
 
-	reg := m.Registry(context.Background(), func(s string) { t.Log("notice:", s) })
 	var names []string
-	for _, s := range reg.Specs() {
-		names = append(names, s.Name)
+	for _, tl := range m.Tools(context.Background()) {
+		names = append(names, tl.Spec().Name)
 	}
-	if got := strings.Join(names, ","); got != "read,write,write_files,edit,bash,raw_output,grep,glob,todo_write,multi_edit,notebook_edit,mcp__local__echo,mcp__local__fail,list_mcp_resources,read_mcp_resource" {
+	if got := strings.Join(names, ","); got != "mcp__local__echo,mcp__local__fail" {
 		t.Fatalf("tools = %s", got)
 	}
 
-	echo, _ := reg.Get("mcp__local__echo")
+	echo, _ := toolNamed(m, "mcp__local__echo")
 	if !echo.ReadOnly() {
 		t.Error("read-only closed-world tool should be ReadOnly")
 	}
-	if fail, _ := reg.Get("mcp__local__fail"); fail.ReadOnly() {
+	if fail, _ := toolNamed(m, "mcp__local__fail"); fail.ReadOnly() {
 		t.Error("tool without annotations must not be ReadOnly")
 	}
 	if !strings.Contains(string(echo.Spec().Schema), `"text"`) || !strings.Contains(echo.Spec().Description, `MCP server "local"`) {
@@ -131,7 +140,6 @@ func TestSSEServerStaysConnected(t *testing.T) {
 	m := NewManager(cfg, "test")
 	m.Start()
 	defer m.Close()
-	m.Registry(context.Background(), func(s string) { t.Log("notice:", s) })
 	for i := range 2 {
 		if out, isErr := call(t, m, "mcp__old__echo", `{"text":"over sse"}`); isErr || out != "over sse" {
 			t.Fatalf("call %d: echo = %q (error %v)", i, out, isErr)
@@ -184,14 +192,11 @@ func TestHTTPServerWithHeaders(t *testing.T) {
 	m := NewManager(cfg, "test")
 	m.Start()
 	defer m.Close()
-	var notices []string
-	m.Registry(context.Background(), func(s string) { notices = append(notices, s) })
-
 	if out, _ := call(t, m, "mcp__remote__echo", `{"text":"over http"}`); out != "over http" {
 		t.Errorf("echo = %q", out)
 	}
-	if joined := strings.Join(notices, "\n"); !strings.Contains(joined, `"nokey" failed`) || !strings.Contains(joined, "Unauthorized") {
-		t.Errorf("expected failure notice for nokey, got %v", notices)
+	if st := m.Statuses()[0]; st.Name != "nokey" || st.State != StateFailed || !strings.Contains(st.Err, "Unauthorized") {
+		t.Errorf("expected nokey to fail as unauthorized, got %+v", st)
 	}
 }
 
@@ -204,20 +209,18 @@ func TestProjectServersNeedApproval(t *testing.T) {
 	m.Start()
 	defer m.Close()
 
-	var notices []string
-	reg := m.Registry(context.Background(), func(s string) { notices = append(notices, s) })
-	if _, ok := reg.Get("mcp__proj__echo"); ok {
+	if _, ok := toolNamed(m, "mcp__proj__echo"); ok {
 		t.Fatal("unapproved server must not start")
 	}
-	if len(notices) != 1 || !strings.Contains(notices[0], "/mcp approve proj") {
-		t.Fatalf("notices = %v", notices)
+	if st := m.Statuses()[0]; st.State != StateNeedsApproval {
+		t.Fatalf("status = %+v", st)
 	}
 
 	if err := m.Approve("proj"); err != nil {
 		t.Fatal(err)
 	}
-	reg = m.Registry(context.Background(), func(string) {})
-	if _, ok := reg.Get("mcp__proj__echo"); !ok {
+	m.Start()
+	if _, ok := toolNamed(m, "mcp__proj__echo"); !ok {
 		t.Fatal("approved server should start")
 	}
 
@@ -249,39 +252,13 @@ func TestToolNames(t *testing.T) {
 	}
 }
 
-func TestCollidingServerNamesKeepToolNamesUnique(t *testing.T) {
-	bin := buildServer(t)
-	cfg := newCfg(t, map[string]config.MCPServer{
-		"a.b": {Command: bin, Trusted: true},
-		"a_b": {Command: bin, Trusted: true},
-	})
-	m := NewManager(cfg, "test")
-	m.Start()
-	defer m.Close()
-	var notices []string
-	reg := m.Registry(context.Background(), func(s string) { notices = append(notices, s) })
-	seen := map[string]bool{}
-	for _, s := range reg.Specs() {
-		if seen[s.Name] {
-			t.Fatalf("tool name %s appears twice", s.Name)
-		}
-		seen[s.Name] = true
-	}
-	if !strings.Contains(strings.Join(notices, "\n"), "skipped") {
-		t.Errorf("expected a notice about the skipped tools, got %v", notices)
-	}
-}
-
 func TestResourcesAndPrompts(t *testing.T) {
 	bin := buildServer(t)
 	cfg := newCfg(t, map[string]config.MCPServer{"notes": {Command: bin, Trusted: true}})
 	m := NewManager(cfg, "test")
 	m.Start()
 	defer m.Close()
-	reg := m.Registry(context.Background(), func(s string) {})
-	if _, ok := reg.Get("list_mcp_resources"); !ok {
-		t.Fatal("a server with resources should bring the resource tools")
-	}
+	m.Tools(context.Background()) // wait for the server
 	ctx := context.Background()
 
 	rs, err := m.Resources(ctx, "")
@@ -298,10 +275,6 @@ func TestResourcesAndPrompts(t *testing.T) {
 	}
 	if _, err := m.ReadResource(ctx, "nope", "x"); !errors.Is(err, ErrUnknownServer) {
 		t.Fatalf("unknown server: %v", err)
-	}
-	readTool, _ := reg.Get("read_mcp_resource")
-	if r := readTool.Run(ctx, nil, json.RawMessage(`{"server":"notes","uri":"note://readme"}`)); !strings.Contains(r.Content, "remember the milk") {
-		t.Fatalf("tool: %+v", r)
 	}
 
 	ps := m.Prompts()
@@ -329,8 +302,7 @@ func TestToolValidatesArguments(t *testing.T) {
 	m := NewManager(cfg, "test")
 	m.Start()
 	defer m.Close()
-	reg := m.Registry(context.Background(), func(string) {})
-	echo, ok := reg.Get("mcp__local__echo")
+	echo, ok := toolNamed(m, "mcp__local__echo")
 	if !ok {
 		t.Fatal("echo tool missing")
 	}

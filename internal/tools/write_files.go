@@ -73,3 +73,22 @@ func (WriteFiles) Run(ctx context.Context, env *Env, input json.RawMessage) Resu
 	}
 	return Result{Content: strings.TrimSpace(output.String())}
 }
+
+// Caller runs one delegated tool call, with the same permission checks,
+// hooks and events as a call the model makes directly.
+type Caller interface {
+	CallTool(ctx context.Context, name string, input json.RawMessage) Result
+}
+
+type callerKey struct{}
+
+// WithCaller lets write_files delegate its writes to the agent.
+func WithCaller(ctx context.Context, c Caller) context.Context {
+	return context.WithValue(ctx, callerKey{}, c)
+}
+
+// CallerFrom returns the Caller set with WithCaller.
+func CallerFrom(ctx context.Context) (Caller, bool) {
+	c, ok := ctx.Value(callerKey{}).(Caller)
+	return c, ok
+}

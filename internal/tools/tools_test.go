@@ -422,13 +422,9 @@ func TestGlobFollowsGitignore(t *testing.T) {
 	}
 }
 
-type nopCaller struct{}
-
-func (nopCaller) CallTool(context.Context, string, json.RawMessage) Result { return Result{} }
-
 // TestRepeatedReadIsShort: reading the same unchanged lines again answers
-// in a line, but not once the file changed, the record was forgotten (a
-// new context), or for a script's reads, which the model never saw.
+// in a line, but not once the file changed or the record was forgotten (a
+// new context).
 func TestRepeatedReadIsShort(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.go")
@@ -455,10 +451,7 @@ func TestRepeatedReadIsShort(t *testing.T) {
 	if r := run(t, Read{}, env, `{"path":"a.go"}`); !full(r) {
 		t.Fatalf("after ForgetShown the read is full: %q", r.Content)
 	}
-	script := WithCaller(context.Background(), nopCaller{})
-	if r := (Read{}).Run(script, env, json.RawMessage(`{"path":"a.go"}`)); !full(r) {
-		t.Fatalf("a script's read gets the content: %q", r.Content)
-	}
+	run(t, Read{}, env, `{"path":"a.go"}`)
 	env.NoReadDedup.Store(true)
 	if r := run(t, Read{}, env, `{"path":"a.go"}`); !full(r) {
 		t.Fatalf("with dedup off every read is full: %q", r.Content)

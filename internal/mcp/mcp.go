@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -74,10 +73,6 @@ type Manager struct {
 	logDir  string
 	version string
 
-	// Base is the non-MCP tool set that Registry extends (defaults to the
-	// built-in tools).
-	Base []tools.Tool
-
 	// Dial builds the transport for a server; tests replace it.
 	Dial func(ctx context.Context, s *server) (sdk.Transport, error)
 
@@ -99,7 +94,6 @@ func NewManager(cfg *config.Config, version string) *Manager {
 		logDir:  filepath.Join(cfg.DataDir, "logs"),
 		version: version,
 		servers: map[string]*server{},
-		Base:    tools.Builtin(),
 	}
 	m.Dial = m.dial
 	m.OpenURL = browser.Open
@@ -379,119 +373,6 @@ func (h headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 	}
 	return h.base.RoundTrip(r)
-}
-
-// Registry waits for servers (up to ConnectTimeout) and returns the built-in
-// tools plus every connected server's tools. Problems are reported via notify.
-func (m *Manager) Registry(ctx context.Context, notify func(string)) *tools.Registry {
-	if len(m.cfg.MCPServers) == 0 {
-		return tools.NewRegistry(m.Base...)
-	}
-	m.Start() // picks up servers approved since the last load
-	if n := m.pending(); n > 0 {
-		notify(fmt.Sprintf("waiting for %d MCP server(s) to start…", n))
-	}
-	ctx, cancel := context.WithTimeout(ctx, ConnectTimeout+5*time.Second)
-	defer cancel()
-	mcpTools := m.Tools(ctx)
-	for _, st := range m.Statuses() {
-		switch st.State {
-		case StateFailed:
-			msg := fmt.Sprintf("MCP server %q failed: %s", st.Name, st.Err)
-			if st.LogPath != "" {
-				msg += " (log: " + st.LogPath + ")"
-			}
-			notify(msg)
-		case StateConnecting:
-			notify(fmt.Sprintf("MCP server %q is still starting; its tools will load after /clear", st.Name))
-		case StateNeedsAuth:
-			notify(fmt.Sprintf("MCP server %q needs you to sign in; run /mcp login %s", st.Name, st.Name))
-		case StateNeedsApproval:
-			notify(fmt.Sprintf("MCP server %q from %s is not approved yet; review it and run /mcp approve %s", st.Name, filepath.Base(st.Source), st.Name))
-		}
-	}
-	// Server names are sanitized into tool names, so "a.b" and "a_b" can
-	// produce the same one; providers reject a request that repeats a
-	// tool name, so keep the first (by server name) and say so.
-	all := append([]tools.Tool(nil), m.Base...)
-	seen := map[string]bool{}
-	for _, t := range all {
-		seen[t.Spec().Name] = true
-	}
-	var kept []tools.Tool
-	for _, t := range mcpTools {
-		name := t.Spec().Name
-		if seen[name] {
-			notify(fmt.Sprintf("MCP tool %s from server %q skipped: another tool already has that name", name, t.(*tool).server))
-			continue
-		}
-		seen[name] = true
-		kept = append(kept, t)
-	}
-	// Resources are read through two generic tools, offered only when a
-	// connected server has any.
-	var resources []tools.Tool
-	if m.anyResources() {
-		resources = []tools.Tool{ListResourcesTool{m}, ReadResourceTool{m}}
-	}
-	// A large tool set is loaded on demand instead of being sent with
-	// every request (see tools.Registry.Defer).
-	if deferTools(m.cfg.ToolSearch, kept) {
-		notify(fmt.Sprintf("%d MCP tools are loaded on demand with tool_search, to keep the prompt small", len(kept)))
-		return tools.NewRegistry(append(all, resources...)...).Defer(kept...)
-	}
-	return tools.NewRegistry(append(append(all, kept...), resources...)...)
-}
-
-// In "auto", MCP tools are deferred past either of these: their count, or
-// the size of their definitions (names, descriptions and schemas; roughly
-// four characters to a token).
-const (
-	DeferCount = 30
-	DeferChars = 24_000
-)
-
-// deferTools reports whether the MCP tools should be loaded on demand:
-// always with "on", never with "off", and by size otherwise.
-func deferTools(setting string, ts []tools.Tool) bool {
-	switch strings.ToLower(strings.TrimSpace(setting)) {
-	case "on", "always", "true":
-		return len(ts) > 0
-	case "off", "never", "false":
-		return false
-	}
-	if len(ts) > DeferCount {
-		return true
-	}
-	size := 0
-	for _, t := range ts {
-		spec := t.Spec()
-		size += len(spec.Name) + len(spec.Description) + len(spec.Schema)
-	}
-	return size > DeferChars
-}
-
-func (m *Manager) anyResources() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, s := range m.servers {
-		if s.state == StateConnected && s.resources {
-			return true
-		}
-	}
-	return false
-}
-
-func (m *Manager) pending() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	n := 0
-	for _, s := range m.servers {
-		if s.state == StateConnecting {
-			n++
-		}
-	}
-	return n
 }
 
 // Config returns a server's configuration.

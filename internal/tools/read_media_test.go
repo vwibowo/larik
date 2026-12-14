@@ -1,8 +1,6 @@
 package tools
 
 import (
-	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,25 +52,5 @@ func TestReadImageTooLarge(t *testing.T) {
 	}
 	if r := run(t, Read{}, NewEnv(dir), `{"path":"big.jpg"}`); !r.IsError || !strings.Contains(r.Content, "limited to 5 MB") {
 		t.Fatalf("got %+v", r)
-	}
-}
-
-// mediaCaller answers every call with one image.
-type mediaCaller struct{}
-
-func (mediaCaller) CallTool(context.Context, string, json.RawMessage) Result {
-	return Result{Content: "<image/>", Images: []llm.Block{{Type: llm.BlockImage, MediaType: "image/png", Data: "AAAA"}}}
-}
-
-func TestScriptPassesImagesOn(t *testing.T) {
-	r := runScript(t, context.Background(), NewEnv(t.TempDir()), mediaCaller{},
-		`for (let i = 0; i < 10; i++) console.log(tools.call("echo", {text: "x"}))`)
-	if r.IsError || len(r.Images) != maxScriptMedia {
-		t.Fatalf("images %d, result %+v", len(r.Images), r.Content)
-	}
-	for _, want := range []string{"8 image(s) or document(s) from the script's calls are attached", "2 more left out", "scripts get text only"} {
-		if !strings.Contains(r.Content, want) {
-			t.Errorf("result lacks %q:\n%s", want, r.Content)
-		}
 	}
 }

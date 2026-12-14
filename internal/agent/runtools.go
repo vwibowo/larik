@@ -60,7 +60,7 @@ func (a *Agent) runTools(ctx context.Context, uses []llm.Block, emit func(Event)
 		results[i] = res
 	}
 
-	inGroups(queue, 0, func(job approved) {
+	inGroups(queue, func(job approved) {
 		res := a.execute(ctx, job, emit)
 		res.Name = job.name
 		results[job.idx] = res
@@ -69,9 +69,8 @@ func (a *Agent) runTools(ctx context.Context, uses []llm.Block, emit func(Event)
 }
 
 // inGroups runs run for each job in order: consecutive jobs that may run
-// in parallel do, at most limit at a time (0 for no limit), and the
-// others run alone.
-func inGroups(queue []approved, limit int, run func(approved)) {
+// in parallel do, and the others run alone.
+func inGroups(queue []approved, run func(approved)) {
 	for start := 0; start < len(queue); {
 		end := start + 1
 		if tools.Parallel(queue[start].tool) {
@@ -79,41 +78,17 @@ func inGroups(queue []approved, limit int, run func(approved)) {
 				end++
 			}
 		}
-		n := limit
-		if n <= 0 {
-			n = end - start
-		}
-		slots := make(chan struct{}, n)
 		var wg sync.WaitGroup
 		for _, job := range queue[start:end] {
 			wg.Add(1)
-			slots <- struct{}{}
 			go func(job approved) {
-				defer func() { <-slots; wg.Done() }()
+				defer wg.Done()
 				run(job)
 			}(job)
 		}
 		wg.Wait()
 		start = end
 	}
-}
-
-// scriptTool finds a tool the model called directly that it was offered
-// only inside run_code scripts, as under code execution. Such a call runs
-// as a script's would, with the same checks: weaker models reach for read
-// or edit directly anyway, and turning the call away cost a model round
-// trip each time, often several in a run.
-func (a *Agent) scriptTool(name string) (tools.Tool, bool) {
-	a.mu.Lock()
-	base := a.opts.Tools
-	a.mu.Unlock()
-	if base == nil {
-		return nil, false
-	}
-	if _, ok := base.ScriptName(name); !ok {
-		return nil, false
-	}
-	return base.Get(name)
 }
 
 // prepare resolves a call to its tool and authorizes it. When the call
@@ -125,9 +100,6 @@ func (a *Agent) prepare(ctx context.Context, use llm.Block, registry *tools.Regi
 	called := use.Name
 	res = llm.Block{Type: llm.BlockToolResult, ID: use.ID, Name: called}
 	tool, found := registry.Get(use.Name)
-	if !found {
-		tool, found = a.scriptTool(use.Name)
-	}
 	// call_tool runs a deferred tool. From here on the call is that
 	// tool's: permission rules, hooks, auto mode and the events all
 	// see its name and arguments, not the wrapper's.
@@ -160,11 +132,11 @@ func (a *Agent) prepare(ctx context.Context, use llm.Block, registry *tools.Regi
 		res.Content, res.IsError = unwrapErr.Error(), true
 		fault = FaultBadCallTool
 	case inputErr != nil:
-		res.Content, res.IsError = "INVALID_ARGUMENTS: "+inputErr.Error()+"; "+schemaHint(ctx, called, use.Name)+" and retry", true
+		res.Content, res.IsError = "INVALID_ARGUMENTS: "+inputErr.Error()+"; "+schemaHint(called, use.Name)+" and retry", true
 		fault = FaultInvalidArguments
-	case use.Name == tools.CodeToolName || use.Name == tools.WriteFilesToolName:
-		// Wrappers delegate their actions through the same authorization
-		// path as direct tool calls (see toolCaller).
+	case use.Name == tools.WriteFilesToolName:
+		// write_files delegates each write through the same authorization
+		// path as a direct call (see toolCaller).
 		return approved{use: use, tool: tool, name: called}, res, true
 	default:
 		allow, reason, input, granted := a.authorize(ctx, use, tool, auto, emit)
@@ -179,21 +151,18 @@ func (a *Agent) prepare(ctx context.Context, use llm.Block, registry *tools.Regi
 }
 
 // schemaHint says where the caller finds the schema of tool name: a
-// script asks tools.describe, a deferred tool's schema is behind
-// tool_search, and a declared tool's is in the request already.
-func schemaHint(ctx context.Context, called, name string) string {
-	switch {
-	case tools.InScript(ctx):
-		return fmt.Sprintf("read the tool's schema with tools.describe(%q)", name)
-	case called == tools.CallToolName:
+// deferred tool's schema is behind tool_search, and a declared tool's is
+// in the request already.
+func schemaHint(called, name string) string {
+	if called == tools.CallToolName {
 		return "read the tool's schema (" + tools.ToolSearchName + " with select:" + name + ")"
 	}
 	return "check the arguments against the tool's schema"
 }
 
-// toolCaller runs delegated calls from run_code and write_files, with the
-// same permissions, hooks, checkpoints and events as direct calls. Their
-// ids extend the parent tool call's id.
+// toolCaller runs write_files' delegated writes with the same
+// permissions, hooks, checkpoints and events as direct calls. Their ids
+// extend the parent tool call's id.
 type toolCaller struct {
 	a      *Agent
 	emit   func(Event)
@@ -202,11 +171,13 @@ type toolCaller struct {
 	n      atomic.Int64
 }
 
-// scriptParallel bounds the calls of one script batch that run at once.
-const scriptParallel = 8
-
-func (c *toolCaller) use(name string, input json.RawMessage) llm.Block {
-	return llm.Block{Type: llm.BlockToolUse, ID: fmt.Sprintf("%s.%d", c.parent, c.n.Add(1)), Name: name, Input: input}
+func (c *toolCaller) CallTool(ctx context.Context, name string, input json.RawMessage) tools.Result {
+	use := llm.Block{Type: llm.BlockToolUse, ID: fmt.Sprintf("%s.%d", c.parent, c.n.Add(1)), Name: name, Input: input}
+	job, res, ok := c.a.prepare(ctx, use, c.tools, nil, c.emit)
+	if ok {
+		res = c.a.execute(ctx, job, c.emit)
+	}
+	return tools.Result{Content: res.Content, IsError: res.IsError, Images: res.Images}
 }
 
 func cloneCodeState(in map[string]json.RawMessage) map[string]json.RawMessage {
@@ -215,19 +186,6 @@ func cloneCodeState(in map[string]json.RawMessage) map[string]json.RawMessage {
 		out[key] = append(json.RawMessage(nil), value...)
 	}
 	return out
-}
-
-// CodeState returns a snapshot for one run_code script.
-func (c *toolCaller) CodeState() map[string]json.RawMessage {
-	c.a.mu.Lock()
-	defer c.a.mu.Unlock()
-	return cloneCodeState(c.a.codeState)
-}
-
-// CommitCodeState persists a successful script's changes, then updates the
-// in-memory snapshot.
-func (c *toolCaller) CommitCodeState(change tools.CodeStateChange) error {
-	return c.a.changeCodeState(session.CodeStateChange{Set: change.Set, Delete: change.Delete})
 }
 
 // ClearCodeState deletes every run_code store/load value, as /clear does,
@@ -271,50 +229,12 @@ func (a *Agent) changeCodeState(change session.CodeStateChange) error {
 	return nil
 }
 
-func (c *toolCaller) CallTool(ctx context.Context, name string, input json.RawMessage) tools.Result {
-	job, res, ok := c.a.prepare(ctx, c.use(name, input), c.tools, nil, c.emit)
-	var data any
-	if ok {
-		res, data = c.a.executeData(ctx, job, c.emit)
-	}
-	return tools.Result{Content: res.Content, IsError: res.IsError, Images: res.Images, Data: data}
-}
-
-// CallTools runs a script's batch like the model's: every call is
-// authorized in order (asking is interactive), then they run, those that
-// may run in parallel side by side.
-func (c *toolCaller) CallTools(ctx context.Context, calls []tools.Call) []tools.Result {
-	results := make([]tools.Result, len(calls))
-	var queue []approved
-	for i, call := range calls {
-		job, res, ok := c.a.prepare(ctx, c.use(call.Name, call.Input), c.tools, nil, c.emit)
-		if ok {
-			job.idx = i
-			queue = append(queue, job)
-			continue
-		}
-		results[i] = tools.Result{Content: res.Content, IsError: res.IsError}
-	}
-	inGroups(queue, scriptParallel, func(job approved) {
-		res, data := c.a.executeData(ctx, job, c.emit)
-		results[job.idx] = tools.Result{Content: res.Content, IsError: res.IsError, Images: res.Images, Data: data}
-	})
-	return results
-}
-
 func (a *Agent) execute(ctx context.Context, job approved, emit func(Event)) llm.Block {
-	res, _ := a.executeData(ctx, job, emit)
-	return res
-}
-
-// executeData is execute that also returns the tool's Data, for scripts.
-// A hook's note added to the result goes in Data too (see withHookNotes).
-func (a *Agent) executeData(ctx context.Context, job approved, emit func(Event)) (llm.Block, any) {
 	use := job.use
 	res := llm.Block{Type: llm.BlockToolResult, ID: use.ID, Name: use.Name}
 	if ctx.Err() != nil {
 		res.Content, res.IsError = "interrupted by user", true
-		return res, nil
+		return res
 	}
 	emit(Event{Kind: EvToolStart, ToolID: use.ID, ToolName: use.Name, Input: use.Input})
 	runCtx := tools.WithOwner(tools.WithCallID(withRun(ctx, a, emit), use.ID), a.owner)
@@ -324,7 +244,7 @@ func (a *Agent) executeData(ctx context.Context, job approved, emit func(Event))
 	runCtx = tools.WithProgress(runCtx, func(tail string) {
 		emit(Event{Kind: EvToolProgress, ToolID: use.ID, ToolName: use.Name, Output: tail})
 	})
-	if use.Name == tools.CodeToolName || use.Name == tools.WriteFilesToolName {
+	if use.Name == tools.WriteFilesToolName {
 		runCtx = tools.WithCaller(runCtx, &toolCaller{a: a, emit: emit, parent: use.ID, tools: a.Tools()})
 	}
 	runCtx = tools.WithWriteCheck(runCtx, func(path string) error {
@@ -335,7 +255,6 @@ func (a *Agent) executeData(ctx context.Context, job approved, emit func(Event))
 	if note := pathNote(a.opts.Cwd, use.Input, out.Content); note != "" {
 		res.Content += "\n\n" + note
 	}
-	data := out.Data
 	emit(Event{Kind: EvToolEnd, ToolID: use.ID, ToolName: use.Name, Input: use.Input, Output: out.Content, Display: out.Display, IsError: out.IsError, Images: out.Images})
 
 	post := a.runHook(ctx, emit, hooks.Input{
@@ -355,22 +274,7 @@ func (a *Agent) executeData(ctx context.Context, job approved, emit func(Event))
 	if post.Halt {
 		a.requestHalt(post.HaltReason)
 	}
-	return res, withHookNotes(data, notes)
-}
-
-// withHookNotes adds a hook's notes to a tool's Data, so a script sees
-// them without the Data's shape changing: an object gets a hook_notes
-// field, and any other value is wrapped as {value, hook_notes}.
-func withHookNotes(data any, notes []string) any {
-	if data == nil || len(notes) == 0 {
-		return data
-	}
-	if m, ok := data.(map[string]any); ok {
-		out := maps.Clone(m)
-		out["hook_notes"] = notes
-		return out
-	}
-	return map[string]any{"value": data, "hook_notes": notes}
+	return res
 }
 
 // authorize runs PreToolUse hooks and permission rules, asking the front
@@ -433,8 +337,6 @@ func (a *Agent) authorize(ctx context.Context, use llm.Block, tool tools.Tool, a
 	if question && QuestionOf(input) == "" {
 		return false, "ask_user needs the question: pass it as question.", input, false
 	}
-	// A script's time limit stops while the user decides.
-	defer tools.WaitingForUser(ctx)()
 	reply := make(chan PermissionReply, 1)
 	rule := permission.SuggestRule(use.Name, input)
 	if question {

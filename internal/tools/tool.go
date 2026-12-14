@@ -30,11 +30,6 @@ type Result struct {
 	// Images go to the model with Content: image blocks, base64, and the
 	// document blocks of a PDF read whole (see llm.ImageBlocks).
 	Images []llm.Block
-	// Data, when set, is what a run_code script gets in place of Content:
-	// a JSON value. Scripts get it even when IsError is set, because the
-	// call did run (a command that exited non-zero); the model and the
-	// front ends still see Content.
-	Data any
 }
 
 type Tool interface {
@@ -424,12 +419,14 @@ func (r *Registry) With(ts ...Tool) *Registry {
 	return nr
 }
 
-// Builtin returns the built-in tools.
+// Builtin returns the specialized file tools of the retired default suite.
+// The Bash-first core doesn't offer them; `larik bench --as` still runs a
+// subagent role with them.
 func Builtin() []Tool {
 	return []Tool{Read{}, Write{}, WriteFiles{}, Edit{}, Bash{}, RawOutput{}, Grep{}, Glob{}, TodoWrite{}, MultiEdit{}, NotebookEdit{}}
 }
 
-// Default returns a registry of the built-in tools.
+// Default returns a registry of the Builtin tools.
 func Default() *Registry { return NewRegistry(Builtin()...) }
 
 func (r *Registry) Get(name string) (Tool, bool) { t, ok := r.byName[name]; return t, ok }
