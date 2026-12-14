@@ -285,9 +285,6 @@ func (a *App) loadTools(ctx context.Context, addons tools.Addons, notify func(st
 	reg := agent.CoreTools(addons)
 	var deferred []tools.Tool
 	for _, group := range addons {
-		if group == tools.AddonSubagents {
-			continue
-		}
 		deferred = append(deferred, a.toolGroups[group]...)
 	}
 	if addons.Has(tools.AddonSkills) && a.Skills.Index() != "" {

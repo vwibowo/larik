@@ -162,17 +162,8 @@ func TestSuggestRouting(t *testing.T) {
 	bal := SuggestRouting(PresetBalanced, available, main)
 	// Local models cost nothing per call, so they rank first; the 4B one
 	// is fine for searching but too small for the worker.
-	if bal.Delegation != config.DelegationBalanced {
-		t.Errorf("balanced delegation = %q", bal.Delegation)
-	}
 	if bal.Roles["explore"] != "ollama/qwen3:4b" || bal.Roles["worker"] != "ollama/qwen3-coder" || bal.Roles["smart"] != main {
 		t.Errorf("balanced roles = %v", bal.Roles)
-	}
-	if o := bal.Options["worker"]; o.Isolation != "worktree" || o.MaxTurns != DefaultWorkerTurns || o.Context != "minimal" {
-		t.Errorf("worker options = %+v", o)
-	}
-	if o := bal.Options["explore"]; o.Isolation != "" || o.MaxTurns != DefaultExploreTurns || o.Context != "minimal" {
-		t.Errorf("explore options = %+v; a read-only role needs no worktree, but still a smaller prompt", o)
 	}
 	if fb := bal.Fallbacks["worker"]; len(fb) != 1 || strings.HasPrefix(fb[0], "ollama/") || fb[0] == main {
 		t.Errorf("worker fallback = %v, want one model on another provider", fb)
@@ -180,9 +171,6 @@ func TestSuggestRouting(t *testing.T) {
 
 	cloud := opts("anthropic/claude-opus-5", "anthropic/claude-haiku-4-5", "anthropic/claude-sonnet-5", "gemini/gemini-3.8-flash")
 	cheap := SuggestRouting(PresetCheapest, cloud, main)
-	if cheap.Delegation != config.DelegationAggressive {
-		t.Errorf("cheapest delegation = %q", cheap.Delegation)
-	}
 	if cheap.Roles["worker"] != "gemini/gemini-3.8-flash" || cheap.Roles["smart"] != "" {
 		t.Errorf("cheapest roles = %v", cheap.Roles)
 	}
@@ -194,7 +182,7 @@ func TestSuggestRouting(t *testing.T) {
 	if r := SuggestRouting(PresetBalanced, opts("ollama/qwen3-coder@30.5B"), "ollama/qwen3-coder"); len(r.Roles) != 0 {
 		t.Errorf("single local model: roles = %v, want none", r.Roles)
 	}
-	if r := SuggestRouting(PresetCustom, available, main); len(r.Roles)+len(r.Fallbacks) != 0 || r.Delegation != "" {
+	if r := SuggestRouting(PresetCustom, available, main); len(r.Roles)+len(r.Fallbacks) != 0 {
 		t.Errorf("custom should suggest nothing, got %+v", r)
 	}
 

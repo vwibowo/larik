@@ -20,17 +20,11 @@ const (
 	RoleCompact = "compact" // summarizing the conversation
 )
 
-// Turn caps the presets give cheap roles, instead of the usual 100.
-const (
-	DefaultWorkerTurns  = 40
-	DefaultExploreTurns = 30
-)
-
 // Roles lists the built-in roles in display order.
 var Roles = []string{RoleSmart, RoleWorker, RoleExplore, RoleCompact}
 
-// RoleHints says what each built-in role is for, for the task tool and
-// the setup screens.
+// RoleHints says what each built-in role is for, for the setup screens.
+// A task runs on a role when spawned with that role as its model.
 var RoleHints = map[string]string{
 	RoleSmart:   "hard problems, design decisions, careful review",
 	RoleWorker:  "well-specified edits, tests, boilerplate, mechanical changes",
@@ -137,7 +131,7 @@ func (o ModelOption) Spec() string { return o.Provider + "/" + o.ID }
 // SuggestRouting fills roles and fallbacks for a preset from the models
 // the user's providers offer. main is the current main model spec.
 func SuggestRouting(p Preset, options []ModelOption, main string) config.Routing {
-	r := config.Routing{Roles: map[string]string{}, Fallbacks: map[string][]string{}, Options: map[string]config.RoleOption{}}
+	r := config.Routing{Roles: map[string]string{}, Fallbacks: map[string][]string{}}
 	if p == PresetCustom {
 		return r
 	}
@@ -211,22 +205,11 @@ func SuggestRouting(p Preset, options []ModelOption, main string) config.Routing
 	}
 	explore, okE := pick(byCost(true), tooSmall(3))
 	worker, okW := pick(ranked, tooSmall(7))
-	// Cheap models get less rope: the worker edits a worktree for the main
-	// agent to review and merge, and both stop sooner.
 	if okE {
 		r.Roles[RoleExplore] = explore.Spec()
-		r.Options[RoleExplore] = config.RoleOption{MaxTurns: DefaultExploreTurns, Context: "minimal"}
 	}
 	if okW {
 		r.Roles[RoleWorker] = worker.Spec()
-		r.Options[RoleWorker] = config.RoleOption{Isolation: "worktree", MaxTurns: DefaultWorkerTurns, Context: "minimal"}
-	}
-	if okE || okW {
-		if p == PresetBalanced {
-			r.Delegation = config.DelegationBalanced
-		} else {
-			r.Delegation = config.DelegationAggressive
-		}
 	}
 	// Keep the strong model reachable by name for hard subtasks, in case
 	// the main model is later switched to a cheaper one.

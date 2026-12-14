@@ -737,7 +737,7 @@ var settingSpecs = []settingSpec{
 		},
 		cmd:    "/routing",
 		open:   func(m *model) tea.Cmd { return m.openRouting(rtPreset) },
-		covers: []string{"roles", "fallbacks", "role_options", "delegation"},
+		covers: []string{"roles", "fallbacks"},
 	},
 	{
 		key: "budget", title: "Session budget", section: "defaults", kind: kindAction,

@@ -12,7 +12,6 @@ const (
 	AddonMCP       = "mcp"
 	AddonNotebook  = "notebook"
 	AddonMemory    = "memory"
-	AddonSubagents = "subagents"
 	AddonWeb       = "web"
 	AddonSkills    = "skills"
 )

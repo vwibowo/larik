@@ -385,14 +385,10 @@ func benchRole(as, contexts string, cfg *config.Config, home, cwd string) (bench
 		}
 		return benchRunRole{}, fmt.Errorf("bench: --as %q is neither worker, explore nor an agent (available: %s)", as, strings.Join(names, ", "))
 	}
-	opt := cfg.Routing().Options[def.Model]
 	r := benchRunRole{name: as, def: &def, maxTurns: subagent.DefaultMaxTurns}
-	if opt.MaxTurns > 0 {
-		r.maxTurns = opt.MaxTurns
-	}
 	_, r.canWrite = subagent.Tools(tools.Default(), def).Get("write")
 	if strings.TrimSpace(contexts) == "" {
-		r.contexts = []bool{opt.Context == "minimal"}
+		r.contexts = []bool{false}
 		return r, nil
 	}
 	r.explicitContext = true

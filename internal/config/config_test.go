@@ -407,8 +407,8 @@ func TestSharedSettingsCannotWidenTrust(t *testing.T) {
 	if len(cfg.Permissions.Allow) != 1 || cfg.Permissions.Allow[0] != "read" || len(cfg.Permissions.Deny) != 1 {
 		t.Fatalf("shared settings changed allow rules or lost a deny: %+v", cfg.Permissions)
 	}
-	if cfg.Roles["worker"] != "" || len(cfg.Fallbacks) != 0 || cfg.RoleOptions["worker"].Isolation != "worktree" {
-		t.Fatalf("shared settings changed trusted routing: roles=%v fallbacks=%v options=%v", cfg.Roles, cfg.Fallbacks, cfg.RoleOptions)
+	if cfg.Roles["worker"] != "" || len(cfg.Fallbacks) != 0 {
+		t.Fatalf("shared settings changed trusted routing: roles=%v fallbacks=%v", cfg.Roles, cfg.Fallbacks)
 	}
 }
 

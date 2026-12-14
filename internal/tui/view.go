@@ -17,7 +17,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"larik/internal/agent"
-	"larik/internal/config"
 	"larik/internal/llm"
 	"larik/internal/mcp"
 	"larik/internal/permission"
@@ -448,7 +447,7 @@ func (m *model) agentSection(width int, head, row func(left, right string) strin
 		r := cfg.Routing()
 		for _, role := range providers.RoleNames(cfg) {
 			if spec := r.Roles[role]; spec != "" {
-				sec = append(sec, m.roleRow(width, role, spec, r.Options[role], row))
+				sec = append(sec, m.roleRow(width, role, spec, row))
 			}
 		}
 	}
@@ -469,42 +468,10 @@ func (m *model) taskToolAvailable() bool {
 	return ok
 }
 
-// roleRow is one configured role in the Agents section: the role, the model
-// it routes to, and badges for its options. The column is narrow, so what
-// matters most keeps its room: the role name, then the model, then the
-// badges, which are dropped when all three won't fit.
-func (m *model) roleRow(width int, role, spec string, opt config.RoleOption, row func(left, right string) string) string {
-	badge := roleBadges(opt)
-	fitModel := func(label string) string {
-		return shortSpec(spec, max(width-lipgloss.Width(label)-2, 8))
-	}
-	label := role
-	if badge != "" {
-		label += " " + badge
-	}
-	model := fitModel(label)
-	if badge != "" && lipgloss.Width(label)+lipgloss.Width(model)+2 > width {
-		badge, label = "", role
-		model = fitModel(label)
-	}
-	if badge != "" {
-		label = role + " " + m.st.warn.Render(badge)
-	}
-	return row(label, m.st.dim.Render(model))
-}
-
-// roleBadges marks a role's options in the width of a glyph each: a git
-// worktree and a reduced context. The turn cap stays in /routing, which has
-// room to spell it out.
-func roleBadges(o config.RoleOption) string {
-	badge := ""
-	if o.Isolation == "worktree" {
-		badge += "⎇"
-	}
-	if o.Context == "minimal" {
-		badge += "▽"
-	}
-	return badge
+// roleRow is one configured role in the Agents section: the role and the
+// model it routes to, cut to fit beside it.
+func (m *model) roleRow(width int, role, spec string, row func(left, right string) string) string {
+	return row(role, m.st.dim.Render(shortSpec(spec, max(width-lipgloss.Width(role)-2, 8))))
 }
 
 // shortSpec fits a "provider/model" spec into width columns: whole when it

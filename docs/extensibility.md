@@ -69,7 +69,7 @@ Background Bash commands (`bash` with `background: true`) and tasks share the pa
 
 ### Definitions
 
-Agent definition files (`<name>.md` with YAML frontmatter, the Claude Code format) are still discovered by [defs.go](../internal/subagent/defs.go) from `~/.claude/agents`, `~/.config/larik/agents`, and `.claude/agents` and `.larik/agents` from the repo root down to cwd. `/agents` lists them, but the `task` tool doesn't use them: a spawn chooses only `kind` and `model`.
+Agent definition files (`<name>.md` with YAML frontmatter, the Claude Code format) are still discovered by [defs.go](../internal/subagent/defs.go) from `~/.claude/agents`, `~/.config/larik/agents`, and `.claude/agents` and `.larik/agents` from the repo root down to cwd. Only `larik bench --as <name>` uses them; the `task` tool doesn't: a spawn chooses only `kind` and `model`, and `model` may name a role from `/routing` such as `worker` or `explore`.
 
 ## MCP servers
 

@@ -109,3 +109,54 @@ func TestGroupSummaryWords(t *testing.T) {
 		t.Fatalf("summary = %q", got)
 	}
 }
+
+func bashEnd(id, input, output string) agent.Event {
+	return agent.Event{Kind: agent.EvToolEnd, ToolID: id, ToolName: "bash", Input: json.RawMessage(input), Output: output}
+}
+
+// A run of commands prints as one card named by their descriptions, so the
+// model's replies are not buried under every step it took.
+func TestBashRunPrintsAsOneCard(t *testing.T) {
+	m := testModel(t)
+	for _, e := range []agent.Event{
+		bashEnd("b1", `{"command":"rg -n parse","description":"Find the parser"}`, "a.go:1:parse"),
+		bashEnd("b2", `{"command":"sed -n 1,80p a.go"}`, "package a"),
+		bashEnd("b3", `{"command":"rg -n nothing","description":"Look for callers"}`, "[exit code 1]"), // no match is not a failure
+	} {
+		if out := printed(m.handleEvent(e)); out != "" {
+			t.Fatalf("a command in the run printed on its own: %q", plain(out))
+		}
+	}
+	if live := plain(m.liveView()); !strings.Contains(live, "✓ Ran 3 commands") {
+		t.Fatalf("the live view should show the run:\n%s", live)
+	}
+	card := plain(m.renderGroupCard(m.grouped))
+	for _, want := range []string{"Ran 3 commands", "⎿ Find the parser, sed -n 1,80p a.go, Look for callers"} {
+		if !strings.Contains(card, want) {
+			t.Errorf("card lacks %q:\n%s", want, card)
+		}
+	}
+	if strings.Contains(card, "package a") {
+		t.Errorf("a grouped card should not show output:\n%s", card)
+	}
+}
+
+// Failures, background commands and task calls keep their own cards.
+func TestImportantCallsAreNotGrouped(t *testing.T) {
+	m := testModel(t)
+	failed := bashEnd("b1", `{"command":"go test ./...","description":"Run tests"}`, "--- FAIL: TestX\n[exit code 1]")
+	failed.IsError = true
+	for _, e := range []agent.Event{
+		failed,
+		bashEnd("b2", `{"command":"npm run dev","background":true}`, "Started bg-1"),
+		{Kind: agent.EvToolEnd, ToolID: "t1", ToolName: "task", Input: json.RawMessage(`{"action":"spawn","prompt":"look"}`), Output: "Started bg-2"},
+	} {
+		if m.groupable(e) {
+			t.Errorf("%s %s should print on its own", e.ToolName, e.Input)
+		}
+	}
+	m.appearance = "verbose"
+	if m.groupable(bashEnd("b3", `{"command":"ls"}`, "a.go")) {
+		t.Error("verbose appearance shows every call")
+	}
+}

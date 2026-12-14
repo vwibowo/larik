@@ -58,11 +58,10 @@ type presetChoice struct{ p providers.Preset }
 func newRoutingWizard(cfg *config.Config, main string, lists map[string]providerModels, start rtStep) *routingWizard {
 	w := &routingWizard{cfg: cfg, main: main, lists: lists, r: cfg.Routing(), step: start}
 	w.r.Roles = maps.Clone(w.r.Roles)
-	w.r.Options = maps.Clone(w.r.Options)
 	w.presets.items = []pickItem{
-		{label: "Balanced", detail: "plan and review on the main model; delegate substantial routine work", value: presetChoice{providers.PresetBalanced}},
-		{label: "Cheapest", detail: "aggressively delegate routine work to the lowest-priced capable models", value: presetChoice{providers.PresetCheapest}},
-		{label: "Local and plan first", detail: "aggressively prefer Ollama, LM Studio or your ChatGPT plan", value: presetChoice{providers.PresetLocal}},
+		{label: "Balanced", detail: "plan and review on the main model; cheaper models for worker and explore", value: presetChoice{providers.PresetBalanced}},
+		{label: "Cheapest", detail: "the lowest-priced capable models for every role", value: presetChoice{providers.PresetCheapest}},
+		{label: "Local and plan first", detail: "prefer Ollama, LM Studio or your ChatGPT plan", value: presetChoice{providers.PresetLocal}},
 		{label: "Edit current", detail: "start from your current routing and change it by hand", value: presetChoice{providers.PresetCustom}},
 	}
 	w.presets.home()
@@ -108,7 +107,7 @@ func (m *model) handleRouting(msg tea.KeyPressMsg) tea.Cmd {
 	case w.canceled:
 		return nil
 	}
-	return m.println(m.st.ok.Render("✓ Model routing saved") + m.st.dim.Render(" to "+tildePath(w.path)+" · role destinations apply to the next task; policy applies after /clear\n"+routingSummary(w.cfg)))
+	return m.println(m.st.ok.Render("✓ Model routing saved") + m.st.dim.Render(" to "+tildePath(w.path)+" · role destinations apply to the next task\n"+routingSummary(w.cfg)))
 }
 
 // setLists supplies the model lists once they load.
@@ -204,21 +203,13 @@ func (w *routingWizard) update(msg tea.KeyPressMsg) tea.Cmd {
 				if len(s.Roles) == 0 {
 					w.err = "found nothing cheaper than " + w.main + " to route to; connect another provider or pick models by hand"
 				}
-				w.r.Roles, w.r.Fallbacks, w.r.Options, w.r.Delegation = s.Roles, s.Fallbacks, s.Options, s.Delegation
+				w.r.Roles, w.r.Fallbacks = s.Roles, s.Fallbacks
 			}
 			w.step, w.row = rtRoles, 0
 		}
 	case rtRoles:
-		if msg.String() == "p" {
-			w.cycleDelegation()
-			return nil
-		}
-		if rows := w.roleRows(); w.row < len(rows) && w.optionKey(msg.String(), rows[w.row]) {
-			return nil
-		}
 		return w.listKey(msg, w.roleRows(), rtPreset, rtFallbacks, func(role string) {
 			delete(w.r.Roles, role)
-			delete(w.r.Options, role)
 		})
 	case rtFallbacks:
 		return w.listKey(msg, w.fallbackRows(), rtRoles, rtBudget, func(role string) {
@@ -240,76 +231,6 @@ func (w *routingWizard) update(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	return nil
-}
-
-func (w *routingWizard) cycleDelegation() {
-	switch w.r.Delegation {
-	case config.DelegationBalanced:
-		w.r.Delegation = config.DelegationAggressive
-	case config.DelegationAggressive:
-		w.r.Delegation = config.DelegationManual
-	default:
-		w.r.Delegation = config.DelegationBalanced
-	}
-}
-
-// optionKey changes a role's limits on the roles step: w toggles the
-// worktree, + and - move the turn cap in steps of 10. It reports whether
-// the key was one of these.
-func (w *routingWizard) optionKey(k, role string) bool {
-	if role == providers.RoleCompact {
-		return false // compaction isn't a subagent
-	}
-	o := w.r.Options[role]
-	switch k {
-	case "w":
-		if o.Isolation == "worktree" {
-			o.Isolation = ""
-		} else {
-			o.Isolation = "worktree"
-		}
-	case "c":
-		if o.Context == "minimal" {
-			o.Context = ""
-		} else {
-			o.Context = "minimal"
-		}
-	case "+", "=":
-		if o.MaxTurns == 0 {
-			return true // already the default, 100
-		}
-		o.MaxTurns += 10
-		if o.MaxTurns >= 100 {
-			o.MaxTurns = 0
-		}
-	case "-":
-		if o.MaxTurns == 0 {
-			o.MaxTurns = 100
-		}
-		o.MaxTurns = max(o.MaxTurns-10, 10)
-	default:
-		return false
-	}
-	if w.r.Options == nil {
-		w.r.Options = map[string]config.RoleOption{}
-	}
-	w.r.Options[role] = o
-	return true
-}
-
-// optionNote describes a role's limits, or "" for the defaults.
-func optionNote(o config.RoleOption) string {
-	var parts []string
-	if o.Isolation == "worktree" {
-		parts = append(parts, "worktree")
-	}
-	if o.Context == "minimal" {
-		parts = append(parts, "minimal context")
-	}
-	if o.MaxTurns > 0 {
-		parts = append(parts, fmt.Sprintf("%d turns", o.MaxTurns))
-	}
-	return strings.Join(parts, " · ")
 }
 
 // listKey drives the roles and fallbacks steps: a row per role, then
@@ -508,34 +429,22 @@ func routingSummary(cfg *config.Config) string {
 	r := cfg.Routing()
 	var lines []string
 	for _, n := range providers.RoleNames(cfg) {
-		spec, opts := r.Roles[n], optionNote(r.Options[n])
-		if spec == "" && opts == "" {
+		spec := r.Roles[n]
+		if spec == "" {
 			continue
 		}
-		shown := spec
-		if spec == "" {
-			shown = "inherit"
-		}
-		line := fmt.Sprintf("  %-8s %s", n, shown)
+		line := fmt.Sprintf("  %-8s %s", n, spec)
 		if pn := providers.PriceNote(spec); pn != "" {
 			line += "  (" + pn + ")"
 		}
 		if fb := r.Fallbacks[n]; len(fb) > 0 {
 			line += "  → " + strings.Join(fb, " → ")
 		}
-		if opts != "" {
-			line += "  [" + opts + "]"
-		}
 		lines = append(lines, line)
 	}
 	if len(lines) == 0 {
 		lines = append(lines, "  every role inherits the main model")
 	}
-	policy := r.Delegation
-	if policy == "" {
-		policy = config.DelegationManual
-	}
-	lines = append(lines, fmt.Sprintf("  policy   %s", policy))
 	if b := r.Budget; b.SessionUSD > 0 {
 		lines = append(lines, fmt.Sprintf("  budget   $%.2f per session, warn at %.0f%%", b.SessionUSD, b.WarnFraction()*100))
 	}
@@ -576,19 +485,13 @@ func (w *routingWizard) view(st styles, width, height int) string {
 		w.presets.height = max(min(8, height-9), 1)
 		body = append(body, w.presets.view(st, width), "",
 			"Plan and review on your main model, "+st.accent.Render(w.main)+", and hand routine work to cheaper ones.",
-			st.dim.Render("Subagents run on the worker and explore roles; the main agent can also pick a role per task."), "")
+			st.dim.Render("Tasks run on the main model unless the main agent names a role, such as worker or explore, as a task's model."), "")
 		if w.lists == nil {
 			body = append(body, st.dim.Render("listing your providers' models…"))
 		}
 		hint = "↑/↓ move · enter choose · esc cancel"
 	case w.step == rtRoles:
-		policy := w.r.Delegation
-		if policy == "" {
-			policy = config.DelegationManual
-		}
-		body = append(body, "Delegation policy  "+st.accent.Render(string(policy))+st.dim.Render("  (p to change)"),
-			st.dim.Render("manual waits for explicit delegation; balanced avoids trivial handoffs; aggressive delegates most separable routine work."), "",
-			st.dim.Render("A role without a model uses the main model."), "")
+		body = append(body, st.dim.Render("A role without a model uses the main model. The main agent runs a task on a role by naming it as the task's model."), "")
 		body = append(body, w.rowsView(st, w.roleRows(), func(role string) string {
 			spec := w.r.Roles[role]
 			v := spec
@@ -597,17 +500,12 @@ func (w *routingWizard) view(st styles, width, height int) string {
 			} else if pn := providers.PriceNote(spec); pn != "" {
 				v += st.dim.Render("  " + pn)
 			}
-			if n := optionNote(w.r.Options[role]); n != "" {
-				v += st.warn.Render("  [" + n + "]")
-			}
 			return v
 		})...)
 		if w.r.Roles[providers.RoleCompact] != "" {
 			body = append(body, "", st.dim.Render("With prompt caching, compacting on the main model can cost less than a cheaper model reading the whole conversation."))
 		}
-		body = append(body, "", st.dim.Render("worktree: the subagent edits its own git branch; the main agent reviews and merges it."),
-			st.dim.Render("minimal context: no global instructions or skills index, just this project — a smaller prompt a small model won't wander off from."))
-		hint = "↑/↓ move · enter change · p policy · d inherit · w worktree · c minimal context · +/- turns · n next · esc back"
+		hint = "↑/↓ move · enter change · d inherit · n next · esc back"
 	case w.step == rtFallbacks:
 		body = append(body, st.dim.Render("When a model is rate-limited, out of quota or down, larik switches to the next one before any output."), "")
 		body = append(body, w.rowsView(st, w.fallbackRows(), func(role string) string {
@@ -635,7 +533,7 @@ func (w *routingWizard) view(st styles, width, height int) string {
 		hint = "tab next field · enter continue · esc back"
 	case w.step == rtSave:
 		preview := *w.cfg
-		preview.Roles, preview.Fallbacks, preview.RoleOptions, preview.Delegation, preview.Budget = w.r.Roles, w.r.Fallbacks, w.r.Options, w.r.Delegation, w.r.Budget
+		preview.Roles, preview.Fallbacks, preview.Budget = w.r.Roles, w.r.Fallbacks, w.r.Budget
 		body = append(body, st.ok.Render("✓ Ready")+st.dim.Render(" · main model "+w.main), routingSummary(&preview), "", st.dim.Render("Save to"))
 		rows := []string{
 			radio(w.scope == 0) + " " + tildePath(w.cfg.UserConfigPath()) + st.dim.Render("  every project"),

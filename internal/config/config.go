@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/url"
 	"os"
 	"path"
@@ -159,12 +158,6 @@ type Config struct {
 	// Fallbacks lists, per role name or model spec, models to switch to
 	// when the primary fails before answering (rate limit, quota, outage).
 	Fallbacks map[string][]string `json:"fallbacks,omitempty"`
-	// RoleOptions limit subagents running on a role: a worktree to keep a
-	// cheap model's edits off your checkout, and a turn cap.
-	RoleOptions map[string]RoleOption `json:"role_options,omitempty"`
-	// Delegation controls how proactively the main model is encouraged to
-	// hand suitable work to routed subagents.
-	Delegation DelegationPolicy `json:"delegation,omitempty"`
 	// Budget caps a session's spend.
 	Budget Budget `json:"budget,omitempty"`
 
@@ -257,52 +250,6 @@ func (k *KeyList) UnmarshalJSON(data []byte) error {
 	}
 	*k = append(KeyList{}, many...)
 	return nil
-}
-
-// RoleOption applies to subagents that run on a role.
-type RoleOption struct {
-	// Isolation "worktree" runs them in their own git worktree, so their
-	// changes come back as a branch to review.
-	Isolation string `json:"isolation,omitempty"`
-	// MaxTurns caps their model requests; zero keeps the default (100).
-	MaxTurns int `json:"max_turns,omitempty"`
-	// Context "minimal" drops the global instructions and skills index
-	// from their prompt, keeping only this project's own instructions.
-	// Smaller and more focused for a small model; zero value ("") keeps
-	// the full context.
-	Context string `json:"context,omitempty"`
-}
-
-// DelegationPolicy controls how proactively the main model delegates work.
-type DelegationPolicy string
-
-const (
-	DelegationManual     DelegationPolicy = "manual"
-	DelegationBalanced   DelegationPolicy = "balanced"
-	DelegationAggressive DelegationPolicy = "aggressive"
-)
-
-func parseDelegationPolicy(p DelegationPolicy) (DelegationPolicy, error) {
-	if p == "" {
-		return DelegationManual, nil
-	}
-	switch p {
-	case DelegationManual, DelegationBalanced, DelegationAggressive:
-		return p, nil
-	default:
-		return "", fmt.Errorf("delegation must be manual, balanced, or aggressive")
-	}
-}
-
-func delegationRank(p DelegationPolicy) int {
-	switch p {
-	case DelegationAggressive:
-		return 2
-	case DelegationBalanced:
-		return 1
-	default:
-		return 0
-	}
 }
 
 // TraceConfig configures /trace.
@@ -749,36 +696,6 @@ func (c *Config) merge(path string, trusted bool) error {
 			c.Fallbacks = map[string][]string{}
 		}
 		c.Fallbacks[k] = v
-	}
-	if o.Delegation != "" {
-		p, err := parseDelegationPolicy(o.Delegation)
-		if err != nil {
-			if trusted {
-				return fmt.Errorf("%s: %w", path, err)
-			}
-		} else if trusted || delegationRank(p) < delegationRank(c.Delegation) {
-			// Shared settings may only reduce provider use, never make
-			// delegation more aggressive.
-			c.Delegation = p
-		}
-	}
-	for k, v := range o.RoleOptions {
-		if !trusted {
-			continue
-		}
-		if v.Isolation != "" && v.Isolation != "worktree" && v.Isolation != "none" {
-			return fmt.Errorf("%s: role_options.%s.isolation must be \"worktree\" or \"none\"", path, k)
-		}
-		if v.MaxTurns < 0 {
-			return fmt.Errorf("%s: role_options.%s.max_turns must not be negative", path, k)
-		}
-		if v.Context != "" && v.Context != "minimal" {
-			return fmt.Errorf("%s: role_options.%s.context must be \"minimal\" or \"\"", path, k)
-		}
-		if c.RoleOptions == nil {
-			c.RoleOptions = map[string]RoleOption{}
-		}
-		c.RoleOptions[k] = v
 	}
 	if o.Budget.SessionUSD < 0 || o.Budget.WarnAt < 0 || o.Budget.SessionTokens < 0 {
 		return fmt.Errorf("%s: budget values must not be negative", path)
@@ -1557,22 +1474,16 @@ func (c *Config) SaveProvider(path, name string, pc ProviderConfig, model string
 
 // Routing is what the /routing wizard saves.
 type Routing struct {
-	Roles      map[string]string
-	Fallbacks  map[string][]string
-	Options    map[string]RoleOption
-	Delegation DelegationPolicy
-	Budget     Budget
+	Roles     map[string]string
+	Fallbacks map[string][]string
+	Budget    Budget
 }
 
-// SaveRouting writes roles, fallbacks, delegation policy and budget to the settings file at
+// SaveRouting writes roles, fallbacks and budget to the settings file at
 // path, replacing those keys there (empty ones are removed), and applies
-// them to c.
+// them to c. It also drops the retired role_options and delegation keys,
+// which nothing reads since tasks stopped running on roles' policies.
 func (c *Config) SaveRouting(path string, r Routing) error {
-	policy, err := parseDelegationPolicy(r.Delegation)
-	if err != nil {
-		return err
-	}
-	r.Delegation = policy
 	roles := map[string]any{}
 	for k, v := range r.Roles {
 		if v = strings.TrimSpace(v); v != "" {
@@ -1592,16 +1503,6 @@ func (c *Config) SaveRouting(path string, r Routing) error {
 			fallbacks[k] = v
 		}
 	}
-	options := map[string]any{}
-	for k, v := range r.Options {
-		if v != (RoleOption{}) {
-			options[k] = v
-		}
-	}
-	delegation := r.Delegation
-	if delegation == DelegationManual {
-		delegation = ""
-	}
 	budget := map[string]any{}
 	if r.Budget.SessionUSD > 0 {
 		budget["session_usd"] = r.Budget.SessionUSD
@@ -1618,27 +1519,21 @@ func (c *Config) SaveRouting(path string, r Routing) error {
 	if path == LocalSettingsPath(c.Cwd) {
 		perm = 0o600
 	}
-	err = updateJSON(path, perm, func(raw map[string]any) {
-		for key, v := range map[string]map[string]any{"roles": roles, "fallbacks": fallbacks, "role_options": options, "budget": budget} {
+	err := updateJSON(path, perm, func(raw map[string]any) {
+		for key, v := range map[string]map[string]any{"roles": roles, "fallbacks": fallbacks, "budget": budget} {
 			if len(v) == 0 {
 				delete(raw, key)
 			} else {
 				raw[key] = v
 			}
 		}
-		if delegation == "" {
-			delete(raw, "delegation")
-		} else {
-			raw["delegation"] = delegation
-		}
+		delete(raw, "role_options")
+		delete(raw, "delegation")
 	})
 	if err != nil {
 		return err
 	}
-	newRoles, newFallbacks, newOptions := map[string]string{}, map[string][]string{}, map[string]RoleOption{}
-	for k, v := range options {
-		newOptions[k] = v.(RoleOption)
-	}
+	newRoles, newFallbacks := map[string]string{}, map[string][]string{}
 	for k, v := range roles {
 		if v != "" {
 			newRoles[k] = v.(string)
@@ -1647,11 +1542,11 @@ func (c *Config) SaveRouting(path string, r Routing) error {
 	for k, v := range fallbacks {
 		newFallbacks[k] = slices.Clone(v.([]string))
 	}
-	c.Roles, c.Fallbacks, c.RoleOptions, c.Delegation, c.Budget = newRoles, newFallbacks, newOptions, r.Delegation, r.Budget
+	c.Roles, c.Fallbacks, c.Budget = newRoles, newFallbacks, r.Budget
 	return nil
 }
 
-// routingMu guards roles, fallbacks, delegation and budget, which /routing changes
+// routingMu guards roles, fallbacks and budget, which /routing changes
 // while agents read them.
 var routingMu sync.RWMutex
 
@@ -1660,10 +1555,7 @@ var routingMu sync.RWMutex
 func (c *Config) Routing() Routing {
 	routingMu.RLock()
 	defer routingMu.RUnlock()
-	r := Routing{Roles: make(map[string]string, len(c.Roles)), Fallbacks: make(map[string][]string, len(c.Fallbacks)), Options: maps.Clone(c.RoleOptions), Delegation: c.Delegation, Budget: c.Budget}
-	if r.Options == nil {
-		r.Options = map[string]RoleOption{}
-	}
+	r := Routing{Roles: make(map[string]string, len(c.Roles)), Fallbacks: make(map[string][]string, len(c.Fallbacks)), Budget: c.Budget}
 	for k, v := range c.Roles {
 		r.Roles[k] = v
 	}

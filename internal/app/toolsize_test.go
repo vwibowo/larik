@@ -31,7 +31,7 @@ func TestToolDefinitionBudget(t *testing.T) {
 
 	const limit = 12500
 	total := 0
-	for _, sp := range a.loadTools(context.Background(), tools.Addons{tools.AddonRawOutput, tools.AddonMemory, tools.AddonSubagents, tools.AddonNotebook, tools.AddonWeb}, func(string) {}).Specs() {
+	for _, sp := range a.loadTools(context.Background(), tools.Addons{tools.AddonRawOutput, tools.AddonMemory, tools.AddonNotebook, tools.AddonWeb}, func(string) {}).Specs() {
 		if sp.Name == "lsp" || sp.Name == "apply_code_action" {
 			continue
 		}

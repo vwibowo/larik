@@ -426,12 +426,11 @@ func TestAgentsSectionShowsRunningModelsThenRouting(t *testing.T) {
 
 	// Idle: the routing a delegated task would take.
 	m.opts.Config.Roles = map[string]string{"worker": "ollama/cheap"}
-	m.opts.Config.RoleOptions = map[string]config.RoleOption{"worker": {Isolation: "worktree"}}
 	m.opts.Config.Roles["compact"] = "nvidia-nim/nvidia/nemotron-3.5-lightning"
 	idle := plain(m.sessionSidebar(44, 24))
-	// "⎇" marks the worktree option; a spec too long for the column keeps
-	// the model name, which is what tells the rows apart.
-	for _, want := range []string{"Agents", "idle", "worker", "ollama/cheap", "⎇", "nemotron-3.5-lightning"} {
+	// A spec too long for the column keeps the model name, which is what
+	// tells the rows apart.
+	for _, want := range []string{"Agents", "idle", "worker", "ollama/cheap", "nemotron-3.5-lightning"} {
 		if !strings.Contains(idle, want) {
 			t.Errorf("idle sidebar lacks %q: %q", want, idle)
 		}
@@ -497,10 +496,6 @@ func TestSidebarRowsNeverWrap(t *testing.T) {
 		"worker":  "codex/gpt-6-luna",
 		"explore": "claude-code-cli/sonnet",
 		"compact": "nvidia-nim/nvidia/nemotron-3.5-lightning",
-	}
-	m.opts.Config.RoleOptions = map[string]config.RoleOption{
-		"worker":  {Isolation: "worktree", Context: "minimal", MaxTurns: 12},
-		"explore": {Context: "minimal"},
 	}
 	check := func(width int, what string) {
 		t.Helper()

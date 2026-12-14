@@ -233,7 +233,7 @@ sequenceDiagram
     M->>C: layered settings for cwd
     C-->>M: *Config
     M->>A: Setup(cwd, version)
-    Note over A: skills.Discover (project skills hidden unless trusted)<br/>add-on tool groups: web tools, lsp.NewManager<br/>subagent.Discover (for /agents)<br/>mcp.NewManager (servers start when a session selects mcp)
+    Note over A: skills.Discover (project skills hidden unless trusted)<br/>add-on tool groups: web tools, lsp.NewManager<br/>subagent.Discover (for bench --as)<br/>mcp.NewManager (servers start when a session selects mcp)
     A-->>M: *App
     M->>O: Open(model, effort, mode, resume/continue/fork)
     Note over O: session.Create / Open / Fork<br/>providers.Resolve(model)<br/>hooks.NewRunner, permission.NewChecker<br/>checkpoint.New, agent.New(Options)<br/>Restore(state) when resuming

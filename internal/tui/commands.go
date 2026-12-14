@@ -9,7 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"larik/internal/config"
 	"larik/internal/hooks"
 	"larik/internal/llm"
 	"larik/internal/mcp"
@@ -319,8 +318,6 @@ func (m *model) command(line string) tea.Cmd {
 			}
 			mainCost := max(s.CostUSD-s.DelegatedCostUSD, 0)
 			out += fmt.Sprintf("\n  delegated %s · subagents %.0f%% of input/output tokens · main $%.4f / subagents $%.4f", textutil.Plural(s.DelegatedTasks, "task"), share, mainCost, s.DelegatedCostUSD)
-		} else if r := m.opts.Config.Routing(); r.Delegation != config.DelegationManual && r.Delegation != "" {
-			out += "\n  routing configured · 0 delegated tasks"
 		}
 		if line := compactionCostLine(s); line != "" {
 			out += "\n  " + line
@@ -353,9 +350,6 @@ func (m *model) command(line string) tea.Cmd {
 
 	case "/memory":
 		return m.memoryCommand(args, info, fail)
-
-	case "/agents":
-		return m.agentsCommand(info)
 
 	case "/lsp":
 		return m.lspCommand(info)
@@ -581,33 +575,6 @@ func (m *model) skillsCommand(info func(string) tea.Cmd) tea.Cmd {
 	return info(strings.TrimRight(b.String(), "\n"))
 }
 
-func (m *model) agentsCommand(info func(string) tea.Cmd) tea.Cmd {
-	set := m.opts.Agents
-	if set == nil {
-		return info("subagents are disabled")
-	}
-	var b strings.Builder
-	if !m.taskToolAvailable() {
-		b.WriteString("delegation unavailable: this session has no task tool\n\n")
-	}
-	for _, d := range set.List() {
-		tools, model := "all tools", "inherits model"
-		if d.Tools != nil {
-			tools = strings.Join(d.Tools, ", ")
-		}
-		if d.Model != "" && d.Model != "inherit" {
-			model = d.Model
-		}
-		desc := textutil.OneLine(d.Description, 90)
-		fmt.Fprintf(&b, "%-18s %s\n  %s · %s · %s\n", d.Name, desc, tools, model, d.Source)
-	}
-	for _, w := range set.Warnings {
-		fmt.Fprintf(&b, "  ! %s\n", w)
-	}
-	b.WriteString("define more in .larik/agents/<name>.md or .claude/agents/<name>.md")
-	return info(b.String())
-}
-
 func (m *model) lspCommand(info func(string) tea.Cmd) tea.Cmd {
 	statuses := m.opts.LSP.Statuses()
 	if len(statuses) == 0 {
@@ -662,44 +629,10 @@ func (m *model) routingCommand(args []string, info, fail func(string) tea.Cmd) t
 	for _, a := range args {
 		key, val, ok := strings.Cut(a, "=")
 		if !ok || key == "" {
-			return fail("usage: /routing [show | policy=manual|balanced|aggressive | role=provider/model | role= | role.isolation=worktree | role.max_turns=<n> | budget=<usd> | tokens=<n>]")
+			return fail("usage: /routing [show | role=provider/model | role= | budget=<usd> | tokens=<n>]")
 		}
 		val = strings.TrimSpace(val)
-		if role, opt, ok := strings.Cut(key, "."); ok {
-			o := r.Options[role]
-			switch opt {
-			case "isolation":
-				if val != "" && val != "worktree" && val != "none" {
-					return fail("isolation is worktree or none")
-				}
-				o.Isolation = val
-			case "max_turns":
-				n := 0
-				if val != "" {
-					var err error
-					if n, err = strconv.Atoi(val); err != nil || n < 1 {
-						return fail("max_turns is a positive number")
-					}
-				}
-				o.MaxTurns = n
-			case "context":
-				if val != "" && val != "minimal" {
-					return fail("context is minimal or empty")
-				}
-				o.Context = val
-			default:
-				return fail("unknown role option " + opt + " (isolation, max_turns, context)")
-			}
-			r.Options[role] = o
-			continue
-		}
 		switch key {
-		case "policy":
-			p := config.DelegationPolicy(val)
-			if p != config.DelegationManual && p != config.DelegationBalanced && p != config.DelegationAggressive {
-				return fail("policy is manual, balanced, or aggressive")
-			}
-			r.Delegation = p
 		case "budget":
 			b, err := parseBudget(val, "")
 			if err != nil {
@@ -737,7 +670,7 @@ func (m *model) routingCommand(args []string, info, fail func(string) tea.Cmd) t
 	if err := cfg.SaveRouting(cfg.UserConfigPath(), r); err != nil {
 		return fail(err.Error())
 	}
-	return info("✓ saved to " + tildePath(cfg.UserConfigPath()) + " · role destinations apply to the next task; policy applies after /clear\n" + routingSummary(cfg))
+	return info("✓ saved to " + tildePath(cfg.UserConfigPath()) + " · role destinations apply to the next task\n" + routingSummary(cfg))
 }
 
 // routingSavingsNote compares what this session actually spent against

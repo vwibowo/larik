@@ -12,14 +12,19 @@ import (
 	"larik/internal/textutil"
 )
 
-// Consecutive read-only calls, such as a model reading a few files and
-// searching a few patterns, print as one card ("Read 6 files · searched 3
-// patterns") instead of one each. The calls collect in m.grouped until
-// something else is printed, which prints them first (see handleEvent),
-// so the transcript stays in order. A run of one keeps its own card.
+// Consecutive calls, such as a model running a few commands to read files
+// and search before it answers, print as one card ("Ran 6 commands")
+// instead of one each, so the transcript shows what the model says rather
+// than every step it took. The calls collect in m.grouped until something
+// else is printed, which prints them first (see handleEvent), so the
+// transcript stays in order. A run of one keeps its own card. Failures,
+// diffs, background commands and task calls print on their own: those are
+// what the user needs to see. The verbose appearance shows every call.
 
 // groupVerbs are the tools a run groups, with what the card says of them.
+// read, grep, glob and the web tools come from older sessions and add-ons.
 var groupVerbs = map[string]struct{ verb, noun string }{
+	"bash":       {"ran", "command"},
 	"read":       {"read", "file"},
 	"grep":       {"searched", "pattern"},
 	"glob":       {"listed", "glob"},
@@ -33,8 +38,22 @@ var groupVerbs = map[string]struct{ verb, noun string }{
 // verbose mode wants each one.
 func (m *model) groupable(e agent.Event) bool {
 	_, ok := groupVerbs[e.ToolName]
-	return ok && m.appearance == "default" && e.Kind == agent.EvToolEnd && e.Agent == "" && !e.IsError &&
-		e.Display == "" && diagnosticLines(e.Output) == "" && m.scriptOf(e.Agent, e.ToolID) == nil
+	return ok && m.appearance == "default" && e.Kind == agent.EvToolEnd && e.Agent == "" && (!e.IsError || quietMiss(e)) &&
+		e.Display == "" && diagnosticLines(e.Output) == "" && m.scriptOf(e.Agent, e.ToolID) == nil && !backgroundBash(e)
+}
+
+// quietMiss is a command that printed nothing and exited 1, as rg, grep,
+// diff and test do for "no match" or "false": an answer, not a failure.
+func quietMiss(e agent.Event) bool {
+	return e.ToolName == "bash" && strings.TrimSpace(e.Output) == "[exit code 1]"
+}
+
+// backgroundBash is a command started in the background: its card says
+// which task to wait for.
+func backgroundBash(e agent.Event) bool {
+	var in struct{ Background bool }
+	_ = json.Unmarshal(e.Input, &in)
+	return e.ToolName == "bash" && in.Background
 }
 
 // endsGroup reports whether e prints something, so the run must print
@@ -109,13 +128,35 @@ func (m *model) renderGroupCard(calls []agent.Event) string {
 	head := m.toolMark(false) + " " + lipgloss.NewStyle().Bold(true).Render(groupSummary(calls))
 	titles := make([]string, len(calls))
 	for i, c := range calls {
-		titles[i] = toolTitle(c.ToolName, c.Input, m.shortPaths)
+		titles[i] = groupTitle(c, m.shortPaths)
 	}
 	width := 100
 	if m.width > 0 {
 		width = max(m.width-8, 20)
 	}
 	return head + "\n" + prefixLines(m.st.dim.Render(ansi.Truncate(strings.Join(titles, ", "), width, "…")), "  ⎿ ", "    ")
+}
+
+// groupTitle names one call of a run: a command's description, or its
+// first line when it has none; other tools by their usual title.
+func groupTitle(e agent.Event, shorten func(string) string) string {
+	if e.ToolName != "bash" {
+		return toolTitle(e.ToolName, e.Input, shorten)
+	}
+	var in map[string]any
+	_ = json.Unmarshal(e.Input, &in)
+	if d := bashDescription(in); d != "" {
+		return d
+	}
+	cmd := strings.TrimSpace(str(in["command"]))
+	first := textutil.FirstLine(cmd)
+	if first != cmd {
+		first += " …"
+	}
+	if shorten != nil {
+		first = shorten(first)
+	}
+	return first
 }
 
 // groupLine is the live view's note of a run not yet printed.

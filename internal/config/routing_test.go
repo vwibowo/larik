@@ -23,9 +23,6 @@ func TestRoutingLoadsAndSaves(t *testing.T) {
 	if r.Roles["worker"] != "groq/llama-4-scout" || r.Roles["explore"] != "ollama/qwen3:4b" || r.Fallbacks["worker"][0] != "ollama/qwen3-coder" {
 		t.Errorf("loaded routing = %+v", r)
 	}
-	if r.Delegation != DelegationBalanced {
-		t.Errorf("delegation = %q", r.Delegation)
-	}
 	if r.Budget.SessionUSD != 2 || r.Budget.WarnFraction() != 0.5 {
 		t.Errorf("budget = %+v", r.Budget)
 	}
@@ -34,12 +31,11 @@ func TestRoutingLoadsAndSaves(t *testing.T) {
 	// reload even though the user file still sets it.
 	r.Roles = map[string]string{"explore": "ollama/qwen3:4b", "smart": "anthropic/claude-opus-5"}
 	r.Fallbacks = nil
-	r.Delegation = DelegationAggressive
 	r.Budget = Budget{SessionUSD: 1.5}
 	if err := cfg.SaveRouting(LocalSettingsPath(cwd), r); err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.Routing(); got.Roles["worker"] != "" || got.Roles["smart"] == "" || got.Delegation != DelegationAggressive || got.Budget.SessionUSD != 1.5 {
+	if got := cfg.Routing(); got.Roles["worker"] != "" || got.Roles["smart"] == "" || got.Budget.SessionUSD != 1.5 {
 		t.Errorf("after save = %+v", got)
 	}
 	var raw map[string]any
@@ -66,33 +62,23 @@ func TestRoutingLoadsAndSaves(t *testing.T) {
 	}
 }
 
-func TestDelegationPolicyValidationAndSharedTightening(t *testing.T) {
+// delegation and role_options no longer do anything: they load without
+// complaint, and saving routing removes them.
+func TestRetiredRoutingKeysAreDropped(t *testing.T) {
 	cwd := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	user := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "larik", "config.json")
-	write(t, user, `{"delegation":"aggressive"}`)
-	write(t, filepath.Join(cwd, ".larik", "settings.json"), `{"delegation":"balanced"}`)
+	write(t, user, `{"theme":"dark","delegation":"eager","role_options":{"worker":{"isolation":"docker"}}}`)
 	cfg, err := Load(cwd)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Routing().Delegation != DelegationBalanced {
-		t.Fatalf("shared config did not tighten delegation: %q", cfg.Routing().Delegation)
-	}
-
-	write(t, filepath.Join(cwd, ".larik", "settings.json"), `{"delegation":"aggressive"}`)
-	write(t, user, `{"delegation":"manual"}`)
-	cfg, err = Load(cwd)
-	if err != nil {
+	if err := cfg.SaveRouting(user, cfg.Routing()); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Routing().Delegation != DelegationManual {
-		t.Fatalf("shared config widened delegation: %q", cfg.Routing().Delegation)
-	}
-
-	write(t, user, `{"delegation":"eager"}`)
-	if _, err := Load(cwd); err == nil || !strings.Contains(err.Error(), "delegation must be") {
-		t.Fatalf("invalid personal policy: %v", err)
+	data, _ := os.ReadFile(user)
+	if strings.Contains(string(data), "delegation") || strings.Contains(string(data), "role_options") || !strings.Contains(string(data), "theme") {
+		t.Errorf("saving should drop only the retired routing keys: %s", data)
 	}
 }
 
@@ -102,36 +88,6 @@ func TestNegativeBudgetRejected(t *testing.T) {
 	write(t, LocalSettingsPath(cwd), `{"budget":{"session_usd":-1}}`)
 	if _, err := Load(cwd); err == nil {
 		t.Errorf("a negative budget should fail to load")
-	}
-}
-
-func TestRoleOptions(t *testing.T) {
-	cwd := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	write(t, LocalSettingsPath(cwd), `{"role_options":{"worker":{"isolation":"worktree","max_turns":40,"context":"minimal"}}}`)
-	cfg, err := Load(cwd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if o := cfg.Routing().Options["worker"]; o.Isolation != "worktree" || o.MaxTurns != 40 || o.Context != "minimal" {
-		t.Fatalf("options = %+v", o)
-	}
-	r := cfg.Routing()
-	r.Options["explore"] = RoleOption{MaxTurns: 30}
-	r.Options["worker"] = RoleOption{}
-	if err := cfg.SaveRouting(LocalSettingsPath(cwd), r); err != nil {
-		t.Fatal(err)
-	}
-	data, _ := os.ReadFile(LocalSettingsPath(cwd))
-	if !strings.Contains(string(data), `"max_turns": 30`) || strings.Contains(string(data), `"worker"`) {
-		t.Errorf("saved %s", data)
-	}
-
-	for _, bad := range []string{`{"role_options":{"w":{"isolation":"docker"}}}`, `{"role_options":{"w":{"max_turns":-1}}}`, `{"role_options":{"w":{"context":"full"}}}`} {
-		write(t, LocalSettingsPath(cwd), bad)
-		if _, err := Load(cwd); err == nil {
-			t.Errorf("accepted %s", bad)
-		}
 	}
 }
 
