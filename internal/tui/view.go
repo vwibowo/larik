@@ -695,6 +695,9 @@ func (m *model) liveView(widths ...int) string {
 			line = "  ↳ " + line + m.st.dim.Render("  ("+t.agent+")")
 		}
 		b = append(b, line)
+		if c := m.bashCommandLine(t.name, t.input, indent+"  "); c != "" && t.agent == "" {
+			b = append(b, c)
+		}
 		if t.tail != "" && t.agent == "" {
 			for _, l := range strings.Split(t.tail, "\n") {
 				b = append(b, m.st.dim.Render(indent+"  │ "+ansi.Truncate(ansi.Strip(l), max(width-6-len(indent), 10), "…")))
@@ -1085,7 +1088,11 @@ func (m *model) permDetail(e *agent.Event) string {
 	bold := lipgloss.NewStyle().Bold(true)
 	switch e.ToolName {
 	case "bash":
-		return bold.Render("$ "+str(in["command"])) + "\n" + m.st.dim.Render("runs with your account’s file and network access")
+		detail := bold.Render("$ "+str(in["command"])) + "\n" + m.st.dim.Render("runs with your account’s file and network access")
+		if d := bashDescription(in); d != "" {
+			detail = m.st.dim.Render(d) + "\n" + detail
+		}
+		return detail
 	case "write":
 		path, diff, limit, _ := m.permDiff(e)
 		return bold.Render(m.shortPaths(path)) + m.st.dim.Render("  "+textutil.Plural(strings.Count(strings.TrimSuffix(str(in["content"]), "\n"), "\n")+1, "line")) + "\n" +
@@ -1527,6 +1534,9 @@ func (m *model) renderToolCard(e agent.Event) string {
 	}
 	e.Output, e.Display = m.shortPaths(e.Output), m.shortPaths(e.Display)
 	card := head
+	if c := m.bashCommandLine(e.ToolName, e.Input, "  "); c != "" && e.Agent == "" {
+		card += "\n" + c
+	}
 	if body := m.toolBody(e); body != "" {
 		card += "\n" + prefixLines(body, "  ⎿ ", "    ")
 	}
@@ -1623,6 +1633,35 @@ func (m *model) diff(s string, maxLines int) string {
 	return strings.Join(lines, "\n")
 }
 
+// bashDescription is the display-only description of a bash call, on one
+// line, or "" when the model gave none.
+func bashDescription(in map[string]any) string {
+	return strings.TrimSpace(textutil.FirstLine(strings.TrimSpace(str(in["description"]))))
+}
+
+// bashCommandLine is the command of a bash call whose title is its
+// description, dimmed and cut to one line of the screen after indent; ""
+// for other calls, whose title already says what they run.
+func (m *model) bashCommandLine(name string, input []byte, indent string) string {
+	if name != "bash" {
+		return ""
+	}
+	var in map[string]any
+	_ = json.Unmarshal(input, &in)
+	if bashDescription(in) == "" {
+		return ""
+	}
+	cmd := strings.TrimSpace(str(in["command"]))
+	if cmd == "" {
+		return ""
+	}
+	first := textutil.FirstLine(cmd)
+	if first != cmd {
+		first += " …"
+	}
+	return m.st.dim.Render(indent + "$ " + ansi.Truncate(first, max(m.width-len(indent)-4, 10), "…"))
+}
+
 // toolTitle is a one-line summary like `bash(go test ./...)`. shorten,
 // if set, rewrites paths in the argument for display.
 func toolTitle(name string, input []byte, shorten func(string) string) string {
@@ -1637,6 +1676,9 @@ func toolTitle(name string, input []byte, shorten func(string) string) string {
 	switch name {
 	case "bash":
 		arg = str(in["command"])
+		if d := bashDescription(in); d != "" {
+			arg = d
+		}
 	case tools.CodeToolName:
 		name, arg = "script", scriptLabel(str(in["code"]))
 	case "read", "write", "edit":
@@ -1805,6 +1847,11 @@ func (m *model) printBanner() tea.Cmd {
 	}
 	if !m.opts.Config.ProjectHooksApproved() {
 		warn("project hooks in .larik/settings.json are not approved yet · review with /hooks")
+	}
+	if m.opts.App != nil {
+		if skipped := m.opts.App.UntrustedContent(); len(skipped) > 0 {
+			warn("folder not trusted, so the model doesn't see " + strings.Join(skipped, ", ") + " · /trust on to load them, /trust off to stop this notice")
+		}
 	}
 	return m.println(strings.Join(lines, "\n"))
 }

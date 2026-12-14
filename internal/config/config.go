@@ -108,6 +108,9 @@ type Config struct {
 	AutoCompact *bool `json:"auto_compact,omitempty"`
 	// TokenSaver filters recognized bash output before it enters model context.
 	TokenSaver *bool `json:"token_saver,omitempty"`
+	// ProgressUpdates asks a model that has worked silently for a while
+	// for a one-line status update. Nil means on.
+	ProgressUpdates *bool `json:"progress_updates,omitempty"`
 	// Appearance controls how much tool activity the TUI displays.
 	Appearance string `json:"appearance,omitempty"`
 	// Verbose is the deprecated switch for full tool output and thinking.
@@ -176,6 +179,15 @@ type Config struct {
 	// ApprovedHooks is the hash of the approved project hook set (from
 	// .larik/settings.json). Only honored from private project settings.
 	ApprovedHooks string `json:"approved_project_hooks,omitempty"`
+	// TrustInstructions lets the project's instruction files (AGENTS.md,
+	// CLAUDE.md) and project skills reach the model: true trusts the
+	// folder, false declines and stops asking, nil hasn't decided. Only
+	// honored from private project settings, so a repository can't
+	// vouch for itself.
+	TrustInstructions *bool `json:"trust_instructions,omitempty"`
+	// TrustProjectOnce trusts the project for this process only
+	// (--trust-project); it is never saved.
+	TrustProjectOnce bool `json:"-"`
 
 	// Web configures web_fetch and web_search. The search backend (which
 	// receives every query) is honored only from personal files.
@@ -572,6 +584,9 @@ func (c *Config) merge(path string, trusted bool) error {
 		if o.ApprovedHooks != "" {
 			c.ApprovedHooks = o.ApprovedHooks
 		}
+		if o.TrustInstructions != nil {
+			c.TrustInstructions = o.TrustInstructions
+		}
 	}
 	if trusted && o.Model != "" {
 		c.Model = o.Model
@@ -676,7 +691,7 @@ func (c *Config) merge(path string, trusted bool) error {
 			return fmt.Errorf("%s: appearance must be compact, default, or verbose", path)
 		}
 	}
-	for _, b := range []struct{ dst, src **bool }{{&c.AutoCompact, &o.AutoCompact}, {&c.Verbose, &o.Verbose}, {&c.InlineImages, &o.InlineImages}, {&c.ProgramStatus, &o.ProgramStatus}, {&c.SpinnerTips, &o.SpinnerTips}, {&c.Mouse, &o.Mouse}} {
+	for _, b := range []struct{ dst, src **bool }{{&c.AutoCompact, &o.AutoCompact}, {&c.ProgressUpdates, &o.ProgressUpdates}, {&c.Verbose, &o.Verbose}, {&c.InlineImages, &o.InlineImages}, {&c.ProgramStatus, &o.ProgramStatus}, {&c.SpinnerTips, &o.SpinnerTips}, {&c.Mouse, &o.Mouse}} {
 		if *b.src != nil {
 			*b.dst = *b.src
 		}
@@ -1102,6 +1117,9 @@ func (c *Config) CheckpointRetention() time.Duration {
 
 // AutoCompactOn reports whether auto-compaction is enabled (default on).
 func (c *Config) AutoCompactOn() bool { return on(c.AutoCompact, true) }
+
+// ProgressUpdatesOn reports whether progress reminders are enabled (default on).
+func (c *Config) ProgressUpdatesOn() bool { return on(c.ProgressUpdates, true) }
 
 // TokenSaverOn reports whether command output filtering is enabled (default off).
 func (c *Config) TokenSaverOn() bool { return on(c.TokenSaver, true) }
@@ -1730,6 +1748,25 @@ func (c *Config) ActiveHooks() hooks.Config {
 		return c.TrustedHooks.Merge(c.ProjectHooks)
 	}
 	return c.TrustedHooks
+}
+
+// InstructionsTrusted reports whether project instruction files and
+// project skills may reach the model.
+func (c *Config) InstructionsTrusted() bool {
+	return c.TrustProjectOnce || (c.TrustInstructions != nil && *c.TrustInstructions)
+}
+
+// InstructionTrustDecided reports whether the user has trusted or
+// declined this folder, so Larik stops pointing out what it skips.
+func (c *Config) InstructionTrustDecided() bool { return c.TrustInstructions != nil }
+
+// SetInstructionTrust saves the user's choice in private project settings.
+func (c *Config) SetInstructionTrust(on bool) error {
+	if err := updateLocal(c.Cwd, func(raw map[string]any) { raw["trust_instructions"] = on }); err != nil {
+		return err
+	}
+	c.TrustInstructions = &on
+	return nil
 }
 
 // ApproveProjectHooks records approval of the current project hook set.

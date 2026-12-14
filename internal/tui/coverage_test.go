@@ -25,6 +25,7 @@ var panelCoverage = map[string]string{
 	"model_sampling":         "/sampling, per model",
 	"approved_mcp_servers":   "/mcp approve",
 	"approved_project_hooks": "/hooks approve",
+	"trust_instructions":     "/trust on or /trust off",
 }
 
 // jsonOnly contains settings deliberately edited in personal JSON.

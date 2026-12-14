@@ -47,6 +47,7 @@ var commands = []command{
 	{"/rename", "[name]", "name this session, as /sessions and larik desktop list it; with no name, they show its first prompt again", "sessions", ""},
 	{"/mcp", "[approve|login|logout <name>]", "MCP servers, their tools, prompts and resources; approve a project server, or sign in to one", "tools", ""},
 	{"/hooks", "[approve]", "configured lifecycle hooks; approve the project's shared hooks", "tools", ""},
+	{"/trust", "[on|off]", "whether this folder's AGENTS.md/CLAUDE.md and project skills reach the model", "tools", ""},
 	{"/skills", "", "list available skills", "tools", ""},
 	{"/memory", "[add <text> | show <name> | delete <name>]", "notes remembered across sessions: list, read, add or delete them", "tools", ""},
 	{"/agents", "", "list subagents available when this session selects the subagents add-on", "tools", ""},

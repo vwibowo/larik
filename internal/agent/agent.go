@@ -108,6 +108,13 @@ type Options struct {
 	NoAutoCompact bool
 	TokenSaver    bool
 
+	// ProgressUpdates asks a silent model for a one-line status now and
+	// then (progress.go). It applies only to a root agent someone is
+	// watching: never to subagents or unattended runs.
+	ProgressUpdates bool
+	// Clock, if set, replaces time.Now for progress reminders (tests).
+	Clock func() time.Time
+
 	// Language, if set, is what the model replies in. It becomes part of
 	// the system prompt.
 	Language string
@@ -361,6 +368,13 @@ func (a *Agent) SetEffort(e llm.Effort) {
 func (a *Agent) SetAutoCompact(on bool) {
 	a.mu.Lock()
 	a.opts.NoAutoCompact = !on
+	a.mu.Unlock()
+}
+
+// SetProgressUpdates turns progress reminders on or off from the next turn.
+func (a *Agent) SetProgressUpdates(on bool) {
+	a.mu.Lock()
+	a.opts.ProgressUpdates = on
 	a.mu.Unlock()
 }
 
@@ -690,6 +704,13 @@ func (a *Agent) runTurn(ctx context.Context, prompt string, system bool, emit fu
 	stopContinuations := 0
 	var loops loopGuard
 	loopWarned := false
+	var progress *progressNudge
+	a.mu.Lock()
+	nudges := a.opts.ProgressUpdates
+	a.mu.Unlock()
+	if nudges && !sub && !a.opts.Unattended {
+		progress = newProgressNudge(a.now())
+	}
 	for turn := 0; turn < a.opts.MaxTurns; turn++ {
 		a.syncEditableContext(emit)
 		if a.compactRequested.Swap(false) {
@@ -767,6 +788,10 @@ func (a *Agent) runTurn(ctx context.Context, prompt string, system bool, emit fu
 			compactedThisTurn = false
 		}
 
+		if progress != nil {
+			progress.observe(msg, a.now())
+		}
+
 		// The reply is saved by now. If it called tools, answer every call
 		// even when interrupted (runTools reports each as interrupted), so
 		// the transcript never ends in an unanswered tool_use.
@@ -806,6 +831,9 @@ func (a *Agent) runTurn(ctx context.Context, prompt string, system bool, emit fu
 		results := a.runTools(ctx, uses, emit)
 		if a.opts.RuntimeMeter && len(results) > 0 {
 			results[len(results)-1].Content += a.runtimeMeter(results)
+		}
+		if progress != nil && len(results) > 0 && ctx.Err() == nil && progress.due(a.now()) {
+			results[len(results)-1].Content += progressReminder
 		}
 		a.appendMessage(llm.Message{Role: llm.RoleUser, Blocks: results}, nil)
 		if ctx.Err() != nil {
@@ -1449,4 +1477,12 @@ func closed(ch <-chan struct{}) bool {
 	default:
 		return false
 	}
+}
+
+// now is the agent's clock: Options.Clock, or the wall clock.
+func (a *Agent) now() time.Time {
+	if a.opts.Clock != nil {
+		return a.opts.Clock()
+	}
+	return time.Now()
 }

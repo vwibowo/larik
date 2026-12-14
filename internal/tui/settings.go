@@ -264,6 +264,12 @@ var settingSpecs = []settingSpec{
 			m.opts.Config.AutoCompact = &on
 			m.agent.SetAutoCompact(on)
 		}),
+	toggle("progress_updates", "Progress updates", "behavior",
+		(*config.Config).ProgressUpdatesOn,
+		func(m *model, on bool) {
+			m.opts.Config.ProgressUpdates = &on
+			m.agent.SetProgressUpdates(on)
+		}),
 	toggle("token_saver", "Token saver", "behavior",
 		(*config.Config).TokenSaverOn,
 		func(m *model, on bool) {

@@ -35,17 +35,33 @@ func (Bash) ReadOnly() bool { return false }
 func (Bash) Spec() llm.ToolSpec {
 	return llm.ToolSpec{
 		Name: "bash",
-		Description: "Run a shell command with bash in the working directory. Output (stdout+stderr) is truncated to ~30KB; the default timeout is 120s. Avoid interactive commands. " +
+		Description: "Run a shell command with bash in the working directory. Long output keeps its head and tail (~30KB), and the exact output is kept in a private file whose path is given; the default timeout is 120s. Avoid interactive commands. " +
 			"Changes to files git tracks (or would track) are recorded for /undo; to make other changes undoable (ignored files, or outside a repository), list those files in checkpoint_paths. " +
 			"Commands run with the user account’s file and network access, subject to Larik’s permission rules.",
-		Schema: schema(`{"type":"object","properties":{
+		Schema: schema(fmt.Sprintf(bashSchema, `["command","description"]`)),
+	}
+}
+
+// bashSchema is the bash tool's schema with its required list left to fill.
+// The model is asked for a description, but a call without one still runs:
+// it is only shown to the user, and weaker models leave it out.
+const bashSchema = `{"type":"object","properties":{
 			"command":{"type":"string"},
- "timeout_s":{"type":"integer","minimum":0,"description":"Timeout in seconds; zero is unlimited"},
+			"description":{"type":"string","description":"5–10 words: what this command does, for the user"},
+			"timeout_s":{"type":"integer","minimum":0,"description":"Timeout in seconds; zero is unlimited"},
 			"checkpoint_paths":{"type":"array","items":{"type":"string"},"description":"Project files to snapshot before running the command for /undo"},
 			"raw_output":{"type":"boolean","description":"Bypass token-saver filtering for this call"},
 			"background":{"type":"boolean","description":"Return a task id at once (servers, long builds); you're told when it exits"}},
-			"required":["command"]}`),
-	}
+			"required":%s}`
+
+// bashRunSchema is what a call is checked against: the spec's schema
+// without description among the required fields.
+var bashRunSchema = llm.ToolSpec{Name: "bash", Schema: schema(fmt.Sprintf(bashSchema, `["command"]`))}
+
+// ValidateInput holds a call to the bash schema, except that a missing
+// description is allowed.
+func (Bash) ValidateInput(input json.RawMessage) error {
+	return ValidateAgainstSchema(bashRunSchema, input)
 }
 
 // lockedWriter lets stdout and stderr share one output stream safely.
@@ -79,6 +95,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// Run ignores description: it is only shown to the user.
 func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	in, err := decode[struct {
 		Command         string   `json:"command"`

@@ -345,6 +345,9 @@ func (m *model) command(line string) tea.Cmd {
 	case "/hooks":
 		return m.hooksCommand(args, info, fail)
 
+	case "/trust":
+		return m.trustCommand(args, info, fail)
+
 	case "/skills":
 		return m.skillsCommand(info)
 
@@ -457,6 +460,42 @@ func (m *model) mcpCommand(args []string, info, fail func(string) tea.Cmd) tea.C
 		}
 	}
 	return info(strings.TrimRight(b.String(), "\n"))
+}
+
+func (m *model) trustCommand(args []string, info, fail func(string) tea.Cmd) tea.Cmd {
+	cfg := m.opts.Config
+	if len(args) == 0 {
+		switch {
+		case cfg.InstructionsTrusted():
+			return info("this folder is trusted: its AGENTS.md/CLAUDE.md and project skills reach the model · /trust off to stop")
+		case cfg.InstructionTrustDecided():
+			return info("this folder is not trusted (you declined) · /trust on to load its instructions and project skills")
+		}
+		var skipped []string
+		if m.opts.App != nil {
+			skipped = m.opts.App.ProjectContent()
+		}
+		if len(skipped) == 0 {
+			return info("this folder is not trusted, and has no instruction files or project skills to load")
+		}
+		return info("this folder is not trusted; not given to the model: " + strings.Join(skipped, ", ") + " · review them, then /trust on")
+	}
+	var on bool
+	switch args[0] {
+	case "on", "yes":
+		on = true
+	case "off", "no", "never":
+	default:
+		return fail("usage: /trust [on|off]")
+	}
+	if err := cfg.SetInstructionTrust(on); err != nil {
+		return fail(err.Error())
+	}
+	m.opts.Skills.HideProject(!on)
+	if on {
+		return info("folder trusted: its instruction files join the prompt from the next fresh context (/clear); project skills are available now")
+	}
+	return info("folder not trusted: its instruction files leave the prompt from the next fresh context (/clear); project skills are hidden from the model now")
 }
 
 func (m *model) hooksCommand(args []string, info, fail func(string) tea.Cmd) tea.Cmd {

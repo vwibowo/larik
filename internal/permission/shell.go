@@ -80,6 +80,26 @@ func (c *Checker) decideShell(command string) (Decision, string) {
 					return false
 				}
 			}
+			if tool, ok := MCPShellCall(args); ok {
+				// `larik mcp call` is judged as the MCP tool it calls, by
+				// the same mcp__ rules, so moving MCP into bash neither
+				// loosens nor loses them.
+				for _, rule := range c.rules.Deny {
+					if c.denies(rule, tool, "") {
+						decision, reason = Deny, fmt.Sprintf("denied by rule %q", rule)
+						return false
+					}
+				}
+				if c.allows(tool, "") {
+					return true
+				}
+				if readOnly {
+					decision, reason = Deny, "read-only mode requires a personally trusted MCP operation"
+					return true
+				}
+				unknown(tool + " needs approval")
+				return true
+			}
 			for _, arg := range args[1:] {
 				if c.sensitivePath(arg) {
 					unknown("credential path needs approval")
@@ -195,6 +215,14 @@ func shellEffect(a []string) string {
 		if len(a) > 2 && a[1] == "web" && (a[2] == "search" || a[2] == "fetch") {
 			return "read"
 		}
+		// Listing servers and reading their schemas and resources sends
+		// nothing but names to a server; calls go through MCPShellCall.
+		if len(a) > 2 && a[1] == "mcp" {
+			switch a[2] {
+			case "list", "describe", "resources", "read":
+				return "read"
+			}
+		}
 	case "git":
 		if len(a) > 1 {
 			switch a[1] {
@@ -227,4 +255,13 @@ func shellEffect(a []string) string {
 		}
 	}
 	return "unknown"
+}
+
+// MCPShellCall reports whether argv is `larik mcp call SERVER TOOL …`, and
+// the MCP tool name it calls.
+func MCPShellCall(args []string) (string, bool) {
+	if len(args) < 5 || args[0] != "larik" || args[1] != "mcp" || args[2] != "call" {
+		return "", false
+	}
+	return MCPToolName(args[3], args[4]), true
 }

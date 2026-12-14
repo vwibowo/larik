@@ -12,12 +12,12 @@ func TestMinimalContextDropsGlobalInstructions(t *testing.T) {
 	os.WriteFile(filepath.Join(configDir, "AGENTS.md"), []byte("global rule"), 0o644)
 	os.WriteFile(filepath.Join(cwd, "AGENTS.md"), []byte("project rule"), 0o644)
 
-	full := ContextSections(cwd, configDir)
+	full := ContextSections(cwd, configDir, true)
 	if !strings.Contains(full, "global rule") || !strings.Contains(full, "project rule") {
 		t.Fatalf("ContextSections should include both files:\n%s", full)
 	}
 
-	minimal := MinimalContextSections(cwd)
+	minimal := MinimalContextSections(cwd, true)
 	if strings.Contains(minimal, "global rule") {
 		t.Errorf("MinimalContextSections should drop the global file:\n%s", minimal)
 	}
@@ -29,14 +29,38 @@ func TestMinimalContextDropsGlobalInstructions(t *testing.T) {
 	}
 }
 
+func TestUntrustedFolderKeepsProjectInstructionsOut(t *testing.T) {
+	cwd, configDir := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(configDir, "AGENTS.md"), []byte("global rule"), 0o644)
+	os.WriteFile(filepath.Join(cwd, "CLAUDE.md"), []byte("project rule"), 0o644)
+	for name, got := range map[string]string{
+		"prompt":  BuildPrompt(cwd, "", configDir, false),
+		"context": ContextSections(cwd, configDir, false),
+		"minimal": MinimalContextSections(cwd, false),
+	} {
+		if strings.Contains(got, "project rule") {
+			t.Errorf("%s: untrusted project file reached the prompt:\n%s", name, got)
+		}
+	}
+	if got := BuildPrompt(cwd, "", configDir, false); !strings.Contains(got, "global rule") {
+		t.Errorf("the user's own file should always load:\n%s", got)
+	}
+	if got := BuildPrompt(cwd, "", configDir, true); !strings.Contains(got, "project rule") {
+		t.Errorf("trusted project file missing:\n%s", got)
+	}
+	if got := ProjectInstructionFiles(cwd, ""); len(got) != 1 || filepath.Base(got[0]) != "CLAUDE.md" {
+		t.Errorf("ProjectInstructionFiles = %v", got)
+	}
+}
+
 func TestInstructionsNoteOnlyWithInstructionFiles(t *testing.T) {
 	cwd, configDir := t.TempDir(), t.TempDir()
-	if got := ContextSections(cwd, configDir); strings.Contains(got, instructionsNote) {
+	if got := ContextSections(cwd, configDir, true); strings.Contains(got, instructionsNote) {
 		t.Errorf("no instruction files, but the note is there:\n%s", got)
 	}
 	os.WriteFile(filepath.Join(cwd, "AGENTS.md"), []byte("project rule"), 0o644)
 	os.WriteFile(filepath.Join(configDir, "AGENTS.md"), []byte("global rule"), 0o644)
-	for name, got := range map[string]string{"full": ContextSections(cwd, configDir), "minimal": MinimalContextSections(cwd)} {
+	for name, got := range map[string]string{"full": ContextSections(cwd, configDir, true), "minimal": MinimalContextSections(cwd, true)} {
 		if strings.Count(got, instructionsNote) != 1 || strings.Index(got, instructionsNote) > strings.Index(got, "<instructions") {
 			t.Errorf("%s: want the note once, before the instruction files:\n%s", name, got)
 		}

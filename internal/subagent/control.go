@@ -31,8 +31,11 @@ type taskChange struct {
 // Control is per session. Its state, model execution and filesystem work never
 // run under Agent.mu. Children do not receive this tool, bounding depth to one.
 type Control struct {
-	Concurrent, MaxTurns          int
-	ConfigDir                     string
+	Concurrent, MaxTurns int
+	ConfigDir            string
+	// Trusted reports whether project instruction files may reach the
+	// children's prompts; nil means no.
+	Trusted                       func() bool
 	Resolve                       Resolver
 	Root, WorktreeRoot, StatePath string
 	mu                            sync.Mutex
@@ -293,7 +296,7 @@ func (t *Control) Run(ctx context.Context, env *tools.Env, input json.RawMessage
 				}
 				defer transcript.Close()
 			}
-			child := parent.Spawn(agent.SpawnOptions{Session: transcript, Type: in.Kind, Provider: p, Model: model, System: agent.BuildPrompt(cwd, agent.GitRoot(cwd), t.ConfigDir) + "\nReturn a concise final report to the parent. Do not create commits.", Cwd: cwd, Tools: registry, MaxTurns: maxTurns, ReadOnly: in.Kind == "research"})
+			child := parent.Spawn(agent.SpawnOptions{Session: transcript, Type: in.Kind, Provider: p, Model: model, System: agent.BuildPrompt(cwd, agent.GitRoot(cwd), t.ConfigDir, t.Trusted != nil && t.Trusted()) + "\nReturn a concise final report to the parent. Do not create commits.", Cwd: cwd, Tools: registry, MaxTurns: maxTurns, ReadOnly: in.Kind == "research"})
 			var final string
 			failed := false
 			for event := range child.Run(childCtx, in.Prompt) {

@@ -58,6 +58,7 @@ With no `--model` and no saved default, Larik picks the default model of the fir
 ./larik -p "summarize this repo"                  # headless, text output
 ./larik -p --output json --mode yolo "run tests"  # one JSON event per line
 ./larik -p --timeout 10m "refactor the parser"    # stop an unattended run after 10 minutes
+./larik -p --trust-project "follow AGENTS.md"     # give the model this repo's AGENTS.md/CLAUDE.md for one run (see /trust)
 ./larik -p --output-schema schema.json "list the open TODOs"  # final answer as JSON matching the schema
 ./larik -c                                        # continue the last session here
 ./larik --resume 20260926-2358                    # resume by id prefix
@@ -355,6 +356,7 @@ fi
 | `/mcp approve <name>`                            | Allow a project-defined MCP server to start                                                                                                                                                                                                                              |
 | `/hooks`                                         | List configured hooks                                                                                                                                                                                                                                                    |
 | `/hooks approve`                                 | Allow the project's shared hooks to run                                                                                                                                                                                                                                  |
+| `/trust [on\|off]`                               | Show whether this folder is trusted, or trust or decline it. Only trusted folders give their `AGENTS.md`/`CLAUDE.md` and project skills to the model. Saved in private project settings |
 | `/hooks-config`                                  | Edit trusted personal lifecycle hooks; reload to apply |
 | `/skills`                                        | List skills                                                                                                                                                                                                                                                              |
 | `/memory [add <text> \| show <name> \| delete <name>]` | List the notes Larik remembers across sessions, or add, read or delete one. See [Memory](#memory)                                                                                                                                                                  |
@@ -433,7 +435,7 @@ MCP, LSP, notebook editing, memory, web tool adapters, raw-output lookup, and sk
 
 All models use the same Bash-first interface. Execution profiles, `/execution`, automatic approval classifiers, and model-driven plan-exit tools have been removed.
 
-A Bash call supplies `command` and may supply `timeout_s`, `background`, `raw_output`, or explicit `checkpoint_paths`. The foreground deadline defaults to 120 seconds. The model may select any representable nonnegative timeout; zero disables the deadline. Commands remain cancellable, including their process groups.
+A Bash call supplies `command` and a short `description` of what it does, and may supply `timeout_s`, `background`, `raw_output`, or explicit `checkpoint_paths`. The foreground deadline defaults to 120 seconds. The model may select any representable nonnegative timeout; zero disables the deadline. Commands remain cancellable, including their process groups. The description is for display only: the transcript shows it as the call's title with the command dimmed underneath, and a call without one still runs and is titled by its command.
 
 Command output is conservatively compressed by default. Unknown formats and diagnostics are retained. Exact output is saved in private session files and the result includes its path; read it through Bash without rerunning the command. `raw_output: true` bypasses filtering for a call. `token_saver: false` disables filtering globally.
 
@@ -609,6 +611,7 @@ Every editor reports a save the same way, because there are only two outcomes: `
 - `inline_images`: images tools return, such as screenshots from Desktop page tools, and images you attach with `@` or `ctrl+v`, appear in the conversation (default on). This works in Ghostty, cmux and kitty, outside tmux; other terminals keep the tool's text line. Click an image to open it in your system's image viewer. Resuming a session shows its newest 32 images again. Images from a subagent appear under its name. Tools' images in `compact` appearance don't show, and archived images can be replayed on resume. A subagent's images aren't saved with your session, so they don't come back. Changing it affects new images only.
 - `mouse`: vertical wheel scrolling, and clicking a prompt to open its menu, in the TUI (default on); the conversation does not scroll horizontally. Off leaves the mouse to the terminal, so text can be selected without a modifier; `/prompt` still opens the prompt menu.
 - `auto_compact`: summarize the conversation when the context reaches 85%, measured from what the provider reported for the last request or, where that cannot know yet — a very large pasted prompt, a long tool result, a session you just resumed — from an estimate of what is about to be sent. `/compact` works either way. After compaction Larik reports the provider-measured summarizer input and billed output, for example `26k prompt → ~10k summary · ~16k saved`; the summary and saved counts are estimates of the rebuilt context because its stable system/tool prefix and wrapper are measured exactly only on the next regular request. Session and current-turn totals appear in the information sidebar, and `/cost` reports the session total. A subagent's compaction is labelled in the conversation but excluded from the main context's totals.
+- `progress_updates`: when the model has made five tool-only responses in a row, or gone a minute without writing anything, the next tool result asks it for a one-line status update (default on, at most three reminders until it writes). The reminder never starts a request or interrupts a tool. It applies only to interactive sessions, never to `-p` runs or subagents.
 - `token_saver`: opt-in command-output filtering for sessions with the `raw_output` add-on (`/config token_saver=true`). Recognized Git, search/listing, Go, Cargo, Node package-manager, and pytest output is shortened before entering model context. Unrecognized output and failures pass through. A `bash` call can set `raw_output: true`; `raw_output` retrieves the exact captured stdout/stderr by tool-call ID without rerunning the command. Raw output stays in private session files. The displayed byte savings are estimates for command output; use `/cost` to inspect actual session token usage and cost.
 - `notifications`: `off`, `bell`, or `desktop` (OSC 9: iTerm2, Ghostty, kitty, WezTerm; other terminals get the bell). Sent only while the terminal is unfocused, when larik asks for permission or a turn of 10s or more ends. Notification hooks are separate.
 - `program_status`: tells the terminal what larik is doing over [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status), for terminals that show it in tabs and session pickers (default on). Larik reports `working` during a turn or background task, `blocked` while a permission prompt, plan or question waits for you, `done` or `error` when a turn ends, and `idle` after you interrupt one; on exit it removes its record. Terminals without OSC 7501 ignore it. Also in `/config` as **Status in terminal tabs**.
@@ -640,15 +643,25 @@ Larik connects to [Model Context Protocol](https://modelcontextprotocol.io) serv
 ```
 
 - `/mcp-config` (also **MCP servers** in `/config`) edits only named servers in `~/.config/larik/config.json`: add/delete, enable/disable, choose stdio, HTTP or SSE, enter a command or URL, comma-separated arguments and OAuth scopes, environment and header key/value pairs, and optional OAuth client ID, secret and callback port. Credential values are masked and never prefilled. `enter` replaces one, and `d` on the selected row clears it — an environment or header entry goes with its key. Leaving a replacement empty changes nothing, so a credential you cannot see is never erased by a stray `enter`. Saving preserves unrelated fields, secures the personal config to mode 0600, and asks before reloading services with a fresh context (or says to use `/reload` when unavailable). Project servers and approvals are not edited here. `/mcp` remains the status, login and approval command.
-- Server tools appear as `mcp__<server>__<tool>`.  In rules, `mcp__github` covers every tool on that server.
+- **Reached from bash.** Like [FreeHand](https://github.com/microsoft/FreeHand), Larik doesn't turn server tools into model tools. In a session with the `mcp` add-on, the system prompt names the configured servers, and the model uses the `larik mcp` command from `bash`:
+
+  ```bash
+  larik mcp list [SERVER]              # servers and their tools
+  larik mcp describe SERVER TOOL       # description and input schema
+  larik mcp call SERVER TOOL '{"n":1}' # or - to read the JSON from stdin
+  larik mcp resources [SERVER]
+  larik mcp read SERVER URI
+  ```
+
+  Inside a session the command asks that session over a private socket (owner-only directory and a per-session token), so servers stay connected and the credentials they need stay in Larik. `bash` commands run with credential variables removed. Outside a session, `larik mcp` starts the approved servers itself for one command. Arguments are checked against the tool's input schema before the call. Images a tool returns are saved to files, and their paths are printed.
+- Tools are named `mcp__<server>__<tool>` in rules. `mcp__github` covers every tool on that server.
 - `${VAR}` and `${VAR:-default}` are expanded in the command, args, env, URL, and headers.
 - **Trust:** servers from shared project files (`.mcp.json`, `.larik/settings.json`) don't start until you run `/mcp approve <name>`. The approval is stored in private project settings and pinned to a hash of the server's config, so editing the command or URL requires re-approval. Servers in personal settings start automatically.
-- **Permissions:** MCP tools ask before running. The exception is tools that declare both `readOnlyHint: true` and `openWorldHint: false`.
-- **Stable tool set:** servers start in the background at launch, and their tools are loaded before the first request. The tool set then stays fixed for that context so prompt caches stay valid. Newly approved or restarted servers join after `/clear` or in a new session.
+- **Permissions:** `larik mcp list`, `describe`, `resources` and `read` are reads. `larik mcp call SERVER TOOL` is judged as `mcp__SERVER__TOOL`: deny rules stop it, personal allow rules let it run, and otherwise it asks in Build and is denied in Plan and Chat. Yolo runs it. A tool's own read-only annotation no longer skips the prompt. Add an allow rule such as `mcp__docs` for servers you trust. `PreToolUse` hooks see a `bash` call, so match on `bash` instead of `mcp__…` names.
+- **Fixed tool list:** MCP adds no tools to the request, so connecting, approving or restarting a server never changes the cached prompt prefix. The list of server names in the prompt updates at the next fresh context.
 - Stdio server stderr is written to `~/.local/share/larik/logs/mcp-<name>.log`.
 - Text and images in a tool's result are passed to the model. Audio and binary resources are summarized, not sent.
-- **Tool discovery.** A session with the `mcp` add-on uses `tool_search` to find definitions and `call_tool` to run a named tool. Rules, prompts and hooks use the underlying tool's name.
-- **Resources:** when a server offers resources, the model gets `list_mcp_resources` and `read_mcp_resource`. You can attach one yourself as `@<server>:<uri>`; the `@` picker lists them under "MCP resources". Text is attached as text and images as images. Images a server's tool returns, such as a screenshot, go to the model too.
+- **Resources:** the model lists and reads them with `larik mcp resources` and `larik mcp read`. You can attach one yourself as `@<server>:<uri>`; the `@` picker lists them under "MCP resources". Text is attached as text and images as images.
 - **Prompts:** a server's prompts are slash commands named `/mcp__<server>__<prompt>`, listed in the `/` palette with their arguments. Arguments go in order, split on spaces, and the last one takes the rest of the line. They work with `-p` too.
 - **OAuth:** an `http` or `sse` server that asks for sign-in shows as "needs sign-in" instead of opening a browser at startup. Run `/mcp login <name>`: Larik opens the server's sign-in page, catches the redirect on `127.0.0.1`, and keeps the tokens in `~/.config/larik/mcp-auth/` (owner-only), refreshing them as needed, so `-p` and `larik serve` use the sign-in too. `/mcp logout <name>` forgets it. By default Larik registers itself with the server's authorization server; for a server that needs a pre-registered client, set `"oauth": {"client_id": "…", "client_secret": "${SECRET}", "callback_port": 8765}`, and `"scopes"` to choose scopes. For token-based servers, use `headers` instead.
 
@@ -676,6 +689,7 @@ Collect commits since the last tag with `git log $(git describe --tags --abbrev=
 - **Frontmatter flags:** `disable-model-invocation: true` keeps a skill out of the model's index, so it only runs when you invoke it. `user-invocable: false` hides it from `/`.
 - **Hiding skills you don't need here:** `"skills": {"hide": ["cmux-*", "pdf"]}` takes skills (names or glob patterns) out of the model's index and the `skill` tool, as `disable-model-invocation` does, so they cost no prompt tokens. You can still run them as `/name`, and `/skills` marks them `hidden by skills.hide`. In the TUI, **Hidden skills** in `/config` edits your own patterns for the current project, saved in your private project settings; patterns from other files still apply. Every settings file's patterns add up, so a shared `.larik/settings.json` can hide skills that don't apply to a repository.
 - Skills are instructions, like `AGENTS.md`. Anything a skill asks the model to run still goes through the normal permission checks.
+- **Project skills need a trusted folder.** Skills and commands from the repository are kept from the model until you run `/trust on` (see [instructions](#instructions)); you can still run them yourself as `/name`.
 
 ### Custom commands
 
@@ -907,12 +921,16 @@ When the agent is about to finish, the script runs the project's tests, `go test
 
 **Trust:** hooks in the shared `.larik/settings.json` don't run until you run `/hooks approve`. The approval is pinned to the hook set's content. Hooks in personal settings always run. `/hooks` still shows status and approves shared project hooks; `/hooks-config` (also **Lifecycle hooks** in `/config`) edits only `~/.config/larik/config.json` personal hooks. Pick a supported event, add matchers (case-insensitive anchored regex; blank or `*` matches all), then add command or prompt hooks. Set the shell command or model prompt, optional prompt model (provider/model or routing role), and optional timeout in seconds (1–86400; blank uses the default). Use Enter to change a field, `s` to save, Esc to go back or discard. **Only add hooks you trust:** commands execute shell code and prompt hooks send hook input to a model. Saving asks before reloading services and starting a fresh model context when a context exists; if reload is unavailable, run `/reload` later. The editor never imports project hooks or changes their approval hash; unknown personal fields are preserved where possible.
 
+## Instructions
+
 Instructions are loaded from these files:
 
-- `AGENTS.md` (or `CLAUDE.md`) in each directory from the repo root down to the working directory.
-- `~/.config/larik/AGENTS.md`.
+- `~/.config/larik/AGENTS.md`, always.
+- `AGENTS.md` (or `CLAUDE.md`) in each directory from the repo root down to the working directory, **only in a folder you trust**.
 
-They are read at the start of each fresh context, so after editing one, `/clear` picks up the change.
+A repository's instruction files and project skills (`.larik/`, `.claude/` and `.agents/` skills and commands) are content someone else wrote, so, as in [FreeHand](https://github.com/microsoft/FreeHand), they reach the model only after you vouch for the folder. Until you decide, Larik's startup notice names what it is leaving out. `/trust on` trusts the folder and `/trust off` declines it and stops the notice. Both are saved in private project settings (`~/.config/larik/projects/`), which a repository can't write. Untrusted project skills stay available to you as `/name`; only the model can't see them. `--trust-project` trusts the folder for one run without saving, for example in CI with `-p`. Subagents follow the same rule.
+
+They are read at the start of each fresh context, so after editing one or changing trust, `/clear` picks up the change.
 
 ## Architecture
 

@@ -2,12 +2,9 @@ package mcp
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 	"sync"
 
@@ -15,6 +12,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"larik/internal/llm"
+	"larik/internal/permission"
 	"larik/internal/tools"
 )
 
@@ -22,7 +20,7 @@ import (
 const maxToolName = 64
 
 // Prefix starts every MCP tool name.
-const Prefix = "mcp__"
+const Prefix = permission.MCPPrefix
 
 type tool struct {
 	spec     llm.ToolSpec
@@ -183,23 +181,14 @@ func schemaJSON(s any) json.RawMessage {
 	return b
 }
 
-var unsafeChars = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
+func sanitize(s string) string { return permission.SanitizeMCPName(s) }
 
-func sanitize(s string) string { return unsafeChars.ReplaceAllString(s, "_") }
-
-// ToolName builds the model-facing name for a server tool.
-func ToolName(server, name string) string {
-	return shorten(Prefix + sanitize(server) + "__" + sanitize(name))
-}
+// ToolName builds the model-facing name for a server tool. It is the
+// same name permission rules use (permission.MCPToolName).
+func ToolName(server, name string) string { return permission.MCPToolName(server, name) }
 
 // shorten keeps names within provider limits, adding a hash to stay unique.
-func shorten(s string) string {
-	if len(s) <= maxToolName {
-		return s
-	}
-	sum := sha256.Sum256([]byte(s))
-	return s[:maxToolName-9] + "_" + hex.EncodeToString(sum[:4])
-}
+func shorten(s string) string { return permission.ShortenMCPName(s) }
 
 // ServerOf returns the server part of an MCP tool name, or "".
 func ServerOf(toolName string) string {

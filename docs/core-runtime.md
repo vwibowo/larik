@@ -8,13 +8,13 @@ Larik follows FreeHand's small model interface while keeping explicit modes, ses
 
 Every call receives one result, including errors and cancellation. Deferred extension calls are unwrapped before authorization. Results retain call order. The agent mutex is not held across providers, execution, or transcript writes. The system/tool prefix stays fixed within a context. A compact runtime meter appends usage, context, cost, elapsed time and task count to results.
 
-The four default schemas are `bash`, `task`, `context`, and `ask_user`. MCP, LSP, skills, memory, notebook, raw-output lookup and web adapters are explicit extensions. Disabled MCP servers do not connect. Execution profiles, automatic approval classifiers and model-driven plan exits are removed; old execution configuration is rejected rather than migrated.
+The four default schemas are `bash`, `task`, `context`, and `ask_user`. A test pins their combined size (`TestDefaultToolBudget`), and the runtime prompt has its own limit (`TestPromptSizeBudget`). Growing either takes `larik bench` evidence. LSP, skills, memory, notebook, raw-output lookup and web adapters are explicit extensions. MCP adds no schemas: the model reaches servers from Bash with `larik mcp` (see below). Disabled MCP servers do not connect. Execution profiles, automatic approval classifiers and model-driven plan exits are removed; old execution configuration is rejected rather than migrated.
 
 ## Modes and approvals
 
 Build allows recognized reads, project file operations and builds/tests. Destructive Git changes, bulk deletion, credentials, outside-project writes, external mutations and unknown execution ask. Plan and Chat deny project mutations and unknown execution; Plan produces a plan and stops, Chat answers conversationally. Only user actions change modes. Tightening cancels active work before changing permissions. Yolo bypasses permission decisions; validation, cancellation and resource limits remain.
 
-Bash inspection uses `mvdan.cc/sh/v3/syntax` and examines quoting, compound statements, redirects and nested commands. Personally configured credential paths include symlink targets. Dynamic execution is unknown. Read-only MCP operations in Plan/Chat require personally trusted rules; server annotations alone do not grant authority.
+Bash inspection uses `mvdan.cc/sh/v3/syntax` and examines quoting, compound statements, redirects and nested commands. Personally configured credential paths include symlink targets. Dynamic execution is unknown. `larik mcp call SERVER TOOL` is judged as `mcp__SERVER__TOOL`. Deny rules stop it. Personal allow rules permit it in every mode. Otherwise it asks in Build and is denied in Plan/Chat. Server annotations never grant authority.
 
 Inspection is **advisory, not an OS sandbox**. Recognized builds execute repository code with account privileges. Approved programs can perform effects the inspector cannot infer.
 
@@ -29,6 +29,18 @@ Conservative output compression is enabled by default. Recognized formats can be
 `larik web search QUERY` uses personally configured Brave, Tavily or SearXNG search. Missing configuration returns an actionable error. `larik web fetch URL` uses bounded fetching, metadata-address protections and HTML conversion. Both work through Bash in Plan/Chat. Optional web adapters remain deferred tools.
 
 Headless mode denies interactive approvals immediately and returns nonzero when approval is required. Trusted personal rules or Yolo can authorize intentional unattended operation. Managed jobs are drained before successful completion.
+
+## MCP through Bash
+
+As in FreeHand, MCP servers are not model tools. With the `mcp` add-on, the system prompt lists the configured server names once per fresh context. The model runs `larik mcp list|describe|call|resources|read` from Bash. In a session, the command reaches the session's `mcp.Manager` through `mcp.Bridge`: a Unix socket in a private `0700` directory, authenticated by a random per-session token passed in `LARIK_MCP_SOCKET`/`LARIK_MCP_TOKEN`. Connections stay warm, and server credentials never enter the scrubbed Bash environment. Without a bridge, `larik mcp` connects the approved servers itself for one command. Arguments are validated against the server's schema before the call, and returned images are written to files.
+
+## Instruction trust
+
+Project `AGENTS.md`/`CLAUDE.md` files and project skills reach the model only when the folder is trusted. Trust comes from `trust_instructions` in private project settings (`/trust on|off`) or from `--trust-project` for one process. Shared configuration cannot set it. The user's global `AGENTS.md` and user skills always load. Untrusted project skills stay available to the user as `/name`, but are hidden from the model's index and the `skill` tool. Subagents (`subagent.Control.Trusted`) follow the same decision. The change applies from the next fresh context, which keeps the prefix stable.
+
+## Progress reminders
+
+In interactive root sessions, `progress_updates` (default on) appends `<progress-reminder>` to a tool-result batch. This happens after five consecutive responses without text, or after one silent response and a minute without text. At most three reminders are sent until the model writes again. Like the runtime meter, the reminder rides on a tool result: it starts no request, interrupts nothing, and leaves the prefix and the append-only transcript alone. Subagents, unattended runs and the Claude CLI runtime get none.
 
 ## Context management
 

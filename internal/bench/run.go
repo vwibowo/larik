@@ -204,9 +204,9 @@ func RunWith(ctx context.Context, task Task, provider llm.Provider, model string
 		registry = subagent.Tools(registry, *def)
 		var shared string
 		if o.MinimalContext {
-			shared = agent.MinimalContextSections(dir)
+			shared = agent.MinimalContextSections(dir, true)
 		} else {
-			shared = agent.ContextSections(dir, configDir)
+			shared = agent.ContextSections(dir, configDir, true)
 			if _, ok := registry.Get(skills.ToolName); ok && skillsIndex != "" {
 				shared = skillsIndex + "\n\n" + shared
 			}
@@ -221,7 +221,7 @@ func RunWith(ctx context.Context, task Task, provider llm.Provider, model string
 			verify = func() (bool, string) { return task.VerifyReply(finalText) }
 		}
 	} else {
-		system = agent.BuildPrompt(dir, agent.GitRoot(dir), configDir)
+		system = agent.BuildPrompt(dir, agent.GitRoot(dir), configDir, true)
 		registry = agent.CoreTools(o.ToolAddons)
 		if skillTool != nil {
 			system += "\n\n" + skillsIndex

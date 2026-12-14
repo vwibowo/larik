@@ -86,10 +86,12 @@ Each iteration:
 4. **Tool calls → run them.** `runTools` returns one `tool_result` block per call, in the original order, and they're appended as a single user message. See [tools](tools-and-permissions.md).
 5. **Halt check.** A hook that returned `continue: false` during the tool round ends the turn now.
 
-Two tools change the loop's state rather than the project:
+After the tool results are built, two notes may ride on the last result of the batch. Neither one changes the prompt prefix or starts a request:
 
-- **`exit_plan_mode`** is read-only, so plan mode lets the model call it, but it always goes to the permission prompt. The prompt is the plan approval: a yes switches to the mode the user picked and the tool result tells the model to carry out the plan; a no keeps plan mode and returns the user's feedback ([runtools.go](../internal/agent/runtools.go), [plan.go](../internal/agent/plan.go)).
-- **`todo_write`** keeps the task list in the transcript itself, so nothing else stores it. Compaction carries over the unfinished items, since the summary replaces the messages that held them ([agent.go](../internal/agent/agent.go)).
+- **The runtime meter** (`<runtime-meter …/>`, [meter.go](../internal/agent/meter.go)) gives the mode, context estimate and window, tokens, cost, elapsed time and running tasks.
+- **A progress reminder** ([progress.go](../internal/agent/progress.go)) is added in interactive root sessions after five text-less responses, or a minute without text, at most three times until the model writes.
+
+Plan and Chat are modes the user sets. The model has no plan-exit or todo tool: in Plan it presents the plan and stops ([core runtime](core-runtime.md#modes-and-approvals)).
 
 ### Debug traces
 
@@ -159,11 +161,11 @@ Compaction ([agent.go:509](../internal/agent/agent.go:509)) asks the same model,
 
 Then the entire message list is replaced with one user message: "This session continues from an earlier conversation that was summarized…" plus the summary, plus the path of the session file with a hint to grep it for exact details (a command, an error, a path) the summary left out. Nothing from before is replayed, but it stays one `grep` away. A `compaction` entry is appended to the session file, so resuming reconstructs the same state. Mid-turn compaction adds "Continue the task from where it left off."
 
-Triggers: automatic above 80% (unless `auto_compact` is off), on context overflow, and `/compact`. `PreCompact` hooks fire first.
+Triggers: automatic above 85% (unless `auto_compact` is off), on context overflow, `/compact`, and the model's own `context` tool (`action: "compact"`). `PreCompact` hooks fire first.
 
 ### Deciding when the context is full
 
-`needsCompaction` ([agent.go](../internal/agent/agent.go)) compares two numbers against the same 80% threshold and takes the larger:
+`needsCompaction` ([agent.go](../internal/agent/agent.go)) compares two numbers against the same 85% threshold and takes the larger:
 
 - `lastContext`, what the provider reported for the previous request (`Input + CacheRead + CacheWrite + Output`: the prompt it measured, plus the reply that has since joined it). Accurate, but it knows nothing about anything appended since — a large pasted prompt, a long tool result, a batch of background results — and a resumed session has no measurement at all.
 - An estimate of what is about to be sent ([estimate.go](../internal/agent/estimate.go)): four characters per token over the system prompt, tool definitions and messages, with a flat cost per image so a screenshot's base64 isn't measured as text. It errs low, deliberately — an estimate that compacted a conversation that still fits would destroy work, while one that is too cautious only falls back on the provider's overflow error. Nothing estimated is ever displayed: every token count a user sees comes from a provider.

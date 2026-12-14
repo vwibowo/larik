@@ -59,12 +59,14 @@ type frontmatter struct {
 // Set is the discovered skills, keyed by name. Reload rescans the same
 // roots in place, so every session sharing the set sees new skills.
 type Set struct {
-	mu       sync.RWMutex
-	roots    []Root
-	hide     []string // name patterns kept from the model (see Hide)
-	byName   map[string]Skill
-	Shadowed []Skill  // lower-precedence duplicates
-	Warnings []string // unreadable or malformed skills
+	mu    sync.RWMutex
+	roots []Root
+	hide  []string // name patterns kept from the model (see Hide)
+	// hideProject keeps project skills from the model (HideProject).
+	hideProject bool
+	byName      map[string]Skill
+	Shadowed    []Skill  // lower-precedence duplicates
+	Warnings    []string // unreadable or malformed skills
 }
 
 // Root is a directory whose subdirectories are skills, or with Commands,
@@ -111,12 +113,12 @@ func Roots(home, configDir, cwd, repoRoot string) []Root {
 }
 
 // Discover loads skills from roots; later roots override earlier ones.
-func Discover(roots []Root) *Set { return discover(roots, nil) }
+func Discover(roots []Root) *Set { return discover(roots, nil, false) }
 
-func discover(roots []Root, hide []string) *Set {
-	s := &Set{roots: roots, hide: hide, byName: map[string]Skill{}}
+func discover(roots []Root, hide []string, hideProject bool) *Set {
+	s := &Set{roots: roots, hide: hide, hideProject: hideProject, byName: map[string]Skill{}}
 	add := func(sk Skill) {
-		sk = applyHide(sk, hide)
+		sk = applyHide(sk, hide, hideProject)
 		// Replacing a built-in command with your own is not a conflict.
 		if prev, ok := s.byName[sk.Name]; ok && !prev.Builtin && !sameFile(prev.Path, sk.Path) {
 			s.Shadowed = append(s.Shadowed, prev)
@@ -251,9 +253,9 @@ func (s *Set) Reload() {
 		return
 	}
 	s.mu.RLock()
-	hide := s.hide
+	hide, hideProject := s.hide, s.hideProject
 	s.mu.RUnlock()
-	fresh := discover(s.roots, hide)
+	fresh := discover(s.roots, hide, hideProject)
 	s.mu.Lock()
 	s.byName, s.Shadowed, s.Warnings = fresh.byName, fresh.Shadowed, fresh.Warnings
 	s.mu.Unlock()
@@ -271,15 +273,47 @@ func (s *Set) Hide(patterns []string) {
 	defer s.mu.Unlock()
 	s.hide = append([]string(nil), patterns...)
 	for name, sk := range s.byName {
-		s.byName[name] = applyHide(sk, s.hide)
+		s.byName[name] = applyHide(sk, s.hide, s.hideProject)
 	}
+}
+
+// HideProject keeps project skills and commands from the model while the
+// folder isn't trusted; the user can still run them as /name.
+func (s *Set) HideProject(on bool) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hideProject = on
+	for name, sk := range s.byName {
+		s.byName[name] = applyHide(sk, s.hide, on)
+	}
+}
+
+// HiddenProjectSkills lists the project skills HideProject keeps from the
+// model, which trusting the folder would offer it.
+func (s *Set) HiddenProjectSkills() []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []string
+	for name, sk := range s.byName {
+		if sk.Scope == "project" && sk.Hidden && s.hideProject && !hidden(name, s.hide) {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // applyHide hides or unhides sk for patterns. Only a skill the model could
 // otherwise invoke is marked Hidden, so unhiding never offers one that
 // disable-model-invocation (or a missing description) keeps manual.
-func applyHide(sk Skill, patterns []string) Skill {
-	switch h := hidden(sk.Name, patterns); {
+func applyHide(sk Skill, patterns []string, hideProject bool) Skill {
+	switch h := hidden(sk.Name, patterns) || (hideProject && sk.Scope == "project"); {
 	case h && sk.ModelInvocable:
 		sk.ModelInvocable, sk.Hidden = false, true
 	case !h && sk.Hidden:

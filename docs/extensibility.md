@@ -8,7 +8,7 @@ Larik has seven extension mechanisms. Most either **add tools** to the registry 
 | Mechanism | Seam | Configured by | Package |
 |---|---|---|---|
 | Subagents | the `task` tool | `.larik/agents/*.md`, `.claude/agents/*.md` | [subagent](../internal/subagent), [worktree](../internal/worktree) |
-| MCP servers | tools named `mcp__server__tool` | `mcp_servers`, `.mcp.json` | [mcp](../internal/mcp) |
+| MCP servers | `larik mcp` from Bash; rules name `mcp__server__tool` | `mcp_servers`, `.mcp.json` | [mcp](../internal/mcp) |
 | Skills | system-prompt index + the `skill` tool + `/name` expansion | `SKILL.md` folders | [skills](../internal/skills) |
 | Hooks | lifecycle points in the loop | `hooks` in settings | [hooks](../internal/hooks) |
 | Language servers | edit/write results + the `lsp` tool | `lsp` in settings, or on `PATH` | [lsp](../internal/lsp) |
@@ -133,10 +133,12 @@ Files are `<name>.md` with YAML frontmatter (`name`, `description`, `tools`, `mo
 [mcp.go](../internal/mcp/mcp.go) uses the official Go SDK over stdio, streamable HTTP or SSE.
 
 - `NewManager(cfg).Start()` in `app.Setup` connects every enabled, approved server **in the background**, so startup isn't blocked.
-- When the session selects `mcp`, the app waits for server startup at the first prompt of the context, bounded by the connect timeout. It adds the connected servers' tools to the deferred registry. Servers still starting, failed, or unapproved are reported as notices.
-- Each server tool becomes a `tools.Tool` named `mcp__<server>__<tool>` (sanitized, de-duplicated). It is read-only only if the server declares `readOnlyHint: true` **and** `openWorldHint: false`: an open-world tool could leak data through its inputs.
+- When the session selects `mcp`, `App.loadTools` starts the servers and adds no tools. `App.systemPrompt` adds one line naming the enabled servers and the `larik mcp` commands. `App.Open` starts an `mcp.Bridge` ([bridge.go](../internal/mcp/bridge.go)) and appends its socket and token to the Bash environment after credential scrubbing.
+- `larik mcp` ([cmd/larik/mcp.go](../cmd/larik/mcp.go)) sends one `mcp.Request` to the bridge, or runs `Manager.Exec` itself when no bridge is set. `Exec` waits, bounded, for approved servers, then lists them, describes a tool, validates and calls it, or lists and reads resources. Images are saved to files, and their paths are printed.
+- Permissions: `permission.MCPShellCall` recognizes `larik mcp call SERVER TOOL`, and `decideShell` judges it by the rules for `permission.MCPToolName(server, tool)`. That is the same function `mcp.ToolName` uses, so rule names can't drift.
+- Each server tool is still a `tools.Tool` named `mcp__<server>__<tool>` (sanitized, de-duplicated) inside the manager, and `Manager.Registry` still builds the old tool set for callers that want one. It is read-only only if the server declares `readOnlyHint: true` **and** `openWorldHint: false`: an open-world tool could leak data through its inputs.
 - Text results pass through. Images (PNG, JPEG, GIF or WebP, up to 5 MB and 4 per call) go to the model with the result; other images, audio and binary resources are summarized.
-- **Deferred tools** ([deferred.go](../internal/tools/deferred.go)). The app collects the selected specialized tools, including MCP tools and resources, in one deferred registry. `tools.Registry.Defer` keeps them in `byName` and adds `tool_search` and `call_tool` to the declared schemas.
+- **Deferred tools** ([deferred.go](../internal/tools/deferred.go)). The app collects the selected specialized tools (not MCP, which goes through Bash) in one deferred registry. `tools.Registry.Defer` keeps them in `byName` and adds `tool_search` and `call_tool` to the declared schemas.
   - `tool_search` carries the index of deferred tools in its description (names with short descriptions; past 8 KB names grouped by server, then counts), and returns definitions as text for keywords or `select:<names>`.
   - `call_tool` takes `{tool, arguments}`. `runTools` unwraps it with `Registry.ResolveCall` before `authorize`, so `permission.Decide`, hooks, auto mode, the trace and the events all see the deferred tool's own name, input and read-only flag. Only the result block keeps the name the model called, which providers match results by.
   - The alternative, adding a tool to the request once it's found, would change the tool list mid-context and invalidate the prompt cache each time. Two fixed tools keep the prefix byte-identical and work with every provider; the cost is that arguments aren't schema-constrained by the API, so the model follows the schema it read. Larik closes the gap itself: `tools.InputValidator` checks the arguments against the server's `inputSchema` before the permission prompt, and a mismatch goes back to the model as `INVALID_ARGUMENTS` (see [tools](tools-and-permissions.md#argument-validation)).

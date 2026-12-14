@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -183,6 +184,11 @@ type App struct {
 
 	toolGroups map[string][]tools.Tool
 	closeOnce  sync.Once
+
+	// bridge serves `larik mcp` to the sessions' bash commands; started
+	// on first use by a session with the MCP add-on.
+	bridgeOnce sync.Once
+	bridge     *mcp.Bridge
 }
 
 // Setup loads config for cwd and starts the shared services. Call Close
@@ -215,6 +221,7 @@ func Setup(cwd, version string) (*App, error) {
 	a.Telemetry, a.TelemetryNote = startTelemetry(cfg, version)
 	a.Skills = skills.Discover(skills.Roots(home, cfg.ConfigDir, cwd, gitRoot))
 	a.Skills.Hide(cfg.Skills.Hide)
+	a.Skills.HideProject(!cfg.InstructionsTrusted())
 	a.toolGroups = map[string][]tools.Tool{
 		tools.AddonNotebook: {tools.NotebookEdit{}},
 	}
@@ -253,10 +260,15 @@ func Setup(cwd, version string) (*App, error) {
 // systemPrompt reads instructions once per fresh context.
 func (a *App) systemPrompt(addons tools.Addons) string {
 	a.Skills.Reload()
-	system := agent.BuildPrompt(a.Cwd, a.RepoRoot, a.Cfg.ConfigDir)
+	system := agent.BuildPrompt(a.Cwd, a.RepoRoot, a.Cfg.ConfigDir, a.Cfg.InstructionsTrusted())
 	if addons.Has(tools.AddonSkills) {
 		if idx := a.Skills.Index(); idx != "" {
 			system += "\n\n" + idx
+		}
+	}
+	if addons.Has(tools.AddonMCP) {
+		if line := mcpPromptLine(a.Cfg); line != "" {
+			system += "\n\n" + line
 		}
 	}
 	// Read at each fresh context, like the instruction files: notes saved
@@ -272,13 +284,13 @@ func (a *App) systemPrompt(addons tools.Addons) string {
 // childContext is what subagent prompts share with the main agent's; the
 // task tool adds the skills index for agents that may load skills.
 func (a *App) childContext() string {
-	return agent.SafetySection + "\n\n" + agent.ContextSections(a.Cwd, a.Cfg.ConfigDir) + "\n\n" + agent.DateSection()
+	return agent.SafetySection + "\n\n" + agent.ContextSections(a.Cwd, a.Cfg.ConfigDir, a.Cfg.InstructionsTrusted()) + "\n\n" + agent.DateSection()
 }
 
 // minimalChildContext is childContext without the user's global
 // instructions or the skills index, for roles with `context: "minimal"`.
 func (a *App) minimalChildContext() string {
-	return agent.SafetySection + "\n\n" + agent.MinimalContextSections(a.Cwd) + "\n\n" + agent.DateSection()
+	return agent.SafetySection + "\n\n" + agent.MinimalContextSections(a.Cwd, a.Cfg.InstructionsTrusted()) + "\n\n" + agent.DateSection()
 }
 
 // loadTools snapshots the selected add-ons for a fresh context.
@@ -295,19 +307,70 @@ func (a *App) loadTools(ctx context.Context, addons tools.Addons, notify func(st
 		deferred = append(deferred, skills.Tool{Set: a.Skills})
 	}
 	if addons.Has(tools.AddonMCP) {
+		// MCP servers are reached from bash (`larik mcp`), not as tools:
+		// start them now so the first call finds them connected.
 		a.MCP.Start()
-		mcpTools := a.MCP.Registry(ctx, notify)
-		for _, spec := range mcpTools.Specs() {
-			switch spec.Name {
-			case tools.ToolSearchName, tools.CallToolName:
-				continue
-			}
-			tool, _ := mcpTools.Get(spec.Name)
-			deferred = append(deferred, tool)
-		}
-		deferred = append(deferred, mcpTools.Deferred()...)
 	}
 	return reg.Defer(deferred...)
+}
+
+// TrustProjectOnce trusts the project's instruction files and skills for
+// this process only (--trust-project). Call it before Open.
+func (a *App) TrustProjectOnce() {
+	a.Cfg.TrustProjectOnce = true
+	a.Skills.HideProject(false)
+}
+
+// UntrustedContent names what an untrusted, undecided folder keeps from
+// the model; empty once the user trusted or declined it.
+func (a *App) UntrustedContent() []string {
+	if a.Cfg.InstructionsTrusted() || a.Cfg.InstructionTrustDecided() {
+		return nil
+	}
+	return a.ProjectContent()
+}
+
+// ProjectContent names the project's instruction files and model-usable
+// project skills: what trusting the folder gives the model.
+func (a *App) ProjectContent() []string {
+	var out []string
+	for _, f := range agent.ProjectInstructionFiles(a.Cwd, a.RepoRoot) {
+		if rel, err := filepath.Rel(a.Cwd, f); err == nil && !strings.HasPrefix(rel, "..") {
+			f = rel
+		}
+		out = append(out, f)
+	}
+	if n := len(a.Skills.HiddenProjectSkills()); n > 0 {
+		out = append(out, fmt.Sprintf("%d project skill(s)", n))
+	}
+	return out
+}
+
+// mcpPromptLine tells the model which MCP servers it can reach from bash.
+func mcpPromptLine(cfg *config.Config) string {
+	var names []string
+	for name, s := range cfg.MCPServers {
+		if !s.Disabled {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	sort.Strings(names)
+	return "MCP servers: " + strings.Join(names, ", ") + ". Reach them from bash: `larik mcp list [SERVER]`, `larik mcp describe SERVER TOOL`, `larik mcp call SERVER TOOL 'JSON'`, `larik mcp resources`, `larik mcp read SERVER URI`."
+}
+
+// mcpBridge starts the bridge once and returns the environment bash
+// commands need to reach it. When it can't start (no Unix sockets),
+// `larik mcp` falls back to connecting the servers itself.
+func (a *App) mcpBridge() []string {
+	a.bridgeOnce.Do(func() {
+		if b, err := a.MCP.ServeBridge(); err == nil {
+			a.bridge = b
+		}
+	})
+	return a.bridge.Env()
 }
 
 // Close shuts down the shared services. It is safe to call more than once.
@@ -316,6 +379,7 @@ func (a *App) Close() {
 		return
 	}
 	a.closeOnce.Do(func() {
+		a.bridge.Close()
 		a.MCP.Close()
 		a.LSP.Close()
 		a.Telemetry.Close()
@@ -505,6 +569,10 @@ func (a *App) Open(o Options) (*Session, error) {
 	cwd := a.Cwd
 	secrets := append([]string(nil), a.SecretEnv...)
 	passthrough := append([]string(nil), a.Cfg.ShellEnvPassthrough...)
+	var bridgeEnv []string
+	if addons.Has(tools.AddonMCP) && len(a.Cfg.MCPServers) > 0 {
+		bridgeEnv = a.mcpBridge()
+	}
 	buildSystem := func() string { return a.systemPrompt(addons) }
 	registry := agent.CoreTools(addons)
 	var loadTools func(context.Context, func(string)) *tools.Registry
@@ -519,7 +587,7 @@ func (a *App) Open(o Options) (*Session, error) {
 	}
 	ag := agent.New(agent.Options{
 		RuntimeMeter: true,
-		TaskControl: &subagent.Control{ConfigDir: a.Cfg.ConfigDir, Concurrent: a.Cfg.Tasks.Concurrent, MaxTurns: a.Cfg.Tasks.MaxTurns, Root: a.RepoRoot, WorktreeRoot: filepath.Join(a.Cfg.DataDir, "worktrees"), StatePath: sess.Path + ".tasks.json", Resolve: func(spec string) (llm.Provider, string, error) {
+		TaskControl: &subagent.Control{ConfigDir: a.Cfg.ConfigDir, Trusted: a.Cfg.InstructionsTrusted, Concurrent: a.Cfg.Tasks.Concurrent, MaxTurns: a.Cfg.Tasks.MaxTurns, Root: a.RepoRoot, WorktreeRoot: filepath.Join(a.Cfg.DataDir, "worktrees"), StatePath: sess.Path + ".tasks.json", Resolve: func(spec string) (llm.Provider, string, error) {
 			r, e := a.Resolve(a.Cfg, spec)
 			return r.Provider, r.Model, e
 		}},
@@ -546,13 +614,14 @@ func (a *App) Open(o Options) (*Session, error) {
 		LSP:         languageServers,
 		SecretPaths: a.SecretPaths,
 		SecretEnv:   secrets,
-		SanitizeEnv: func(env []string) []string { return tools.ScrubEnv(env, secrets, passthrough) },
+		SanitizeEnv: func(env []string) []string { return append(tools.ScrubEnv(env, secrets, passthrough), bridgeEnv...) },
 
-		SamplingFor:   func(provider, model string) *llm.Sampling { return a.Cfg.SamplingFor(provider, model) },
-		NoAutoCompact: !a.Cfg.AutoCompactOn(),
-		TokenSaver:    a.Cfg.TokenSaverOn(),
-		Language:      a.Cfg.Language,
-		CompactWith:   a.compactModel,
+		SamplingFor:     func(provider, model string) *llm.Sampling { return a.Cfg.SamplingFor(provider, model) },
+		NoAutoCompact:   !a.Cfg.AutoCompactOn(),
+		TokenSaver:      a.Cfg.TokenSaverOn(),
+		ProgressUpdates: a.Cfg.ProgressUpdatesOn(),
+		Language:        a.Cfg.Language,
+		CompactWith:     a.compactModel,
 		Budget: func() (float64, float64) {
 			b := a.Cfg.Routing().Budget
 			return b.SessionUSD, b.WarnFraction()

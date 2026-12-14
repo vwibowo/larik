@@ -43,6 +43,9 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "web" {
 		return runWeb(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		return runMCP(os.Args[2:], os.Stdin, os.Stdout)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "bench" {
 		return runBench(os.Args[2:])
 	}
@@ -72,6 +75,7 @@ func run() error {
 		timeout = flag.Duration("timeout", 0, "with -p: stop the run after this long, e.g. 10m (0 means no limit)")
 		schema  = flag.String("output-schema", "", "with -p: a JSON Schema (inline, or a file path) the final answer must match; stdout gets only the value")
 		debug   = flag.Bool("debug", false, "record this session's requests, responses and tool calls for `larik trace` (also $LARIK_DEBUG=1)")
+		trust   = flag.Bool("trust-project", false, "load this folder's AGENTS.md/CLAUDE.md and project skills for this run without saving trust (see /trust)")
 	)
 	var addons tools.Addons
 	flag.Func("tools", "optional tools: raw_output,lsp,mcp,notebook,memory,web,skills (or none)", func(value string) error {
@@ -167,6 +171,9 @@ func run() error {
 			if *debug || envDebug() {
 				a.Debug = true
 			}
+			if *trust {
+				a.TrustProjectOnce()
+			}
 			s, err := a.Open(app.Options{Model: *model, Effort: *effort, Mode: *mode, ToolAddons: addons, ResumeID: *resume, Continue: *cont, Fork: *fork})
 			if err != nil {
 				a.Close()
@@ -195,6 +202,9 @@ func run() error {
 	if *debug || envDebug() {
 		a.Debug = true
 	}
+	if *trust {
+		a.TrustProjectOnce()
+	}
 	s, err := a.Open(app.Options{Model: *model, Effort: *effort, Mode: *mode, ToolAddons: addons, ResumeID: *resume, Continue: *cont, Fork: *fork, Unattended: *print})
 	if err != nil {
 		return err
@@ -207,6 +217,9 @@ func run() error {
 		}
 		if a.TelemetryNote != "" {
 			fmt.Fprintln(os.Stderr, "! "+a.TelemetryNote)
+		}
+		if skipped := a.UntrustedContent(); len(skipped) > 0 {
+			fmt.Fprintln(os.Stderr, "! folder not trusted, so the model doesn't see "+strings.Join(skipped, ", ")+"; pass --trust-project, or run /trust on in interactive mode")
 		}
 		if !cfg.ProjectHooksApproved() {
 			fmt.Fprintln(os.Stderr, "! project hooks in .larik/settings.json are not approved and will not run; approve them with /hooks approve in interactive mode")
