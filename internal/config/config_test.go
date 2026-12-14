@@ -592,8 +592,8 @@ func TestUISettings(t *testing.T) {
 	cwd := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg, _ := Load(cwd)
-	if !cfg.AutoCompactOn() || cfg.Appearance != "" || !cfg.TipsOn() || !cfg.TokenSaverOn() {
-		t.Fatal("defaults: auto-compact on, verbose off, tips on")
+	if !cfg.AutoCompactOn() || !cfg.TipsOn() || !cfg.TokenSaverOn() {
+		t.Fatal("defaults: auto-compact on, tips on")
 	}
 	write(t, filepath.Join(cwd, ".larik", "settings.json"), `{"token_saver":true}`)
 	if shared, err := Load(cwd); err != nil || !shared.TokenSaverOn() {
@@ -608,12 +608,12 @@ func TestUISettings(t *testing.T) {
 	if err := cfg.SetUserSetting("auto_compact", false); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(cwd, ".larik", "settings.json"), `{"verbose":true,"language":"Indonesian"}`)
+	write(t, filepath.Join(cwd, ".larik", "settings.json"), `{"verbose":true,"appearance":"compact","language":"Indonesian"}`)
 	cfg, err := Load(cwd)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.AutoCompactOn() || cfg.Appearance != "verbose" || cfg.Language != "Indonesian" {
+	if cfg.AutoCompactOn() || cfg.Language != "Indonesian" {
 		t.Fatalf("saved false and later files should both hold: %+v", cfg)
 	}
 	write(t, LocalSettingsPath(cwd), `{"auto_compact":true,"notifications":"desktop"}`)

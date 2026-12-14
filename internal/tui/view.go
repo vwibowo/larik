@@ -854,17 +854,6 @@ func (m *model) taskRows(width int) []string {
 	return rows
 }
 
-// lines is how many lines of tool output a card shows: n, or up to
-// verboseLines with verbose output on.
-func (m *model) lines(n int) int {
-	if m.verbose {
-		return verboseLines
-	}
-	return n
-}
-
-const verboseLines = 40
-
 // elapsed formats a duration as "14s" or "2m 05s".
 func elapsed(d time.Duration) string {
 	d = d.Round(time.Second)
@@ -1314,7 +1303,7 @@ func (m *model) renderPromptFrame(text string, width int, border lipgloss.Style)
 	if border.GetForeground() == m.st.accent.GetForeground() {
 		gutter = m.st.spark // the prompt menu is open on this prompt
 	}
-	// The gutter takes two columns and the band one more on the right, so
+	// The marker takes two columns and the band one more on the right, so
 	// the text wraps three columns narrower and is padded out to the full
 	// width, measured on the plain text so wide characters stay in line.
 	inner := w - 3
@@ -1322,9 +1311,13 @@ func (m *model) renderPromptFrame(text string, width int, border lipgloss.Style)
 	lines := strings.Split(wrap(strings.TrimRight(text, "\n"), inner), "\n")
 	out := make([]string, 0, len(lines)+2)
 	out = append(out, "")
-	for _, l := range lines {
+	for i, l := range lines {
+		mark := "  "
+		if i == 0 {
+			mark = "> "
+		}
 		pad := strings.Repeat(" ", max(inner-lipgloss.Width(l), 0)+1)
-		out = append(out, gutter.Inherit(band).Render("▌ ")+m.st.user.Inherit(band).Render(l)+band.Render(pad))
+		out = append(out, gutter.Inherit(band).Render(mark)+m.st.user.Inherit(band).Render(l)+band.Render(pad))
 	}
 	return strings.Join(append(out, ""), "\n")
 }
@@ -1348,8 +1341,8 @@ func (m *model) renderAssistantWidth(msg llm.Message, thought time.Duration, wid
 			t := strings.TrimSpace(b.Text)
 			switch {
 			case t == "":
-			case m.showThinking:
-				out = append(out, m.st.thinking.Render("✻ "+truncateLines(wrap(t, width-4), 20)))
+			case m.thinkingShown():
+				out = append(out, m.st.thinking.Render("✻ "+m.clip(wrap(t, width-4), m.lines(20))))
 			case thought >= time.Second:
 				out = append(out, m.st.thinking.Render("✻ Thought for "+elapsed(thought))+m.thinkingHint())
 			default:
@@ -1366,6 +1359,54 @@ func (m *model) renderAssistantWidth(msg llm.Message, thought time.Duration, wid
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// thinkingShown is whether a thought renders in full: as its card says,
+// or as ctrl+o does outside one.
+func (m *model) thinkingShown() bool {
+	if m.cardWidth > 0 {
+		return m.expanded
+	}
+	return m.showThinking
+}
+
+// assistantOutputs renders a reply for the conversation: each thought as a
+// card of its own, so a click on it shows that thought and nothing else,
+// and the text between them as it is.
+func (m *model) assistantOutputs(msg llm.Message, thought time.Duration) []renderedOutputMsg {
+	var outs []renderedOutputMsg
+	add := func(blocks []llm.Block) {
+		part := llm.Message{Role: msg.Role, Blocks: blocks}
+		size := 0
+		for _, b := range blocks {
+			size += len(b.Text)
+		}
+		var out renderedOutputMsg
+		if len(blocks) == 1 && blocks[0].Type == llm.BlockThinking {
+			out = m.cardOutput(size, func(m *model) string { return m.renderAssistantWidth(part, thought, m.cardWidth) })
+		} else {
+			out = m.renderOutput(size, func(m *model, width int) string { return m.renderAssistantWidth(part, thought, width) }, nil)
+		}
+		if out.text != "" {
+			outs = append(outs, out)
+		}
+	}
+	var text []llm.Block
+	for _, b := range msg.Blocks {
+		if b.Type != llm.BlockThinking {
+			text = append(text, b)
+			continue
+		}
+		if len(text) > 0 {
+			add(text)
+			text = nil
+		}
+		add([]llm.Block{b})
+	}
+	if len(text) > 0 {
+		add(text)
+	}
+	return outs
 }
 
 // renderMarkdown renders headings, code blocks and prose apart. It keeps
@@ -1451,35 +1492,18 @@ func (m *model) renderMarkdownWidth(s string, width int) string {
 	return b.String()
 }
 
-func (m *model) compactToolSummary() string {
-	if len(m.compactTools) == 0 {
-		return ""
-	}
-	counts := make(map[string]int)
-	var order []string
-	for _, e := range m.compactTools {
-		name := e.ToolName
-		switch name {
-		case "multi_edit", tools.NotebookEditToolName:
-			name = "edit"
-		case tools.CodeToolName:
-			name = "script"
-		}
-		if _, ok := counts[name]; !ok {
-			order = append(order, name)
-		}
-		counts[name]++
-	}
-	parts := make([]string, 0, len(order))
-	for _, name := range order {
-		parts = append(parts, textutil.Plural(counts[name], name+" call"))
-	}
-	return m.st.dim.Render("✓ Finished · " + textutil.Plural(len(m.compactTools), "tool") + " used: " + strings.Join(parts, ", "))
+func (m *model) toolOutput(e agent.Event) renderedOutputMsg {
+	return m.cardOutput(callSize(e), func(m *model) string { return m.renderToolCard(e) })
+}
+
+func (m *model) printToolCard(e agent.Event) tea.Cmd {
+	out := m.toolOutput(e)
+	return func() tea.Msg { return out }
 }
 
 func (m *model) renderToolCard(e agent.Event) string {
 	if e.ToolName == tools.CodeToolName {
-		return m.renderScriptCard(e, nil)
+		return m.renderScriptCard(e, nil, 0)
 	}
 	head := m.toolMark(e.IsError) + " " + m.toolHead(e.ToolName, e.Input)
 	e.Output, e.Display = m.shortPaths(e.Output), m.shortPaths(e.Display)
@@ -1489,6 +1513,9 @@ func (m *model) renderToolCard(e agent.Event) string {
 	}
 	if body := m.toolBody(e); body != "" {
 		card += "\n" + prefixLines(body, "  ⎿ ", "    ")
+	}
+	if changes := m.changeCards(e.Changes); changes != "" && (e.Agent == "" || m.expanded) {
+		card += "\n" + changes
 	}
 	if e.Agent != "" { // nest subagent activity under its task
 		card = prefixLines(card, "  ↳ ", "    ") + m.st.dim.Render("  ("+e.Agent+")")
@@ -1501,37 +1528,43 @@ func (m *model) renderToolCard(e agent.Event) string {
 func (m *model) toolBody(e agent.Event) string {
 	var body string
 	switch {
-	case e.Agent != "" && !e.IsError:
+	case e.Agent != "" && !e.IsError && !m.expanded:
 		// keep nested subagent activity to one line
 	case e.IsError:
-		body = m.st.err.Render(truncateLines(strings.TrimSpace(e.Output), m.lines(6)))
+		body = m.st.err.Render(m.clip(strings.TrimSpace(e.Output), m.lines(6)))
 	case e.ToolName == "read":
 		out := strings.TrimSpace(e.Output)
 		n := strings.Count(out, "\n") + 1
 		body = m.st.dim.Render("read " + textutil.Plural(n, "line"))
-		if m.verbose {
-			preview := strings.Split(out, "\n")
-			for i := range preview {
-				preview[i] = ansi.Truncate(preview[i], max(min(m.width-12, 120), 12), "…")
-			}
-			body += "\n" + m.st.dim.Render(truncateLines(strings.Join(preview, "\n"), 3))
+		if m.expanded {
+			body += "\n" + m.st.dim.Render(wrap(truncateLines(out, expandedLines), max(min(m.width-6, 160), 20)))
 		}
 	case e.ToolName == permission.ExitPlanTool:
 		// the plan itself was printed when it was put to the user
 	case e.ToolName == "write":
 		var in struct{ Path, Content string }
 		_ = json.Unmarshal(e.Input, &in)
-		if e.Display != "" {
+		hunks := e.Hunks
+		if hunks == nil && strings.HasPrefix(e.Output, "Created ") {
+			hunks = textutil.Hunks("", strings.TrimSuffix(in.Content, "\n"))
+		}
+		if len(hunks) > 0 {
+			body = m.numberedDiff(in.Path, hunks, m.lines(12))
+		} else if e.Display != "" {
 			body = m.highlightDiff(in.Path, e.Display, m.lines(20))
 		} else if in.Content == "" {
 			body = m.st.dim.Render("(empty file)")
 		} else {
 			body = m.highlightDiff(in.Path, prefixLines(strings.TrimSuffix(in.Content, "\n"), "+ "), m.lines(12))
 		}
-	case (e.ToolName == "edit" || e.ToolName == tools.MultiEditToolName) && e.Display != "":
+	case (e.ToolName == "edit" || e.ToolName == tools.MultiEditToolName) && (e.Display != "" || len(e.Hunks) > 0):
 		var in struct{ Path string }
 		_ = json.Unmarshal(e.Input, &in)
-		body = m.highlightDiff(in.Path, e.Display, m.lines(20))
+		if len(e.Hunks) > 0 {
+			body = m.numberedDiff(in.Path, e.Hunks, m.lines(20))
+		} else {
+			body = m.highlightDiff(in.Path, e.Display, m.lines(20))
+		}
 	case e.Display != "":
 		body = m.diff(e.Display, m.lines(20))
 	default:
@@ -1540,10 +1573,16 @@ func (m *model) toolBody(e agent.Event) string {
 		switch e.ToolName {
 		case "skill":
 			body = m.st.dim.Render("loaded skill (" + textutil.Plural(n, "line") + ")")
+			if m.expanded {
+				body += "\n" + m.st.dim.Render(truncateLines(out, expandedLines))
+			}
 		case "web_fetch":
 			body = m.st.dim.Render(e.Display)
 			if strings.Contains(out, "redirected (HTTP") {
-				body = m.st.dim.Render(truncateLines(out, m.lines(2)))
+				body = m.st.dim.Render(m.clip(out, m.lines(2)))
+			}
+			if m.expanded {
+				body = m.st.dim.Render(truncateLines(out, expandedLines))
 			}
 		case "web_search":
 			var titles []string
@@ -1552,11 +1591,11 @@ func (m *model) toolBody(e agent.Event) string {
 					titles = append(titles, l)
 				}
 			}
-			body = m.st.dim.Render(truncateLines(strings.Join(titles, "\n"), m.lines(4)))
+			body = m.st.dim.Render(m.clip(strings.Join(titles, "\n"), m.lines(4)))
 		case "grep", "glob":
-			body = m.st.dim.Render(truncateLines(out, m.lines(4)))
+			body = m.st.dim.Render(m.clip(out, m.lines(4)))
 		default:
-			body = m.st.dim.Render(truncateLines(out, m.lines(6)))
+			body = m.st.dim.Render(m.clip(out, m.lines(6)))
 		}
 	}
 	if diag := diagnosticLines(e.Output); diag != "" && e.ToolName != "lsp" {
@@ -1569,7 +1608,7 @@ func (m *model) toolBody(e agent.Event) string {
 }
 
 func (m *model) diff(s string, maxLines int) string {
-	lines := strings.Split(truncateLines(s, maxLines), "\n")
+	lines := strings.Split(m.clip(s, maxLines), "\n")
 	for i, l := range lines {
 		switch {
 		case strings.HasPrefix(l, "+"):
@@ -1869,7 +1908,7 @@ func shortPath(p string) string {
 // printHistory prints the session's earlier messages, one output per
 // prompt so each prompt can be clicked for the prompt menu.
 func (m *model) printHistory(label string) tea.Cmd {
-	chunks, count := historyChunks(m.opts.History, 0)
+	chunks, count := historyChunks(m.opts.History, 0, m.opts.HistoryTimes...)
 	m.promptCount = count
 	m.inline.notify = m.send
 	older := m.olderHistoryImages(chunks)
@@ -1885,9 +1924,16 @@ func (m *model) printHistory(label string) tea.Cmd {
 			}
 			continue
 		}
-		o := m.renderOutput(c.size, func(m *model, width int) string {
-			return m.renderHistoryChunk(c, width)
-		}, c.prompt)
+		var o renderedOutputMsg
+		if len(c.calls) > 0 {
+			o = m.groupOutput(c.calls)
+		} else if c.thinking {
+			o = m.cardOutput(c.size, func(m *model) string { return m.renderHistoryChunk(c, m.cardWidth) })
+		} else {
+			o = m.renderOutput(c.size, func(m *model, width int) string {
+				return m.renderHistoryChunk(c, width)
+			}, c.prompt)
+		}
 		if o.text != "" {
 			out = append(out, o)
 		}
@@ -1899,12 +1945,17 @@ func (m *model) printHistory(label string) tea.Cmd {
 }
 
 // historyChunk is part of an earlier conversation printed as one output:
-// a single prompt, the messages between two prompts, or a picture.
+// a single prompt, replies, a tool card, a turn's footer or a picture.
 type historyChunk struct {
 	msgs   []llm.Message // copies holding only what is shown
 	prompt *promptRef
 	size   int
 	image  *llm.Block
+	calls  []agent.Event // one card: a call, or a run of them
+	// thinking is set when msgs holds one thought, which prints as a card.
+	thinking bool
+	took     time.Duration // a footer, ending at at
+	at       time.Time
 }
 
 // olderHistoryImages counts the pictures in chunks past the newest
@@ -1919,11 +1970,8 @@ func (m *model) olderHistoryImages(chunks []historyChunk) int {
 	return max(n-inlineKeep, 0)
 }
 
-// historyImageShows follows what the live conversation would have shown:
-// compact appearance leaves out tools' pictures, not what you attached.
-func (m *model) historyImageShows(b llm.Block) bool {
-	return m.inlineOn() && (m.appearance != "compact" || b.Attachment != "")
-}
+// historyImageShows follows what the live conversation would have shown.
+func (m *model) historyImageShows(llm.Block) bool { return m.inlineOn() }
 
 // historyImage keeps a saved picture for the conversation, or returns nil
 // when it doesn't show. The first *older show as no longer held.
@@ -1954,61 +2002,111 @@ func savedImages(msg llm.Message) []llm.Block {
 
 // historyChunks splits saved messages for display, numbering prompts
 // after first as session.Prompts would. count is the last number used.
-func historyChunks(source []llm.Message, first int) (chunks []historyChunk, count int) {
+// times, when known, is when each message was written; it closes each
+// turn with a footer.
+func historyChunks(source []llm.Message, first int, times ...time.Time) (chunks []historyChunk, count int) {
 	count = first
-	// A script's card counts its calls, which only its result says.
-	scripts := map[string]llm.Block{}
+	results := map[string]llm.Block{}
 	for _, src := range source {
 		for _, block := range src.Blocks {
-			if block.Type == llm.BlockToolResult && block.Name == tools.CodeToolName {
-				scripts[block.ID] = block
+			if block.Type == llm.BlockToolResult {
+				results[block.ID] = block
 			}
 		}
 	}
 	var cur historyChunk
-	flush := func() {
+	var run []agent.Event // calls to print as one card
+	flushText := func() {
 		if len(cur.msgs) > 0 {
 			chunks = append(chunks, cur)
 		}
 		cur = historyChunk{}
 	}
-	for _, src := range source {
-		msg := llm.Message{Role: src.Role}
-		size := 0
+	card := func(calls ...agent.Event) {
+		flushText()
+		chunks = append(chunks, historyChunk{calls: calls})
+	}
+	flushRun := func() {
+		if len(run) > 0 {
+			card(run...)
+			run = nil
+		}
+	}
+	flush := func() {
+		flushRun()
+		flushText()
+	}
+	var started, ended time.Time // the turn being read
+	footer := func() {
+		if !started.IsZero() && !ended.IsZero() {
+			chunks = append(chunks, historyChunk{took: ended.Sub(started), at: ended})
+		}
+		started, ended = time.Time{}, time.Time{}
+	}
+	for i, src := range source {
+		var at time.Time
+		if i < len(times) {
+			at = times[i]
+		}
 		switch src.Role {
 		case llm.RoleUser:
 			// Show what you typed, not the notes Larik put in front of it.
 			text := session.PromptText(src)
-			msg.Blocks = []llm.Block{llm.TextBlock(text)}
-			size = len(text)
+			msg := llm.Message{Role: src.Role, Blocks: []llm.Block{llm.TextBlock(text)}}
+			if session.IsPrompt(src) {
+				flush()
+				footer()
+				started = at
+				count++
+				chunks = append(chunks, historyChunk{msgs: []llm.Message{msg}, prompt: &promptRef{n: count, text: msg.Text()}, size: len(text)})
+			} else if text != "" {
+				flushRun()
+				cur.msgs = append(cur.msgs, msg)
+				cur.size += len(text)
+			}
 		case llm.RoleAssistant:
+			ended = at
 			for _, block := range src.Blocks {
 				switch block.Type {
 				case llm.BlockText, llm.BlockThinking:
-					msg.Blocks = append(msg.Blocks, llm.Block{Type: block.Type, Text: block.Text, DurationMS: block.DurationMS})
-					size += len(block.Text)
-				case llm.BlockToolUse:
-					input := append(json.RawMessage(nil), block.Input...)
-					use := llm.Block{Type: block.Type, Name: block.Name, Input: input}
-					if res, ok := scripts[block.ID]; ok && block.Name == tools.CodeToolName {
-						// Content holds the script's summary, not its output.
-						if _, calls, ok := scriptResult(res.Content); ok {
-							use.Content = strings.TrimPrefix(scriptMeta(calls, 0), " · ")
-						}
-						use.IsError = res.IsError
+					if strings.TrimSpace(block.Text) == "" {
+						continue
 					}
-					msg.Blocks = append(msg.Blocks, use)
-					size += len(block.Name) + len(input)
+					flushRun()
+					thinking := block.Type == llm.BlockThinking
+					if thinking {
+						flushText()
+					}
+					cur.msgs = append(cur.msgs, llm.Message{Role: src.Role, Blocks: []llm.Block{{Type: block.Type, Text: block.Text, DurationMS: block.DurationMS}}})
+					cur.size += len(block.Text)
+					if thinking {
+						cur.thinking = true
+						flushText()
+					}
+				case llm.BlockToolUse:
+					res := results[block.ID]
+					e := trimCall(agent.Event{
+						Kind: agent.EvToolEnd, ToolID: block.ID, ToolName: block.Name,
+						Input:  append(json.RawMessage(nil), block.Input...),
+						Output: shownOutput(res), IsError: res.IsError,
+					})
+					if !e.IsError {
+						e.Display = inputDiff(e.ToolName, e.Input)
+					}
+					// An edit's file is unnamed: its card takes it from the input.
+					if c := res.Changes; len(c) == 1 && c[0].Path == "" {
+						e.Hunks = c[0].Hunks
+					} else {
+						e.Changes = c
+					}
+					if groupableCall(e) {
+						run = append(run, e)
+						continue
+					}
+					flushRun()
+					card(e)
 				}
 			}
-		}
-		if session.IsPrompt(src) {
-			flush()
-			count++
-			chunks = append(chunks, historyChunk{msgs: []llm.Message{msg}, prompt: &promptRef{n: count, text: msg.Text()}, size: size})
-		} else {
-			cur.msgs = append(cur.msgs, msg)
-			cur.size += size
 		}
 		images := savedImages(src)
 		if len(images) > 0 {
@@ -2019,7 +2117,18 @@ func historyChunks(source []llm.Message, first int) (chunks []historyChunk, coun
 		}
 	}
 	flush()
+	footer()
 	return chunks, count
+}
+
+// shownOutput is what a saved result's card shows: what the tool printed,
+// without the notes added for the model.
+func shownOutput(res llm.Block) string {
+	if n := res.OutputLen; n > 0 && n <= len(res.Content) {
+		return res.Content[:n]
+	}
+	out, _, _ := strings.Cut(res.Content, "\n<runtime-meter ")
+	return out
 }
 
 func (m *model) renderHistoryChunk(c historyChunk, width int) string {
@@ -2029,23 +2138,25 @@ func (m *model) renderHistoryChunk(c historyChunk, width int) string {
 		}
 		return "\n" + m.renderPromptWidth(c.prompt, width)
 	}
+	if len(c.calls) > 0 {
+		return m.renderCard(&toolCard{expanded: m.showThinking}, width, func() string {
+			if len(c.calls) == 1 {
+				return m.renderToolCard(c.calls[0])
+			}
+			return m.renderGroupCard(c.calls)
+		})
+	}
+	if !c.at.IsZero() {
+		return m.turnFooter(c.took, c.at)
+	}
 	var b []string
 	for _, msg := range c.msgs {
 		switch msg.Role {
 		case llm.RoleUser:
-			if t := msg.Text(); t != "" {
-				b = append(b, "\n"+m.renderUserMessageWidth(t, width))
-			}
+			b = append(b, "\n"+m.renderUserMessageWidth(msg.Text(), width))
 		case llm.RoleAssistant:
 			if out := m.renderAssistantWidth(msg, 0, width); out != "" {
 				b = append(b, out)
-			}
-			for _, u := range msg.ToolUses() {
-				line := m.toolMark(u.IsError) + " " + m.st.dim.Render(toolTitle(u.Name, u.Input, m.shortPaths))
-				if u.Content != "" {
-					line += m.st.dim.Render(" · " + u.Content)
-				}
-				b = append(b, line)
 			}
 		}
 	}

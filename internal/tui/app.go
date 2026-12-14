@@ -45,6 +45,7 @@ type Options struct {
 	Config        *config.Config
 	InitialPrompt string
 	History       []llm.Message // shown when resuming
+	HistoryTimes  []time.Time   // when each of History was written
 	SessionDir    string
 	Version       string
 	MCP           *mcp.Manager
@@ -60,6 +61,7 @@ type Options struct {
 func Run(opts Options) error {
 	if opts.Session != nil {
 		opts.Agent, opts.Hooks, opts.History = opts.Session.Agent, opts.Session.Hooks, opts.Session.History
+		opts.HistoryTimes = opts.Session.HistoryTimes
 	}
 	m := newModel(opts)
 	p := tea.NewProgram(m)
@@ -163,6 +165,7 @@ func (m *startupModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.opts.Session != nil {
 			msg.opts.Agent, msg.opts.Hooks, msg.opts.History = msg.opts.Session.Agent, msg.opts.Session.Hooks, msg.opts.Session.History
+			msg.opts.HistoryTimes = msg.opts.Session.HistoryTimes
 		}
 		m.live = newModel(msg.opts)
 		m.live.send = m.send
@@ -302,7 +305,7 @@ type model struct {
 	// thinkDur how long it thought once it moved on.
 	thinkStart   time.Time
 	thinkDur     time.Duration
-	showThinking bool   // ctrl+o: show thinking in full instead of one line
+	showThinking bool   // ctrl+o: thinking and tool cards in full
 	lastThinking string // thinking of the last finished message, for ctrl+o
 	lastReply    string // text of the last reply, for /copy
 	busyLabel    string // non-agent background work, e.g. compaction
@@ -338,15 +341,14 @@ type model struct {
 	reloadApproved bool            // a confirmed execution change is being applied
 
 	// Settings from /config.
-	verbose      bool   // tool output in full
-	appearance   string // compact, default, or verbose
-	compactTools []agent.Event
-	tips         bool   // a tip under the spinner
-	suggest      bool   // prompt suggestions after a turn
-	mouse        bool   // wheel scrolling; off leaves text selection to the terminal
-	tip          string // the tip for the running turn
-	notify       string // off, bell or desktop
-	focused      bool   // terminal has focus; notifications only go out without it
+	expanded  bool   // the card being rendered is expanded
+	cardWidth int    // the width it is rendered at; 0 outside a card
+	tips      bool   // a tip under the spinner
+	suggest   bool   // prompt suggestions after a turn
+	mouse     bool   // wheel scrolling; off leaves text selection to the terminal
+	tip       string // the tip for the running turn
+	notify    string // off, bell or desktop
+	focused   bool   // terminal has focus; notifications only go out without it
 	// focusKnown is set once the terminal reports focus at all; until
 	// then (or never, in terminals without focus events) alerts go out.
 	focusKnown bool
@@ -410,6 +412,7 @@ type (
 		render conversationRenderer
 		prompt *promptRef
 		image  *inlineImage // set when the output shows a picture
+		card   *toolCard    // set when it is a tool card
 	}
 	// historyOutputMsg prints a resumed conversation, one output per
 	// prompt so each can be clicked.
@@ -473,11 +476,6 @@ func newModel(opts Options) *model {
 func (m *model) applyUIConfig() {
 	var bindings map[string]config.KeyList
 	if c := m.opts.Config; c != nil {
-		m.appearance = c.Appearance
-		if m.appearance == "" {
-			m.appearance = "default"
-		}
-		m.verbose = m.appearance == "verbose"
 		m.tips, m.notify, m.mouse = c.TipsOn(), c.Notifications, c.MouseOn()
 		m.setAnimations(c.AnimationLevel())
 		m.suggest = c.PromptSuggestionsOn()
@@ -498,7 +496,6 @@ func (m *model) applyUIConfig() {
 	}
 	m.keys, m.keyWarn = newKeymap(bindings)
 	m.input.KeyMap.InsertNewline = m.keys.binding(actNewline)
-	m.showThinking = m.verbose
 }
 
 // theme is the theme setting: auto, dark or light.
@@ -621,14 +618,12 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case renderedOutputMsg:
-		m.appendRenderedOutput(msg.text, msg.width, msg.size, msg.render, msg.prompt)
-		m.outputs[len(m.outputs)-1].image = msg.image
+		m.appendRendered(msg)
 		return m, nil
 
 	case historyOutputMsg:
 		for _, o := range msg {
-			m.appendRenderedOutput(o.text, o.width, o.size, o.render, o.prompt)
-			m.outputs[len(m.outputs)-1].image = o.image
+			m.appendRendered(o)
 		}
 		return m, nil
 
@@ -788,7 +783,6 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if time.Since(m.turnStart) >= longTurn {
 			alert = m.alert("finished")
 		}
-		m.compactTools = nil
 		flush := m.flushGroup() // a run the turn ended on
 		m.running, m.cancel, m.events = false, nil, nil
 		m.turnEnded = true
@@ -1183,7 +1177,7 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case actCycleMode:
 		return m, m.cycleMode()
 	case actToggleThinking:
-		return m, m.toggleThinking()
+		return m, m.toggleExpand()
 	case actViewDiff:
 		return m, m.openLastDiff()
 	case actShortcuts:
@@ -1349,19 +1343,6 @@ func (m *model) doneThinking() {
 	}
 }
 
-// toggleThinking switches between one-line and full thinking. Turning it
-// on while idle also prints the last message's thinking.
-func (m *model) toggleThinking() tea.Cmd {
-	m.showThinking = !m.showThinking
-	if !m.showThinking {
-		return m.println(m.st.dim.Render("thinking collapsed" + paren(m.keyHint(actToggleThinking, "to show"))))
-	}
-	if !m.running && m.lastThinking != "" {
-		return m.println(m.st.thinking.Render("✻ " + truncateLines(wrap(m.lastThinking, m.width-4), 40)))
-	}
-	return m.println(m.st.dim.Render("thinking shown" + paren(m.keyHint(actToggleThinking, "to collapse"))))
-}
-
 // handleEvent applies an agent event. Output it prints comes after the
 // run of grouped calls before it (see group.go).
 func (m *model) handleEvent(e agent.Event) tea.Cmd {
@@ -1399,18 +1380,16 @@ func (m *model) applyEvent(e agent.Event) tea.Cmd {
 	case agent.EvAssistant:
 		m.doneThinking()
 		msg := llm.Message{Role: e.Message.Role}
-		sourceSize := 0
 		for _, b := range e.Message.Blocks {
 			if b.Type == llm.BlockText || b.Type == llm.BlockThinking {
 				msg.Blocks = append(msg.Blocks, llm.Block{Type: b.Type, Text: b.Text, DurationMS: b.DurationMS})
-				sourceSize += len(b.Text)
 			}
 			if b.Type == llm.BlockThinking && strings.TrimSpace(b.Text) != "" {
 				m.lastThinking = strings.TrimSpace(b.Text)
 			}
 		}
 		thought := m.thinkDur
-		out := m.renderAssistantWidth(msg, thought, m.currentConversationWidth())
+		outs := m.assistantOutputs(msg, thought)
 		if e.Agent == "" {
 			if t := strings.TrimSpace(e.Message.Text()); t != "" {
 				m.lastReply = t
@@ -1420,12 +1399,14 @@ func (m *model) applyEvent(e agent.Event) tea.Cmd {
 		m.thinking.Reset()
 		m.calling = ""
 		m.thinkStart, m.thinkDur = time.Time{}, 0
-		if out == "" {
+		if len(outs) == 0 {
 			return nil
 		}
-		shown := m.printlnRendered(sourceSize, func(m *model, width int) string {
-			return m.renderAssistantWidth(msg, thought, width)
-		})
+		cmds := make([]tea.Cmd, len(outs))
+		for i, out := range outs {
+			cmds[i] = func() tea.Msg { return out }
+		}
+		shown := tea.Sequence(cmds...)
 		if e.Agent == "" && m.opts.Config != nil && m.opts.Config.Audio.AutoSpeak {
 			return tea.Batch(shown, m.speak(m.lastReply))
 		}
@@ -1459,10 +1440,7 @@ func (m *model) applyEvent(e agent.Event) tea.Cmd {
 		}
 		if s := m.scriptOf(e.Agent, e.ToolID); s != nil {
 			// The script's card shows it (see script.go).
-			s.calls = append(s.calls, e)
-			if m.appearance == "compact" && !e.IsError {
-				m.compactTools = append(m.compactTools, e)
-			}
+			s.calls = append(s.calls, trimCall(e))
 			if e.Agent != "" {
 				if m.taskCalls == nil {
 					m.taskCalls = make(map[string]int)
@@ -1472,19 +1450,16 @@ func (m *model) applyEvent(e agent.Event) tea.Cmd {
 			return nil
 		}
 		if m.groupable(e) {
-			m.grouped = append(m.grouped, e)
+			m.grouped = append(m.grouped, trimCall(e))
 			return nil
 		}
-		// The card names the model the task ran on, so it is rendered before
-		// that is forgotten.
-		var card string
+		// The card is made before what the script or task ran on is forgotten.
+		var card tea.Cmd
 		if e.ToolName == tools.CodeToolName {
-			card = m.renderScriptCard(e, m.endScript(e))
+			s := m.endScript(e)
+			card = m.printScriptCard(trimCall(e), s)
 		} else {
-			card = m.renderToolCard(e)
-		}
-		if m.appearance == "compact" && !e.IsError && e.ToolName != permission.ExitPlanTool {
-			m.compactTools = append(m.compactTools, e)
+			card = m.printToolCard(trimCall(e))
 		}
 		if e.Agent != "" {
 			if m.taskCalls == nil {
@@ -1492,11 +1467,7 @@ func (m *model) applyEvent(e agent.Event) tea.Cmd {
 			}
 			m.taskCalls[e.Agent]++
 		}
-
-		if m.appearance != "compact" || e.IsError || e.ToolName == permission.ExitPlanTool {
-			return tea.Sequence(m.println(card), m.showImages(e))
-		}
-		return nil
+		return tea.Sequence(card, m.showImages(e))
 	case agent.EvPermission:
 		// A plan goes into the conversation, where it can be scrolled and
 		// stays for reference; the prompt only asks about it.
@@ -1577,8 +1548,9 @@ func (m *model) applyEvent(e agent.Event) tea.Cmd {
 		if e.Agent == "" {
 			m.lastStop = e.StopReason
 		}
-		if e.StopReason != "interrupted" && m.appearance == "compact" && len(m.compactTools) > 0 {
-			return m.println(m.compactToolSummary())
+		var footer tea.Cmd
+		if e.Agent == "" && !m.turnStart.IsZero() {
+			footer = m.println(m.turnFooter(time.Since(m.turnStart), time.Now()))
 		}
 		if e.StopReason == "interrupted" {
 			var cmds []tea.Cmd
@@ -1589,8 +1561,9 @@ func (m *model) applyEvent(e agent.Event) tea.Cmd {
 			}
 			cmds = append(cmds, m.println(m.st.warn.Render("⏹ Interrupted")))
 			m.stream.Reset()
-			return tea.Sequence(cmds...)
+			return tea.Sequence(append(cmds, footer)...)
 		}
+		return footer
 	}
 	return nil
 }

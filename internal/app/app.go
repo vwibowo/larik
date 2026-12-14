@@ -390,13 +390,14 @@ type Options struct {
 
 // Session is an opened agent plus what it owns.
 type Session struct {
-	ID         string
-	Path       string
-	ForkOf     string // parent session id, for branches
-	Agent      *agent.Agent
-	Hooks      *hooks.Runner
-	History    []llm.Message // prior messages for display when resumed
-	ToolAddons tools.Addons
+	ID           string
+	Path         string
+	ForkOf       string // parent session id, for branches
+	Agent        *agent.Agent
+	Hooks        *hooks.Runner
+	History      []llm.Message // prior messages for display when resumed
+	HistoryTimes []time.Time   // when each of History was written
+	ToolAddons   tools.Addons
 	// TraceErr is why debug recording couldn't start, when App.Debug is on.
 	TraceErr error
 	sess     *session.Session
@@ -620,7 +621,7 @@ func (a *App) Open(o Options) (*Session, error) {
 	s := &Session{ID: sess.ID, Path: sess.Path, Agent: ag, Hooks: hookRunner, ToolAddons: addons, sess: sess}
 	if state != nil {
 		ag.Restore(state)
-		s.History = state.All
+		s.History, s.HistoryTimes = state.All, state.AllTimes
 		s.ForkOf = state.Meta.ForkOf
 	}
 	if a.Debug {

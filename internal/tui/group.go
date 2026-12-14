@@ -19,7 +19,7 @@ import (
 // else is printed, which prints them first (see handleEvent), so the
 // transcript stays in order. A run of one keeps its own card. Failures,
 // diffs, background commands and task calls print on their own: those are
-// what the user needs to see. The verbose appearance shows every call.
+// what the user needs to see. Expanding a group shows every call's card.
 
 // groupVerbs are the tools a run groups, with what the card says of them.
 // read, grep, glob and the web tools come from older sessions and add-ons.
@@ -32,14 +32,17 @@ var groupVerbs = map[string]struct{ verb, noun string }{
 	"web_fetch":  {"fetched", "page"},
 }
 
-// groupable reports whether a finished call joins the run: a successful
-// top-level call to a tool in groupVerbs whose card would show nothing
-// more than a summary. Compact mode summarizes every call already, and
-// verbose mode wants each one.
+// groupable reports whether a finished call joins the run.
 func (m *model) groupable(e agent.Event) bool {
+	return groupableCall(e) && m.scriptOf(e.Agent, e.ToolID) == nil
+}
+
+// groupableCall is a successful top-level call to a tool in groupVerbs
+// whose card would show nothing more than a summary.
+func groupableCall(e agent.Event) bool {
 	_, ok := groupVerbs[e.ToolName]
-	return ok && m.appearance == "default" && e.Kind == agent.EvToolEnd && e.Agent == "" && (!e.IsError || quietMiss(e)) &&
-		e.Display == "" && diagnosticLines(e.Output) == "" && m.scriptOf(e.Agent, e.ToolID) == nil && !backgroundBash(e)
+	return ok && e.Kind == agent.EvToolEnd && e.Agent == "" && (!e.IsError || quietMiss(e)) &&
+		e.Display == "" && len(e.Changes) == 0 && diagnosticLines(e.Output) == "" && !backgroundBash(e)
 }
 
 // quietMiss is a command that printed nothing and exited 1, as rg, grep,
@@ -84,13 +87,23 @@ func (m *model) endsGroup(e agent.Event) bool {
 func (m *model) flushGroup() tea.Cmd {
 	calls := m.grouped
 	m.grouped = nil
-	switch len(calls) {
-	case 0:
+	if len(calls) == 0 {
 		return nil
-	case 1:
-		return m.println(m.renderToolCard(calls[0]))
 	}
-	return m.println(m.renderGroupCard(calls))
+	out := m.groupOutput(calls)
+	return func() tea.Msg { return out }
+}
+
+// groupOutput is the card of a run; a run of one keeps its own card.
+func (m *model) groupOutput(calls []agent.Event) renderedOutputMsg {
+	if len(calls) == 1 {
+		return m.toolOutput(calls[0])
+	}
+	size := 0
+	for _, c := range calls {
+		size += callSize(c)
+	}
+	return m.cardOutput(size, func(m *model) string { return m.renderGroupCard(calls) })
 }
 
 // groupSummary is "Read 6 files · searched 3 patterns", in the order the
@@ -123,9 +136,17 @@ func groupSummary(calls []agent.Event) string {
 }
 
 // renderGroupCard is a run's card: its summary, and what each call was
-// about on one line beneath.
+// about on one line beneath, or each call's card when expanded.
 func (m *model) renderGroupCard(calls []agent.Event) string {
 	head := m.toolMark(false) + " " + lipgloss.NewStyle().Bold(true).Render(groupSummary(calls))
+	if m.expanded {
+		cards := []string{head}
+		for _, c := range calls {
+			cards = append(cards, prefixLines(m.renderToolCard(c), "  "))
+		}
+		return strings.Join(cards, "\n")
+	}
+	head += " " + m.st.dim.Render(m.expandHint())
 	titles := make([]string, len(calls))
 	for i, c := range calls {
 		titles[i] = groupTitle(c, m.shortPaths)
@@ -164,5 +185,5 @@ func (m *model) groupLine() string {
 	if len(m.grouped) == 0 {
 		return ""
 	}
-	return m.st.ok.Render("✓ ") + m.st.dim.Render(groupSummary(m.grouped))
+	return m.st.ok.Render("● ") + m.st.dim.Render(groupSummary(m.grouped))
 }

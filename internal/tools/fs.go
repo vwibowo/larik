@@ -188,9 +188,11 @@ func (Write) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	fi, statErr := root.Stat(rel)
 	existed := statErr == nil
 	display := ""
+	var hunks []textutil.Hunk
 	if existed && fi.Size() <= maxDiffedFile {
 		if old, err := root.ReadFile(rel); err == nil && !bytes.Contains(old, []byte{0}) {
 			display = textutil.Diff(string(old), in.Content)
+			hunks = textutil.Hunks(string(old), in.Content)
 		}
 	}
 	if err := env.beforeWrite(path); err != nil {
@@ -214,7 +216,7 @@ func (Write) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	if lines == 1 {
 		noun = "line"
 	}
-	return env.afterWrite(ctx, path, Result{Content: fmt.Sprintf("%s %s (%d %s)", verb, path, lines, noun), Display: display})
+	return env.afterWrite(ctx, path, Result{Content: fmt.Sprintf("%s %s (%d %s)", verb, path, lines, noun), Display: display, Hunks: hunks})
 }
 
 // Edit replaces an exact string in a file.
@@ -274,6 +276,7 @@ func (Edit) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	return env.afterWrite(ctx, path, Result{
 		Content: fmt.Sprintf("Edited %s (%d replacement(s))", path, n),
 		Display: textutil.Diff(in.Old, in.New),
+		Hunks:   textutil.Hunks(string(data), updated),
 	})
 }
 
@@ -380,5 +383,6 @@ func (MultiEdit) Run(ctx context.Context, env *Env, input json.RawMessage) Resul
 	return env.afterWrite(ctx, path, Result{
 		Content: fmt.Sprintf("Edited %s (%d edits, %d replacement(s))", path, len(in.Edits), total),
 		Display: strings.Join(diffs, "\n  ⋯\n"),
+		Hunks:   textutil.Hunks(string(data), content),
 	})
 }

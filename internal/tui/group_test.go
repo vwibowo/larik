@@ -28,7 +28,7 @@ func TestReadOnlyRunPrintsAsOneCard(t *testing.T) {
 			t.Fatalf("a call in the run printed on its own: %q", plain(out))
 		}
 	}
-	if live := plain(m.liveView()); !strings.Contains(live, "✓ Read 2 files · searched 1 pattern") {
+	if live := plain(m.liveView()); !strings.Contains(live, "● Read 2 files · searched 1 pattern") {
 		t.Fatalf("the live view should show the run while it waits:\n%s", live)
 	}
 
@@ -42,7 +42,7 @@ func TestReadOnlyRunPrintsAsOneCard(t *testing.T) {
 		t.Fatalf("the run should print before the reply; %d calls left", len(m.grouped))
 	}
 	card := plain(m.renderGroupCard(grouped))
-	for _, want := range []string{"✓ Read 2 files · searched 1 pattern", "⎿ read(a.go), read(b.go), read(a.go), grep(TODO)"} {
+	for _, want := range []string{"● Read 2 files · searched 1 pattern", "⎿ read(a.go), read(b.go), read(a.go), grep(TODO)"} {
 		if !strings.Contains(card, want) {
 			t.Errorf("card lacks %q:\n%s", want, card)
 		}
@@ -52,7 +52,7 @@ func TestReadOnlyRunPrintsAsOneCard(t *testing.T) {
 func TestARunOfOneKeepsItsCard(t *testing.T) {
 	m := testModel(t)
 	m.handleEvent(readEnd("r1", "a.go"))
-	if got := plain(printed(m.flushGroup())); !strings.HasPrefix(got, "✓ read(a.go)") || strings.Contains(got, "Read 1 file") {
+	if got := plain(printed(m.flushGroup())); !strings.HasPrefix(got, "● Read(a.go)") || strings.Contains(got, "Read 1 file") {
 		t.Fatalf("a lone call should print its own card: %q", got)
 	}
 	if printed(m.flushGroup()) != "" {
@@ -79,12 +79,6 @@ func TestWhatEndsOrSkipsARun(t *testing.T) {
 	m.handleEvent(agent.Event{Kind: agent.EvToolStart, ToolID: "c1", ToolName: tools.CodeToolName, Input: scriptInput("1")})
 	if child := readEnd("c1.1", "a.go"); m.groupable(child) || m.endsGroup(child) {
 		t.Error("a script's call should go to the script's card")
-	}
-	for _, mode := range []string{"compact", "verbose"} {
-		m.appearance = mode
-		if m.groupable(readEnd("r1", "a.go")) {
-			t.Errorf("%s mode shouldn't group", mode)
-		}
 	}
 }
 
@@ -127,7 +121,7 @@ func TestBashRunPrintsAsOneCard(t *testing.T) {
 			t.Fatalf("a command in the run printed on its own: %q", plain(out))
 		}
 	}
-	if live := plain(m.liveView()); !strings.Contains(live, "✓ Ran 3 commands") {
+	if live := plain(m.liveView()); !strings.Contains(live, "● Ran 3 commands") {
 		t.Fatalf("the live view should show the run:\n%s", live)
 	}
 	card := plain(m.renderGroupCard(m.grouped))
@@ -154,9 +148,5 @@ func TestImportantCallsAreNotGrouped(t *testing.T) {
 		if m.groupable(e) {
 			t.Errorf("%s %s should print on its own", e.ToolName, e.Input)
 		}
-	}
-	m.appearance = "verbose"
-	if m.groupable(bashEnd("b3", `{"command":"ls"}`, "a.go")) {
-		t.Error("verbose appearance shows every call")
 	}
 }

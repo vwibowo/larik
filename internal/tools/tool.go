@@ -19,6 +19,7 @@ import (
 
 	"larik/internal/llm"
 	"larik/internal/pathpolicy"
+	"larik/internal/textutil"
 )
 
 // Result is what a tool returns to the model. Display is an optional
@@ -27,6 +28,10 @@ type Result struct {
 	Content string
 	IsError bool
 	Display string
+	// Hunks places a file change in the file, so the UI can number its lines.
+	Hunks []textutil.Hunk
+	// Changes are the files a shell command changed, for the UI.
+	Changes []textutil.FileChange
 	// Images go to the model with Content: image blocks, base64, and the
 	// document blocks of a PDF read whole (see llm.ImageBlocks).
 	Images []llm.Block

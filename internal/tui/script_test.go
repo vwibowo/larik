@@ -62,7 +62,7 @@ func TestScriptCallsPrintInsideItsCard(t *testing.T) {
 	}
 	// While it runs, the calls sit under the script.
 	live := plain(m.liveView())
-	if !strings.Contains(live, "script(count lines in Go files)") || !strings.Contains(live, "↳ ") || !strings.Contains(live, "read(b.go)") {
+	if !strings.Contains(live, "script(count lines in Go files)") || !strings.Contains(live, "↳ ") || !strings.Contains(live, "Read(b.go)") {
 		t.Fatalf("live view should nest the running call under the script:\n%s", live)
 	}
 
@@ -77,7 +77,7 @@ func TestScriptCallsPrintInsideItsCard(t *testing.T) {
 	}
 	card := plain(printed(m.handleEvent(agent.Event{Kind: agent.EvToolEnd, ToolID: "c1", ToolName: tools.CodeToolName, Input: scriptInput(code), Output: "total 2\n[run_code: 4 tool calls]"})))
 	for _, want := range []string{
-		"✓ script(count lines in Go files) · 4 calls",
+		"● script(count lines in Go files) · 4 calls",
 		"│ const files = tools.glob",
 		"… +1 line",
 		"├ glob(*.go)",
@@ -90,7 +90,7 @@ func TestScriptCallsPrintInsideItsCard(t *testing.T) {
 			t.Errorf("card lacks %q:\n%s", want, card)
 		}
 	}
-	for _, unwanted := range []string{`{"code"`, "[run_code:", "read(b.go)"} {
+	for _, unwanted := range []string{`{"code"`, "[run_code:", "Read(b.go)"} {
 		if strings.Contains(card, unwanted) {
 			t.Errorf("card shows %q:\n%s", unwanted, card)
 		}
@@ -121,10 +121,10 @@ func TestScriptCallsCapUnlessVerbose(t *testing.T) {
 	if last := plain(lines[len(lines)-1]); !strings.Contains(last, "more call") || len(lines) > m.lines(8)+1 {
 		t.Fatalf("a long list of calls should be cut short:\n%s", strings.Join(lines, "\n"))
 	}
-	m.verbose = true
+	m.expanded = true
 	lines = m.scriptCallLines(calls)
 	if n := strings.Count(plain(strings.Join(lines, "\n")), "├ "); n != len(calls) || strings.Contains(plain(strings.Join(lines, "\n")), "more call") {
-		t.Fatalf("verbose shows every call, got %d:\n%s", n, strings.Join(lines, "\n"))
+		t.Fatalf("expanded shows every call, got %d:\n%s", n, strings.Join(lines, "\n"))
 	}
 }
 
@@ -137,7 +137,7 @@ func TestHistoryShowsScripts(t *testing.T) {
 		{Role: llm.RoleUser, Blocks: []llm.Block{{Type: llm.BlockToolResult, ID: "c1", Name: tools.CodeToolName, Content: "7\n[run_code: 2 tool calls]"}}},
 	}
 	got := plain(m.renderHistory(history, "resumed", 80))
-	if !strings.Contains(got, "✓ script(tally the files) · 2 calls") || strings.Contains(got, `{"code"`) {
+	if !strings.Contains(got, "● script(tally the files) · 2 calls") || strings.Contains(got, `{"code"`) {
 		t.Fatalf("history should show the script's title and calls:\n%s", got)
 	}
 }

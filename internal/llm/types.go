@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"larik/internal/textutil"
 )
 
 // NewCallID makes an id for a tool call whose provider sent none. It must
@@ -68,6 +69,13 @@ type Block struct {
 	// Images a tool returned (image blocks), e.g. a screenshot. Adapters
 	// send them with the result, or right after it where the API can't.
 	Images []Block `json:"images,omitempty"`
+	// Changes are the diffs of the files a tool call changed, kept so a
+	// resumed session can show them; adapters don't send them.
+	Changes []textutil.FileChange `json:"changes,omitempty"`
+	// OutputLen is how much of a tool result's Content the tool itself
+	// printed, before the notes added for the model. 0 means all of it, or
+	// a session that didn't record it.
+	OutputLen int `json:"output_len,omitempty"`
 
 	// image and document
 	MediaType string `json:"media_type,omitempty"`

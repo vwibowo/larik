@@ -183,15 +183,26 @@ func (m *model) brandMark() string {
 // toolMark is a finished call's mark: a check, or a cross when it failed.
 func (m *model) toolMark(failed bool) string {
 	if failed {
-		return m.st.err.Render("✗")
+		return m.st.err.Render("●")
 	}
-	return m.st.ok.Render("✓")
+	return m.st.ok.Render("●")
+}
+
+// headNames are how cards spell the common tools.
+var headNames = map[string]string{
+	"bash": "Bash", "read": "Read", "write": "Write", "edit": "Update", "multi_edit": "Update",
 }
 
 // toolHead is a call's title with the tool's name in bold and its
 // argument in parentheses after it.
 func (m *model) toolHead(name string, input []byte) string {
 	title := toolTitle(name, input, m.shortPaths)
+	for prefix, shown := range headNames {
+		if rest, ok := strings.CutPrefix(title, prefix+"("); ok {
+			title = shown + "(" + rest
+			break
+		}
+	}
 	i := strings.Index(title, "(")
 	if i < 0 || !strings.HasSuffix(title, ")") {
 		return lipgloss.NewStyle().Bold(true).Render(title)

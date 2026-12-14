@@ -66,6 +66,7 @@ func (m *model) finishReload(msg reloadSetupMsg) tea.Cmd {
 		m.bgStop = make(chan struct{})
 		m.sess, m.agent = recovered, recovered.Agent
 		m.opts.Session, m.opts.Agent, m.opts.Hooks, m.opts.History = recovered, recovered.Agent, recovered.Hooks, recovered.History
+		m.opts.HistoryTimes = recovered.HistoryTimes
 		return tea.Batch(m.waitBackground(), m.println(m.st.err.Render("reload failed; original session restored: "+err.Error())))
 	}
 	// The saved transcript remains available for display/fork, but its cached
@@ -83,6 +84,7 @@ func (m *model) finishReload(msg reloadSetupMsg) tea.Cmd {
 	m.opts.Audio, m.opts.SearchNote = next.Audio, next.SearchNote
 	m.sess, m.agent = s, s.Agent
 	m.opts.Agent, m.opts.Hooks, m.opts.History = s.Agent, s.Hooks, s.History
+	m.opts.HistoryTimes = s.HistoryTimes
 	m.stats = s.Agent.Stats()
 	m.lastReply = lastReply(s.History)
 	m.resetConversation()

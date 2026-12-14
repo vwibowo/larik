@@ -531,7 +531,9 @@ func (m *model) shellDone(msg shellDoneMsg) tea.Cmd {
 	if msg.res.IsError {
 		style = m.st.err
 	}
-	cmds := []tea.Cmd{m.println(prefixLines(style.Render(truncateLines(out, m.lines(12))), "  ⎿ ", "    "))}
+	cmds := []tea.Cmd{m.printCard(len(out), func(m *model) string {
+		return prefixLines(style.Render(m.clip(out, m.lines(12))), "  ⎿ ", "    ")
+	})}
 	if !strings.HasPrefix(out, "denied by rule") { // a denied command isn't queued
 		cmds = append(cmds, m.println(m.st.dim.Render("  output will be sent with your next prompt")))
 	}

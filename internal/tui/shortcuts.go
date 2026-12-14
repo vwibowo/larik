@@ -28,7 +28,7 @@ var shortcutGroups = []shortcutGroup{
 	{"during a turn", [][2]string{
 		{"esc", "interrupt"},
 		{"enter", "queue a follow-up"},
-		{"ctrl+o", "show or hide thinking"},
+		{"ctrl+o", "expand or collapse details"},
 		{"f4", "full diff of this session's edits"},
 	}},
 	{"scrolling", [][2]string{

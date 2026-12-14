@@ -333,7 +333,7 @@ func checkPromptBox(t *testing.T, name, got string, width int) {
 	}
 	for i := 1; i <= n-2; i++ {
 		l := lines[i]
-		if !strings.HasPrefix(l, "▌ ") {
+		if mark := map[bool]string{true: "> ", false: "  "}[i == 1]; !strings.HasPrefix(l, mark) {
 			t.Errorf("%s: content line without a gutter: %q in %q", name, l, got)
 		}
 		if lipgloss.Width(l) != width {
@@ -342,8 +342,8 @@ func checkPromptBox(t *testing.T, name, got string, width int) {
 	}
 }
 
-// Your own messages sit on a band with a gutter on every line, wrapped ones
-// included, so they are told apart from the model's replies.
+// Your own messages sit on a band behind a "> " marker, wrapped lines
+// indented under it, so they are told apart from the model's replies.
 func TestUserMessageGutterOnEveryLine(t *testing.T) {
 	m := testModel(t)
 	m.setWidth(40)
@@ -371,7 +371,7 @@ func TestUserMessageGutterHandlesLongWordsAndBlankEnds(t *testing.T) {
 		got := plain(m.renderUserMessage(text))
 		checkPromptBox(t, name, got, 40)
 		lines := strings.Split(got, "\n")
-		last := strings.TrimPrefix(lines[len(lines)-2], "▌ ")
+		last := strings.TrimPrefix(lines[len(lines)-2], "> ")
 		if text != "" && strings.TrimSpace(last) == "" {
 			t.Errorf("%s: trailing blank lines shouldn't add gutter rows: %q", name, got)
 		}
@@ -392,7 +392,7 @@ func TestHistoryHidesSystemNotes(t *testing.T) {
 	if strings.Contains(got, "system-note") || strings.Contains(got, "Plan mode is on") {
 		t.Errorf("history should hide the note Larik added: %q", got)
 	}
-	if !strings.Contains(got, "▌ is it the browser tools?") {
+	if !strings.Contains(got, "> is it the browser tools?") {
 		t.Errorf("history should still show the prompt itself: %q", got)
 	}
 }
@@ -559,7 +559,7 @@ func TestThinkingCollapsesToOneLine(t *testing.T) {
 	if !strings.Contains(out, "Thought for 14s") || strings.Contains(out, "first I will look") {
 		t.Fatalf("collapsed: %q", out)
 	}
-	m.toggleThinking()
+	m.toggleExpand()
 	out = plain(m.renderAssistant(msg, 14*time.Second))
 	if !strings.Contains(out, "first I will look") {
 		t.Fatalf("ctrl+o should show thinking in full: %q", out)
@@ -809,10 +809,10 @@ func TestReadCardBoundsPreview(t *testing.T) {
 	if !strings.Contains(card, "read 5 lines") || strings.Contains(card, "AAAA") {
 		t.Fatalf("default read should be collapsed: %q", card)
 	}
-	m.verbose = true
+	m.expanded = true
 	card = plain(m.renderToolCard(e))
-	if !strings.Contains(card, "second") || !strings.Contains(card, "… +2 lines") || strings.Contains(card, "fourth") {
-		t.Fatalf("verbose read should show only a short preview: %q", card)
+	if !strings.Contains(card, "second") || !strings.Contains(card, "fifth") {
+		t.Fatalf("an expanded read should show the file: %q", card)
 	}
 	for _, line := range strings.Split(card, "\n") {
 		if lipgloss.Width(line) > 55 {

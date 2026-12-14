@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- Tool cards and "Thought for …" lines in the terminal UI expand on click, and `ctrl+o` expands or collapses all of them along with thinking.
+- In a git repository, the files a command changes show as diffs with line numbers and how many lines were added and removed.
+- Each turn ends with how long it took and when it finished. Resumed sessions show the same cards, diffs and footers. Sessions saved before this version have no saved diffs.
+
+### Changed
+
+- The conversation has a new look: `>` before your prompts, `●` before tool calls, and `Update(path)` for changed files.
+
+### Removed
+
+- The "Message appearance" setting (`appearance`, and the older `verbose`). There is one appearance now; settings files that still have these keys load as before.
+
 ## v3.1.0
 
 <p class="release-meta"><time datetime="2026-12-14">December 14, 2026</time></p>

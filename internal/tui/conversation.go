@@ -27,6 +27,8 @@ type conversationOutput struct {
 	prompt *promptRef
 	// image is set when the output shows a picture, so a click can open it.
 	image *inlineImage
+	// card is set when the output is a tool card, so a click expands it.
+	card *toolCard
 	// firstLine and lines place the output in convLines.
 	firstLine, lines int
 }
@@ -43,13 +45,15 @@ func (m *model) appendOutput(s string) {
 	m.appendConversationOutput(conversationOutput{text: s, sourceSize: len(s), size: len(s)})
 }
 
-// appendRenderedOutput retains enough source to lay structured output such as
+// appendRendered retains enough source to lay structured output such as
 // markdown out again when the conversation column changes width.
-func (m *model) appendRenderedOutput(text string, renderedWidth, size int, render conversationRenderer, prompt *promptRef) {
-	if renderedWidth != m.currentConversationWidth() {
-		text = render(m, m.currentConversationWidth())
+func (m *model) appendRendered(msg renderedOutputMsg) {
+	text := msg.text
+	if msg.width != m.currentConversationWidth() {
+		text = msg.render(m, m.currentConversationWidth())
 	}
-	m.appendConversationOutput(conversationOutput{text: text, sourceSize: size, render: render, prompt: prompt})
+	m.appendConversationOutput(conversationOutput{text: text, sourceSize: msg.size, render: msg.render,
+		prompt: msg.prompt, image: msg.image, card: msg.card})
 }
 
 func (m *model) appendConversationOutput(out conversationOutput) {
@@ -128,7 +132,13 @@ func (o *conversationOutput) renderAt(m *model, width int) string {
 	return o.text
 }
 
+// measure counts a card by what it was made from, so expanding one never
+// pushes older output out of the conversation.
 func (o *conversationOutput) measure() {
+	if o.card != nil {
+		o.size = o.sourceSize
+		return
+	}
 	o.size = max(o.sourceSize, len(o.text))
 }
 

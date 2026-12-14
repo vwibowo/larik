@@ -15,6 +15,7 @@ import (
 	"larik/internal/llm"
 	"larik/internal/permission"
 	"larik/internal/session"
+	"larik/internal/textutil"
 	"larik/internal/tools"
 )
 
@@ -252,10 +253,11 @@ func (a *Agent) execute(ctx context.Context, job approved, emit func(Event)) llm
 	})
 	out := a.opts.Executor.Execute(runCtx, job.tool, a.env, use.Input)
 	res.Content, res.IsError, res.Images = out.Content, out.IsError, out.Images
+	res.Changes, res.OutputLen = savedChanges(out), len(out.Content)
 	if note := pathNote(a.opts.Cwd, use.Input, out.Content); note != "" {
 		res.Content += "\n\n" + note
 	}
-	emit(Event{Kind: EvToolEnd, ToolID: use.ID, ToolName: use.Name, Input: use.Input, Output: out.Content, Display: out.Display, IsError: out.IsError, Images: out.Images})
+	emit(Event{Kind: EvToolEnd, ToolID: use.ID, ToolName: use.Name, Input: use.Input, Output: out.Content, Display: out.Display, Hunks: out.Hunks, Changes: out.Changes, IsError: out.IsError, Images: out.Images})
 
 	post := a.runHook(ctx, emit, hooks.Input{
 		HookEventName: hooks.PostToolUse, ToolName: use.Name, ToolInput: use.Input, ToolUseID: use.ID,
@@ -426,4 +428,28 @@ func (a *Agent) logDecision(use llm.Block, answer, why, rule string) {
 		d.Mode = string(a.opts.Perms.Mode())
 	}
 	a.saveFailed(a.opts.Session.AppendDecision(d))
+}
+
+// maxSavedDiff bounds the diff text one tool result adds to the session.
+const maxSavedDiff = 64 << 10
+
+// savedChanges is what of a call's diffs the session keeps: the files
+// that fit in maxSavedDiff. An edit's own file is unnamed.
+func savedChanges(out tools.Result) []textutil.FileChange {
+	changes := out.Changes
+	if len(out.Hunks) > 0 {
+		changes = []textutil.FileChange{{Hunks: out.Hunks}}
+	}
+	var kept []textutil.FileChange
+	room := maxSavedDiff
+	for _, c := range changes {
+		size := 0
+		for _, h := range c.Hunks {
+			size += len(h.Text)
+		}
+		if size <= room {
+			kept, room = append(kept, c), room-size
+		}
+	}
+	return kept
 }

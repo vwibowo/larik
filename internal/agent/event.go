@@ -6,6 +6,7 @@ import (
 
 	"larik/internal/llm"
 	"larik/internal/permission"
+	"larik/internal/textutil"
 )
 
 type EventKind string
@@ -50,12 +51,14 @@ type Event struct {
 	Message *llm.Message `json:"message,omitempty"` // EvAssistant
 
 	// Tool events.
-	ToolID   string          `json:"tool_id,omitempty"`
-	ToolName string          `json:"tool_name,omitempty"`
-	Input    json.RawMessage `json:"input,omitempty"`
-	Output   string          `json:"output,omitempty"`
-	Display  string          `json:"display,omitempty"`
-	IsError  bool            `json:"is_error,omitempty"`
+	ToolID   string                `json:"tool_id,omitempty"`
+	ToolName string                `json:"tool_name,omitempty"`
+	Input    json.RawMessage       `json:"input,omitempty"`
+	Output   string                `json:"output,omitempty"`
+	Display  string                `json:"display,omitempty"`
+	Hunks    []textutil.Hunk       `json:"-"`
+	Changes  []textutil.FileChange `json:"-"`
+	IsError  bool                  `json:"is_error,omitempty"`
 	// Images are pictures for a front end that can show them: what a tool
 	// returned, on EvToolEnd, or what a prompt attached, on EvNotice. They stay out of the JSON stream, which they
 	// would swamp.

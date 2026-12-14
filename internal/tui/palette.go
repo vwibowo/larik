@@ -79,7 +79,7 @@ var helpText = func() string {
 Keys
   enter send · shift+enter / alt+enter / ctrl+j newline · esc interrupt
   @path attach a file · !cmd run a shell command · ↑/↓ history · ctrl+r search history · ctrl+g $EDITOR · ctrl+v paste image · ctrl+space record audio
-  / command palette · ? shortcuts · F2 session info · shift+tab cycle permission mode · alt+p switch model · ctrl+o show thinking · ctrl+space record audio
+  / command palette · ? shortcuts · F2 session info · shift+tab cycle permission mode · alt+p switch model · ctrl+o expand details · ctrl+space record audio
   ctrl+c clear input / interrupt / quit`)
 	return b.String()
 }()

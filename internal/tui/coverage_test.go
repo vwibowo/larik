@@ -32,7 +32,6 @@ var panelCoverage = map[string]string{
 var jsonOnly = map[string]string{
 	"tasks":                 "personal task supervision limits",
 	"execution":             "retired configuration ignored by the Bash-only runtime",
-	"verbose":               "superseded by appearance; kept only so old configs keep working",
 	"shell_env_passthrough": "explicit personal access grants for named credentials",
 }
 

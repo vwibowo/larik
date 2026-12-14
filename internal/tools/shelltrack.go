@@ -8,9 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"larik/internal/textutil"
 )
 
 // A shell command can change any file without saying which, so the file
@@ -62,6 +65,39 @@ type shellTrack struct {
 	repo  string               // git top-level directory
 	head  string               // commit the command started from; "" before the first
 	dirty map[string]fileState // repo-relative path -> state before
+	// changed is what finish found, with each file as it was.
+	changed []trackedChange
+}
+
+type trackedChange struct {
+	path   string
+	before fileState
+}
+
+// maxShownChanges bounds the files one command's changes are shown for.
+const maxShownChanges = 20
+
+// shown returns the diffs of the text files finish recorded, by path.
+func (t *shellTrack) shown() []textutil.FileChange {
+	if t == nil {
+		return nil
+	}
+	sort.Slice(t.changed, func(i, j int) bool { return t.changed[i].path < t.changed[j].path })
+	var out []textutil.FileChange
+	for _, c := range t.changed {
+		if len(out) == maxShownChanges {
+			break
+		}
+		now := readState(filepath.Join(t.cwd, c.path), trackFileMax)
+		if c.before.skip || now.skip || bytes.IndexByte(c.before.data, 0) >= 0 || bytes.IndexByte(now.data, 0) >= 0 {
+			continue
+		}
+		hunks := textutil.Hunks(strings.TrimSuffix(string(c.before.data), "\n"), strings.TrimSuffix(string(now.data), "\n"))
+		if len(hunks) > 0 {
+			out = append(out, textutil.FileChange{Path: c.path, Hunks: hunks, Created: !c.before.existed, Deleted: !now.existed})
+		}
+	}
+	return out
 }
 
 // trackShell records what is needed to undo a shell command's changes. It
@@ -136,6 +172,7 @@ func (t *shellTrack) finish(ctx context.Context) int {
 		}
 		if t.env.RecordOriginal(filepath.Join(t.env.Cwd, rel), st.existed, st.data, st.mode) == nil {
 			recorded++
+			t.changed = append(t.changed, trackedChange{path: rel, before: st})
 		}
 	}
 	// Files that were already changed before: compare with the copy taken,

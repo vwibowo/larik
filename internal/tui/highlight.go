@@ -120,7 +120,7 @@ func renderMarked(seg string, col int, spans []textutil.Span, st, strong lipglos
 // words that changed, and dims the rest. Consecutive lines of one side are
 // highlighted together.
 func (m *model) highlightDiff(path, diff string, maxLines int) string {
-	lines := strings.Split(truncateLines(diff, maxLines), "\n")
+	lines := strings.Split(m.clip(diff, maxLines), "\n")
 	for i := range lines {
 		lines[i] = ansi.Truncate(lines[i], m.diffWidth(), "…")
 	}

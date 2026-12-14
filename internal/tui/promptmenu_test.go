@@ -29,7 +29,7 @@ func promptMenuFixture(t *testing.T, width, height int) (*model, string) {
 func promptRow(t *testing.T, m *model, text string) int {
 	t.Helper()
 	for i, l := range m.convLines {
-		if strings.HasPrefix(strings.TrimSpace(plain(l)), "▌ "+text) {
+		if strings.HasPrefix(strings.TrimSpace(plain(l)), "> "+text) {
 			y := i - m.view.YOffset()
 			if y < 0 || y >= m.viewRows {
 				t.Fatalf("prompt %q is on line %d, out of view", text, i)

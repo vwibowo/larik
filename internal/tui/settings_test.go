@@ -124,18 +124,6 @@ func TestConfigPanelPreviewsAndSaves(t *testing.T) {
 func TestConfigPanelToggleAndText(t *testing.T) {
 	m := testModel(t)
 	m.command("/config")
-	selectSetting(t, m, "appearance")
-	m.Update(press(tea.KeyEnter))
-	m.Update(press(tea.KeyDown))
-	m.Update(press(tea.KeyDown))
-	m.Update(press(tea.KeyEnter))
-	if !m.verbose || !m.showThinking || m.opts.Config.Appearance != "verbose" {
-		t.Fatal("verbose appearance should apply")
-	}
-	if !strings.Contains(savedConfig(t, m), `"appearance": "verbose"`) {
-		t.Fatalf("appearance should be saved: %s", savedConfig(t, m))
-	}
-
 	selectSetting(t, m, "language")
 	m.Update(press(tea.KeyEnter))
 	if m.settings.input == nil {
@@ -206,38 +194,15 @@ func TestUndoHistorySetting(t *testing.T) {
 	}
 }
 
-func TestAppearanceCompactGroupsTools(t *testing.T) {
-	m := testModel(t)
-	m.appearance = "compact"
-	e := agent.Event{Kind: agent.EvToolEnd, ToolID: "1", ToolName: "read", Input: []byte("{}"), Output: "a\nb"}
-	if cmd := m.handleEvent(e); cmd != nil {
-		t.Fatal("successful tool cards should be deferred in compact mode")
-	}
-	if !strings.Contains(plain(m.compactToolSummary()), "Finished") || !strings.Contains(plain(m.compactToolSummary()), "read call") {
-		t.Fatalf("summary = %v", m.outputs)
-	}
-}
-
-func TestCompactToolSummaryCountsOnce(t *testing.T) {
-	m := testModel(t)
-	for _, name := range []string{"read", "bash", "bash", "multi_edit", "edit"} {
-		m.compactTools = append(m.compactTools, agent.Event{ToolName: name})
-	}
-	want := "✓ Finished · 5 tools used: 1 read call, 2 bash calls, 2 edit calls"
-	if got := plain(m.compactToolSummary()); got != want {
-		t.Fatalf("summary = %q, want %q", got, want)
-	}
-}
-
-func TestVerboseShowsMoreToolOutput(t *testing.T) {
+func TestExpandedCardShowsFullOutput(t *testing.T) {
 	m := testModel(t)
 	out := strings.Repeat("line\n", 30)
 	ev := agent.Event{Kind: agent.EvToolEnd, ToolName: "bash", Input: []byte(`{"command":"seq 30"}`), Output: out}
 	short := strings.Count(plain(m.renderToolCard(ev)), "line")
-	m.verbose = true
+	m.expanded = true
 	long := strings.Count(plain(m.renderToolCard(ev)), "line")
 	if short >= 10 || long < 30 {
-		t.Fatalf("verbose should show the full output: %d lines normally, %d verbose", short, long)
+		t.Fatalf("expanded should show the full output: %d lines collapsed, %d expanded", short, long)
 	}
 }
 

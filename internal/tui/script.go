@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"larik/internal/agent"
@@ -103,19 +104,32 @@ func scriptMeta(calls int, took time.Duration) string {
 	return meta
 }
 
+// printScriptCard prints a finished script's card. How long it took is
+// settled now, not each time the card is rendered again.
+func (m *model) printScriptCard(e agent.Event, s *scriptRun) tea.Cmd {
+	size := callSize(e)
+	var took time.Duration
+	if s != nil {
+		took = time.Since(s.started)
+		for _, c := range s.calls {
+			size += callSize(c)
+		}
+	}
+	return m.printCard(size, func(m *model) string { return m.renderScriptCard(e, s, took) })
+}
+
 // renderScriptCard is a finished script: its title, the start of its
 // code, the calls it made and what it printed. s is nil when the calls
 // weren't collected; the card then counts them from the output.
-func (m *model) renderScriptCard(e agent.Event, s *scriptRun) string {
+func (m *model) renderScriptCard(e agent.Event, s *scriptRun, took time.Duration) string {
 	bullet := m.toolMark(e.IsError)
 	out, calls, _ := scriptResult(m.shortPaths(e.Output))
-	var took time.Duration
 	if s != nil {
-		calls, took = len(s.calls), time.Since(s.started)
+		calls = len(s.calls)
 	}
 	head := bullet + " " + m.toolHead(e.ToolName, e.Input) +
 		m.st.dim.Render(scriptMeta(calls, took))
-	if e.Agent != "" { // a subagent's script stays one line, like its other calls
+	if e.Agent != "" && !m.expanded { // a subagent's script stays one line, like its other calls
 		return prefixLines(head, "  ↳ ", "    ") + m.st.dim.Render("  ("+e.Agent+")")
 	}
 
@@ -131,13 +145,13 @@ func (m *model) renderScriptCard(e agent.Event, s *scriptRun) string {
 		if e.IsError {
 			style = m.st.err
 		}
-		lines = append(lines, prefixLines(style.Render(truncateLines(out, m.lines(6))), "  ⎿ ", "    "))
+		lines = append(lines, prefixLines(style.Render(m.clip(out, m.lines(6))), "  ⎿ ", "    "))
 	}
 	return strings.Join(lines, "\n")
 }
 
 // scriptPreview is the start of a script's code: a few lines, all of
-// them in verbose mode.
+// them when expanded.
 func (m *model) scriptPreview(input []byte) []string {
 	var in struct{ Code string }
 	_ = json.Unmarshal(input, &in)
@@ -152,8 +166,8 @@ func (m *model) scriptPreview(input []byte) []string {
 		code = code[1:]
 	}
 	limit := 3
-	if m.verbose {
-		limit = m.lines(30)
+	if m.expanded {
+		limit = m.lines(limit)
 	}
 	width := 100
 	if m.width > 0 {
@@ -172,7 +186,7 @@ func (m *model) scriptPreview(input []byte) []string {
 
 // scriptCallLines lists a script's calls under its code. A call shows its
 // body only when it says something the title doesn't: an edit's diff, an
-// error or diagnostics (every body in verbose mode). Runs of calls to the
+// error or diagnostics (every body when expanded). Runs of calls to the
 // same tool without a body collapse into one line.
 func (m *model) scriptCallLines(calls []agent.Event) []string {
 	type entry struct {
@@ -184,7 +198,7 @@ func (m *model) scriptCallLines(calls []agent.Event) []string {
 	for _, c := range calls {
 		c.Output, c.Display = m.shortPaths(c.Output), m.shortPaths(c.Display)
 		var body string
-		if m.verbose || c.IsError || c.Display != "" || c.ToolName == "write" || diagnosticLines(c.Output) != "" {
+		if m.expanded || c.IsError || c.Display != "" || c.ToolName == "write" || diagnosticLines(c.Output) != "" {
 			body = m.toolBody(c)
 		}
 		if n := len(entries); body == "" && n > 0 && entries[n-1].body == "" && entries[n-1].e.ToolName == c.ToolName && !entries[n-1].e.IsError {
@@ -194,7 +208,7 @@ func (m *model) scriptCallLines(calls []agent.Event) []string {
 		entries = append(entries, &entry{e: c, body: body})
 	}
 	limit := len(entries)
-	if !m.verbose {
+	if !m.expanded {
 		limit = min(limit, m.lines(8))
 	}
 	var lines []string

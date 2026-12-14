@@ -218,6 +218,7 @@ func (m *model) open(o app.Options, label, prefill string) tea.Cmd {
 	m.promptMenu, m.promptCount = nil, 0
 	m.resetConversation()
 	m.opts.Agent, m.opts.Hooks, m.opts.History = s.Agent, s.Hooks, s.History
+	m.opts.HistoryTimes = s.HistoryTimes
 	m.perm, m.permQueue, m.bgReplies, m.queue = nil, nil, nil, nil
 	m.taskCalls = nil
 	m.lastReply = lastReply(s.History)

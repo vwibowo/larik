@@ -9,7 +9,7 @@ import (
 var tips = []string{
 	"shift+tab cycles the permission mode; /mode shows them all",
 	"alt+p switches model and effort without leaving the prompt",
-	"ctrl+o shows the model's thinking in full",
+	"ctrl+o shows tool output and thinking in full",
 	"enter during a turn queues a follow-up for when it ends",
 	"/rewind branches off an earlier prompt so you can redo it",
 	"/fork continues this conversation in a new session",

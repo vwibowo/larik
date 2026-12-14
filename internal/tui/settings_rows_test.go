@@ -198,7 +198,7 @@ func TestDefaultsAreStoredAsNoSetting(t *testing.T) {
 	m := testModel(t)
 	for key, def := range map[string]string{
 		"max_turns": "200", "stall_timeout": "default",
-		"debug_retention_days": "14", "theme": "auto", "appearance": "default",
+		"debug_retention_days": "14", "theme": "auto",
 	} {
 		if _, _, err := m.saveSetting(key, def); err != nil {
 			t.Fatalf("%s=%s: %v", key, def, err)

@@ -110,11 +110,6 @@ type Config struct {
 	// ProgressUpdates asks a model that has worked silently for a while
 	// for a one-line status update. Nil means on.
 	ProgressUpdates *bool `json:"progress_updates,omitempty"`
-	// Appearance controls how much tool activity the TUI displays.
-	Appearance string `json:"appearance,omitempty"`
-	// Verbose is the deprecated switch for full tool output and thinking.
-	// Load turns it into Appearance when no appearance is set.
-	Verbose *bool `json:"verbose,omitempty"`
 	// InlineImages shows images tools return in the conversation, in
 	// terminals known to draw them. Nil means on.
 	InlineImages *bool `json:"inline_images,omitempty"`
@@ -370,9 +365,6 @@ func load(cwd string, personalOnly bool) (*Config, error) {
 			return nil, err
 		}
 	}
-	if cfg.Appearance == "" && cfg.Verbose != nil {
-		cfg.Appearance = map[bool]string{true: "verbose", false: "default"}[*cfg.Verbose]
-	}
 	for id, m := range cfg.Models {
 		m.ID = id
 		llm.SetCatalogEntry(id, m)
@@ -623,14 +615,7 @@ func (c *Config) merge(path string, trusted bool) error {
 			return fmt.Errorf("%s: animations must be on, reduced, or off", path)
 		}
 	}
-	if o.Appearance != "" {
-		if o.Appearance == "compact" || o.Appearance == "default" || o.Appearance == "verbose" {
-			c.Appearance = o.Appearance
-		} else if trusted {
-			return fmt.Errorf("%s: appearance must be compact, default, or verbose", path)
-		}
-	}
-	for _, b := range []struct{ dst, src **bool }{{&c.AutoCompact, &o.AutoCompact}, {&c.ProgressUpdates, &o.ProgressUpdates}, {&c.Verbose, &o.Verbose}, {&c.InlineImages, &o.InlineImages}, {&c.ProgramStatus, &o.ProgramStatus}, {&c.SpinnerTips, &o.SpinnerTips}, {&c.Mouse, &o.Mouse}} {
+	for _, b := range []struct{ dst, src **bool }{{&c.AutoCompact, &o.AutoCompact}, {&c.ProgressUpdates, &o.ProgressUpdates}, {&c.InlineImages, &o.InlineImages}, {&c.ProgramStatus, &o.ProgramStatus}, {&c.SpinnerTips, &o.SpinnerTips}, {&c.Mouse, &o.Mouse}} {
 		if *b.src != nil {
 			*b.dst = *b.src
 		}

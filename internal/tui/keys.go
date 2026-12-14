@@ -228,9 +228,14 @@ func paren(s string) string {
 	return " (" + s + ")"
 }
 
-// thinkingHint is " · ctrl+o to show" after a collapsed thought.
+// thinkingHint is " · click to show" after a collapsed thought, or the key
+// when the mouse is off.
 func (m *model) thinkingHint() string {
-	if h := m.keyHint(actToggleThinking, "to show"); h != "" {
+	h := "click to show"
+	if !m.mouse {
+		h = m.keyHint(actToggleThinking, "to show")
+	}
+	if h != "" {
 		return m.st.dim.Render(" · " + h)
 	}
 	return ""

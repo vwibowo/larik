@@ -71,10 +71,22 @@ func diffOps(a, b []string) []diffOp {
 // rows in Diff's form, with context. Lines old[OldStart:OldEnd] became
 // new[NewStart:NewEnd].
 type Hunk struct {
-	Text             string
-	OldStart, OldEnd int
-	NewStart, NewEnd int
-	Added, Removed   int
+	Text     string `json:"text"`
+	OldStart int    `json:"old_start"`
+	OldEnd   int    `json:"old_end"`
+	NewStart int    `json:"new_start"`
+	NewEnd   int    `json:"new_end"`
+	Added    int    `json:"added,omitempty"`
+	Removed  int    `json:"removed,omitempty"`
+}
+
+// FileChange is what a tool call did to one file, for display. Path is
+// empty when the call's input already names the file.
+type FileChange struct {
+	Path    string `json:"path,omitempty"`
+	Hunks   []Hunk `json:"hunks"`
+	Created bool   `json:"created,omitempty"`
+	Deleted bool   `json:"deleted,omitempty"`
 }
 
 // Hunks splits the changes from old to new. Changes closer together than

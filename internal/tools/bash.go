@@ -96,7 +96,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 }
 
 // Run ignores description: it is only shown to the user.
-func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
+func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) (res Result) {
 	in, err := decode[struct {
 		Command         string   `json:"command"`
 		Timeout         int      `json:"timeout"`
@@ -204,6 +204,8 @@ func (Bash) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 		runErr = nil // the command itself succeeded
 	}
 	track.finish(ctx)
+	changes := track.shown()
+	defer func() { res.Changes = changes }()
 	if out.err != nil && captureErr == nil {
 		captureErr = out.err
 	}

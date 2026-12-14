@@ -199,3 +199,17 @@ func TestShellTrackingThroughASymlink(t *testing.T) {
 		t.Errorf("clean.txt after undo = %q", got)
 	}
 }
+
+func TestBashReportsWhatItChanged(t *testing.T) {
+	env, _, _ := trackedRepo(t)
+	res := run(t, Bash{}, env, `{"command":"printf 'changed\\n' > clean.txt; printf 'new\\n' > made.txt"}`)
+	if res.IsError || len(res.Changes) != 2 {
+		t.Fatalf("changes = %+v (%s)", res.Changes, res.Content)
+	}
+	if c := res.Changes[0]; c.Path != "clean.txt" || c.Created || len(c.Hunks) != 1 {
+		t.Errorf("edited file: %+v", c)
+	}
+	if c := res.Changes[1]; c.Path != "made.txt" || !c.Created || c.Hunks[0].Added != 1 {
+		t.Errorf("created file: %+v", c)
+	}
+}

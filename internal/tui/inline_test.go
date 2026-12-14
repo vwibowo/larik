@@ -198,13 +198,6 @@ func TestResumedImagesShowInTheConversation(t *testing.T) {
 		t.Fatalf("%d images waiting for the terminal, want 2", len(m.inline.pending))
 	}
 
-	m.resetConversation()
-	m.inline.deletes = nil
-	m.appearance = "compact"
-	m.Update(m.printHistory("resumed")())
-	if shown, _ := imagesInOutputs(m); shown != 1 {
-		t.Fatalf("compact: %d images shown, want only the attached one", shown)
-	}
 }
 
 func TestResumedImagesStopAtWhatIsKept(t *testing.T) {
