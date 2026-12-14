@@ -17,6 +17,7 @@ import (
 	"larik/internal/pathpolicy"
 	"larik/internal/permission"
 	"larik/internal/session"
+	"larik/internal/textutil"
 	"larik/internal/tools"
 	"larik/internal/worktree"
 )
@@ -134,11 +135,11 @@ func (t *Control) Run(ctx context.Context, env *tools.Env, input json.RawMessage
 		if saved != nil {
 			return tools.Result{Content: "Completed writer retained; inspect its diff before integration."}
 		}
-		b, _ := json.Marshal(map[string]any{"ids": []string{in.ID}})
-		if in.ID == "" {
-			b = []byte(`{}`)
+		var ids []string
+		if in.ID != "" {
+			ids = []string{in.ID}
 		}
-		return (WaitTool{}).Run(ctx, env, b)
+		return waitTasks(ctx, parent, ids)
 	case "cancel":
 		if e := parent.StopBackground(in.ID); e != nil {
 			return fail(e)
@@ -265,7 +266,8 @@ func (t *Control) Run(ctx context.Context, env *tools.Env, input json.RawMessage
 		// that goroutine records its result.
 		ready := make(chan struct{})
 		var id string
-		id, e = parent.StartBackground("task: "+in.Kind, func(childCtx context.Context, notify func(agent.Event)) (string, bool) {
+		label := TaskLabel(in.Kind, in.Prompt)
+		id, e = parent.StartBackground(label, func(childCtx context.Context, notify func(agent.Event)) (string, bool) {
 			<-ready
 			select {
 			case t.slots <- struct{}{}:
@@ -296,7 +298,7 @@ func (t *Control) Run(ctx context.Context, env *tools.Env, input json.RawMessage
 				}
 				defer transcript.Close()
 			}
-			child := parent.Spawn(agent.SpawnOptions{Session: transcript, Type: in.Kind, Provider: p, Model: model, System: agent.BuildPrompt(cwd, agent.GitRoot(cwd), t.ConfigDir, t.Trusted != nil && t.Trusted()) + "\nReturn a concise final report to the parent. Do not create commits.", Cwd: cwd, Tools: registry, MaxTurns: maxTurns, ReadOnly: in.Kind == "research"})
+			child := parent.Spawn(agent.SpawnOptions{Session: transcript, Type: in.Kind, Label: label, Provider: p, Model: model, System: agent.BuildPrompt(cwd, agent.GitRoot(cwd), t.ConfigDir, t.Trusted != nil && t.Trusted()) + "\nReturn a concise final report to the parent. Do not create commits.", Cwd: cwd, Tools: registry, MaxTurns: maxTurns, ReadOnly: in.Kind == "research"})
 			var final string
 			failed := false
 			for event := range child.Run(childCtx, in.Prompt) {
@@ -315,7 +317,15 @@ func (t *Control) Run(ctx context.Context, env *tools.Env, input json.RawMessage
 					failed = true
 					final = event.Text
 				case agent.EvPermission, agent.EvNotice, agent.EvToolStart, agent.EvToolEnd:
+					// Name the task and its model, so the user sees whose
+					// call or question this is.
 					event.TaskID = id
+					if event.Agent == "" {
+						event.Agent = label
+					}
+					if event.Model == "" {
+						event.Model = model
+					}
 					notify(event)
 				}
 			}
@@ -343,4 +353,54 @@ func (t *Control) Run(ctx context.Context, env *tools.Env, input json.RawMessage
 	default:
 		return fail(fmt.Errorf("unknown task action"))
 	}
+}
+
+// TaskLabel names a spawned task in the task list, on its children's events
+// and in its notification: its kind and the first line of its prompt,
+// shortened, so parallel tasks of one kind can be told apart.
+func TaskLabel(kind, prompt string) string {
+	if kind == "" {
+		kind = "research"
+	}
+	line := strings.TrimSpace(textutil.FirstLine(prompt))
+	if r := []rune(line); len(r) > 60 {
+		line = strings.TrimSpace(string(r[:59])) + "…"
+	}
+	if line == "" {
+		return kind
+	}
+	return kind + ": " + line
+}
+
+// defaultWait bounds a task wait; results that come later still arrive as
+// notifications.
+const defaultWait = 10 * time.Minute
+
+// waitTasks blocks until the given background jobs (all unfinished ones
+// when ids is empty) finish or defaultWait passes, and reports each one.
+func waitTasks(ctx context.Context, parent *agent.Agent, ids []string) tools.Result {
+	wctx, cancel := context.WithTimeout(ctx, defaultWait)
+	defer cancel()
+	tasks, err := parent.WaitBackground(wctx, ids)
+	if err != nil && len(tasks) == 0 {
+		return tools.Result{Content: err.Error(), IsError: true}
+	}
+	if len(tasks) == 0 {
+		return tools.Result{Content: "No background tasks to wait for."}
+	}
+	var b strings.Builder
+	for i, t := range tasks {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		if t.Status == agent.BgRunning {
+			fmt.Fprintf(&b, "<task id=%q agent=%q status=\"still running\" elapsed=%q/>", t.ID, t.Label, time.Since(t.Started).Round(time.Second))
+			continue
+		}
+		fmt.Fprintf(&b, "<task id=%q agent=%q status=%q>\n%s\n</task>", t.ID, t.Label, t.Status, t.Result)
+	}
+	if ctx.Err() != nil {
+		b.WriteString("\n\n(wait interrupted by user)")
+	}
+	return tools.Result{Content: tools.Truncate(b.String(), tools.MaxOutputBytes*2)}
 }

@@ -442,11 +442,11 @@ func TestAgentsSectionShowsRunningModelsThenRouting(t *testing.T) {
 
 	// Running: one row per subagent, naming the model it runs on.
 	m.handleEvent(agent.Event{Kind: agent.EvToolStart, ToolID: "one", ToolName: "task",
-		Input: []byte(`{"subagent_type":"explore","description":"find UI"}`)})
+		Input: []byte(`{"action":"spawn","prompt":"find UI"}`)})
 	m.handleEvent(agent.Event{Kind: agent.EvToolStart, ToolID: "child", ToolName: "read",
-		Agent: "explore: find UI · haiku-4-5", Model: "haiku-4-5", Input: []byte(`{"path":"view.go"}`)})
+		Agent: "research: find UI", Model: "haiku-4-5", Input: []byte(`{"path":"view.go"}`)})
 	busy := plain(m.sessionSidebar(44, 24))
-	for _, want := range []string{"1 running", "explore: find UI", "haiku-4-5"} {
+	for _, want := range []string{"1 running", "research: find UI", "haiku-4-5"} {
 		if !strings.Contains(busy, want) {
 			t.Errorf("busy sidebar lacks %q: %q", want, busy)
 		}
@@ -457,7 +457,7 @@ func TestAgentsSectionShowsRunningModelsThenRouting(t *testing.T) {
 
 	// A role that inherits runs on the main model, which is what to show.
 	m.taskModels = nil
-	if got := plain(m.sessionSidebar(44, 24)); !strings.Contains(got, "explore: find UI") || !strings.Contains(got, " m ") {
+	if got := plain(m.sessionSidebar(44, 24)); !strings.Contains(got, "research: find UI") || !strings.Contains(got, " m ") {
 		t.Errorf("an inherited role should show the main model: %q", got)
 	}
 }
@@ -522,9 +522,9 @@ func TestSidebarRowsNeverWrap(t *testing.T) {
 	}
 
 	m.handleEvent(agent.Event{Kind: agent.EvToolStart, ToolID: "one", ToolName: "task",
-		Input: []byte(`{"subagent_type":"explore","description":"track down why the sidebar layout wraps"}`)})
+		Input: []byte(`{"action":"spawn","prompt":"track down why the sidebar layout wraps"}`)})
 	m.handleEvent(agent.Event{Kind: agent.EvToolStart, ToolID: "child", ToolName: "read",
-		Agent: "explore: track down why the sidebar layout wraps", Model: "nvidia-nim/nvidia/nemotron-3.5-lightning",
+		Agent: "research: track down why the sidebar layout wraps", Model: "nvidia-nim/nvidia/nemotron-3.5-lightning",
 		Input: []byte(`{"path":"view.go"}`)})
 	for _, width := range []int{25, 39} {
 		check(width, "running")
@@ -830,25 +830,48 @@ func TestParallelSubagentRowsTrackActivity(t *testing.T) {
 	m := testModel(t)
 	m.setWidth(90)
 	m.height, m.running = 24, true
-	first := []byte(`{"subagent_type":"explore","description":"find UI"}`)
-	second := []byte(`{"subagent_type":"general-purpose","description":"write tests"}`)
-	m.handleEvent(agent.Event{Kind: agent.EvToolStart, ToolID: "one", ToolName: "task", Input: first})
-	m.handleEvent(agent.Event{Kind: agent.EvToolStart, ToolID: "two", ToolName: "task", Input: second})
-	m.handleEvent(agent.Event{Kind: agent.EvToolStart, ToolID: "child", ToolName: "read", Agent: "explore: find UI", Model: "haiku-4-5", Input: []byte(`{"path":"view.go"}`)})
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	for _, label := range []string{"research: find UI", "build: write tests"} {
+		if _, err := m.agent.StartBackground(label, func(ctx context.Context, _ func(agent.Event)) (string, bool) {
+			select {
+			case <-stop:
+			case <-ctx.Done():
+			}
+			return "done", false
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The spawn call has returned; the jobs alone keep the rows.
+	spawn := []byte(`{"action":"spawn","prompt":"find UI"}`)
+	m.handleEvent(agent.Event{Kind: agent.EvToolStart, ToolID: "one", ToolName: "task", Input: spawn})
+	m.handleEvent(agent.Event{Kind: agent.EvToolEnd, ToolID: "one", ToolName: "task", Input: spawn, Output: "Started bg-1"})
+	m.handleEvent(agent.Event{Kind: agent.EvToolStart, ToolID: "child", ToolName: "read", Agent: "research: find UI", Model: "haiku-4-5", Input: []byte(`{"path":"view.go"}`)})
 	view := plain(m.liveView())
 	// The row names the model each subagent runs on; one inherits the main model.
-	for _, want := range []string{"Subagents (2 running)", "explore: find UI · haiku-4-5", "general-purpose: write tests · m", "read(view.go)", "0 tools"} {
+	for _, want := range []string{"Subagents (2 running)", "research: find UI · haiku-4-5", "build: write tests · m", "read(view.go)", "0 tools"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("missing %q in %q", want, view)
 		}
 	}
-	m.handleEvent(agent.Event{Kind: agent.EvToolEnd, ToolID: "child", ToolName: "read", Agent: "explore: find UI"})
+	m.handleEvent(agent.Event{Kind: agent.EvToolEnd, ToolID: "child", ToolName: "read", Agent: "research: find UI"})
 	if !strings.Contains(plain(m.liveView()), "1 tool") {
 		t.Fatalf("completed call not counted: %q", plain(m.liveView()))
 	}
-	m.handleEvent(agent.Event{Kind: agent.EvToolEnd, ToolID: "one", ToolName: "task", Input: first})
-	if strings.Contains(plain(m.liveView()), "explore: find UI") || !strings.Contains(plain(m.liveView()), "Subagents (1 running)") {
-		t.Fatalf("finished task not removed: %q", plain(m.liveView()))
+}
+
+func TestTaskCallHeads(t *testing.T) {
+	m := testModel(t)
+	for input, want := range map[string]string{
+		`{"action":"spawn","kind":"build","prompt":"Add tests\nfor the parser"}`: "task › build(Add tests)",
+		`{"action":"spawn","prompt":"Find callers"}`:                             "task › research(Find callers)",
+		`{"action":"wait"}`:             "task › wait(all)",
+		`{"action":"diff","id":"bg-2"}`: "task › diff(bg-2)",
+	} {
+		if got := plain(m.toolHead("task", []byte(input))); !strings.Contains(got, want) {
+			t.Errorf("%s: head = %q, want %q", input, got, want)
+		}
 	}
 }
 

@@ -280,18 +280,6 @@ func (a *App) systemPrompt(addons tools.Addons) string {
 	return system + "\n\n" + agent.DateSection()
 }
 
-// childContext is what subagent prompts share with the main agent's; the
-// task tool adds the skills index for agents that may load skills.
-func (a *App) childContext() string {
-	return agent.SafetySection + "\n\n" + agent.ContextSections(a.Cwd, a.Cfg.ConfigDir, a.Cfg.InstructionsTrusted()) + "\n\n" + agent.DateSection()
-}
-
-// minimalChildContext is childContext without the user's global
-// instructions or the skills index, for roles with `context: "minimal"`.
-func (a *App) minimalChildContext() string {
-	return agent.SafetySection + "\n\n" + agent.MinimalContextSections(a.Cwd, a.Cfg.InstructionsTrusted()) + "\n\n" + agent.DateSection()
-}
-
 // loadTools snapshots the selected add-ons for a fresh context.
 func (a *App) loadTools(ctx context.Context, addons tools.Addons, notify func(string)) *tools.Registry {
 	reg := agent.CoreTools(addons)
@@ -653,28 +641,6 @@ func ParseEffort(s string) (llm.Effort, error) {
 		return llm.Effort(s), nil
 	}
 	return "", errors.New("unknown effort " + s + " (low, medium, high, xhigh, max, default)")
-}
-
-// roles describes the model roles for the task tool, from the current
-// config, so /routing changes apply to the next request.
-func (a *App) roles() []subagent.Role {
-	var out []subagent.Role
-	opts := a.Cfg.Routing().Options
-	for _, name := range providers.RoleNames(a.Cfg) {
-		if name == providers.RoleCompact {
-			continue // not something a subagent runs on
-		}
-		spec, _ := providers.RoleSpec(a.Cfg, name)
-		o := opts[name]
-		out = append(out, subagent.Role{Name: name, Spec: spec, Hint: providers.RoleHints[name], Price: providers.PriceNote(spec), Isolation: o.Isolation, MaxTurns: o.MaxTurns, Context: o.Context})
-	}
-	for _, name := range []string{"opus", "sonnet", "haiku"} {
-		if providers.IsLegacyAlias(a.Cfg, name) {
-			o := opts[name]
-			out = append(out, subagent.Role{Name: name, Legacy: true, Isolation: o.Isolation, MaxTurns: o.MaxTurns, Context: o.Context})
-		}
-	}
-	return out
 }
 
 // compactModel is the model for summarizing the conversation: the

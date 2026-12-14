@@ -15,7 +15,7 @@ type bgResult struct {
 }
 
 // fakeStarter runs background work at once, reporting its result on a
-// channel; stop cancels it as the agent's task_stop would.
+// channel; stop cancels it as task's cancel action would.
 func fakeStarter() (BackgroundStarter, <-chan bgResult, context.CancelFunc) {
 	results := make(chan bgResult, 1)
 	ctx, stop := context.WithCancel(context.Background())

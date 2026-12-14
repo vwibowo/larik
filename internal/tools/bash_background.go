@@ -114,7 +114,7 @@ func (env *Env) runBackground(ctx context.Context, command string, timeout time.
 		return errorf("%v", err)
 	}
 	return Result{Content: fmt.Sprintf("Started %s in the background. Its output so far: %s. You'll get a notification when it exits; "+
-		"if available, task_wait waits for it and task_stop stops it. In a non-interactive run the command stops when the session ends. "+
+		"task with action wait waits for it, and action cancel stops it. In a non-interactive run the command stops when the session ends. "+
 		"Its file changes aren't recorded for /undo.", id, where)}
 }
 

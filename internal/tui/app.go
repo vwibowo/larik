@@ -1491,8 +1491,6 @@ func (m *model) applyEvent(e agent.Event) tea.Cmd {
 				m.taskCalls = make(map[string]int)
 			}
 			m.taskCalls[e.Agent]++
-		} else if e.ToolName == "task" && !taskIsBackground(e.Input) {
-			m.clearTaskCalls(taskLabel(e.Input))
 		}
 
 		if m.appearance != "compact" || e.IsError || e.ToolName == permission.ExitPlanTool {

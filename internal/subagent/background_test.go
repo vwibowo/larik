@@ -2,6 +2,8 @@ package subagent
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -10,7 +12,6 @@ import (
 	"larik/internal/agent"
 	"larik/internal/llm"
 	"larik/internal/permission"
-	"larik/internal/tools"
 )
 
 // bgHarness wires a parent agent whose children block until gate closes.
@@ -19,6 +20,7 @@ type bgHarness struct {
 	fp     *funcProvider
 	a      *agent.Agent
 	gate   chan struct{}
+	dir    string
 	mu     sync.Mutex
 	bgEvts []agent.Event
 	done   chan agent.Event
@@ -29,15 +31,17 @@ func newBG(t *testing.T, mode permission.Mode, parent func(req llm.Request) llm.
 	h.fp = &funcProvider{gate: h.gate}
 	h.fp.respond = func(req llm.Request) llm.Message {
 		if isChild(req) {
-			if strings.Contains(req.Messages[0].Text(), "needs bash") && len(toolResults(req)) == 0 {
-				return llm.Message{Blocks: []llm.Block{use("c1", "bash", `{"command":"sh -c 'touch from-bg.txt'"}`)}}
+			if strings.Contains(req.Messages[0].Text(), "needs bash") {
+				if res := toolResults(req); len(res) > 0 {
+					return text("child saw: " + res[0].Content)
+				}
+				return llm.Message{Blocks: []llm.Block{use("c1", "bash", `{"command":"touch from-bg.txt"}`)}}
 			}
-			return text("child result for: " + req.Messages[0].Text())
+			return text("child result for: " + childPrompt(req))
 		}
 		return parent(req)
 	}
-	h.a, _, _ = newParent(t, h.fp, mode)
-	// Replace the tool set to include the wait/stop tools.
+	h.a, h.dir, _ = newParent(t, h.fp, mode)
 	go func() {
 		for e := range h.a.Background() {
 			if e.Kind == agent.EvPermission {
@@ -75,7 +79,24 @@ func lastUserText(req llm.Request) string {
 }
 
 func startBG(prompt string) llm.Message {
-	return llm.Message{Blocks: []llm.Block{use("p1", "task", `{"description":"bg job","prompt":"`+prompt+`","subagent_type":"general-purpose","run_in_background":true}`)}}
+	return llm.Message{Blocks: []llm.Block{use("p1", "task", `{"action":"spawn","kind":"research","prompt":"`+prompt+`"}`)}}
+}
+
+// childPrompt is the task prompt a child received, without the mode note
+// that may come before it.
+func childPrompt(req llm.Request) string {
+	text := strings.TrimSpace(req.Messages[0].Text())
+	return text[strings.LastIndex(text, "\n")+1:]
+}
+
+// started is the task id in a spawn's result ("Started bg-1").
+func started(t *testing.T, res llm.Block) string {
+	t.Helper()
+	id, ok := strings.CutPrefix(res.Content, "Started ")
+	if !ok {
+		t.Fatalf("spawn result = %q", res.Content)
+	}
+	return id
 }
 
 func TestBackgroundDeliveredWhenIdle(t *testing.T) {
@@ -94,7 +115,7 @@ func TestBackgroundDeliveredWhenIdle(t *testing.T) {
 		t.Fatalf("foreground turn should end while child runs")
 	}
 	reqs := h.fp.parentRequests()
-	if res := toolResults(reqs[len(reqs)-1]); len(res) == 0 || !strings.Contains(res[0].Content, "Started background task bg-1") {
+	if res := toolResults(reqs[len(reqs)-1]); len(res) == 0 || res[0].Content != "Started bg-1" {
 		t.Fatalf("task result = %+v", res)
 	}
 	if h.a.RunningBackground() != 1 {
@@ -116,7 +137,7 @@ func TestBackgroundDeliveredWhenIdle(t *testing.T) {
 	drain(ch, true)
 	reqs = h.fp.parentRequests()
 	last := lastUserText(reqs[len(reqs)-1])
-	if !strings.Contains(last, `<task-notification id="bg-1" agent="general-purpose: bg job" status="completed">`) || !strings.Contains(last, "child result for: research X") {
+	if !strings.Contains(last, `<task-notification id="bg-1" agent="research: research X" status="completed">`) || !strings.Contains(last, "child result for: research X") {
 		t.Fatalf("notification turn prompt:\n%s", last)
 	}
 	if _, ok := h.a.RunNotifications(context.Background()); ok {
@@ -135,7 +156,7 @@ func TestBackgroundInjectedMidTurn(t *testing.T) {
 		case 2: // child still gated: do foreground work, then let it finish
 			close(h.gate)
 			h.waitDone()
-			return llm.Message{Blocks: []llm.Block{use("p2", "glob", `{"pattern":"*"}`)}}
+			return llm.Message{Blocks: []llm.Block{use("p2", "bash", `{"command":"true"}`)}}
 		default:
 			return text("done")
 		}
@@ -151,50 +172,44 @@ func TestBackgroundInjectedMidTurn(t *testing.T) {
 	}
 }
 
-func TestTaskWaitAndStop(t *testing.T) {
+func TestTaskWaitAndCancel(t *testing.T) {
 	h := newBG(t, permission.ModeYolo, nil)
 	step := 0
+	var idA, idB string
 	h.fp.respond = func(req llm.Request) llm.Message {
 		if isChild(req) {
-			return text("child result for: " + req.Messages[0].Text())
+			return text("child result for: " + childPrompt(req))
 		}
 		step++
 		switch step {
 		case 1:
 			return llm.Message{Blocks: []llm.Block{
-				use("p1", "task", `{"description":"a","prompt":"job A","subagent_type":"explore","run_in_background":true}`),
-				use("p2", "task", `{"description":"b","prompt":"job B","subagent_type":"explore","run_in_background":true}`),
+				use("p1", "task", `{"action":"spawn","prompt":"job A"}`),
+				use("p2", "task", `{"action":"spawn","prompt":"job B"}`),
 			}}
-		case 2: // ids follow start order, which is parallel: look them up by label
-			return llm.Message{Blocks: []llm.Block{use("p3", "task_stop", `{"id":"`+idOf(h.a, "explore: b")+`"}`)}}
+		case 2:
+			res := toolResults(req)
+			idA, idB = started(t, res[0]), started(t, res[1])
+			return llm.Message{Blocks: []llm.Block{use("p3", "task", `{"action":"cancel","id":"`+idB+`"}`)}}
 		case 3:
 			go func() { time.Sleep(100 * time.Millisecond); close(h.gate) }()
-			return llm.Message{Blocks: []llm.Block{use("p4", "task_wait", `{"ids":["`+idOf(h.a, "explore: a")+`"]}`)}}
+			return llm.Message{Blocks: []llm.Block{use("p4", "task", `{"action":"wait","id":"`+idA+`"}`)}}
 		default:
 			return text("finished")
 		}
 	}
-	// The parent needs the wait/stop tools in its registry.
-	reg := h.a.Tools()
-	var ts []tools.Tool
-	for _, s := range reg.Specs() {
-		tl, _ := reg.Get(s.Name)
-		ts = append(ts, tl)
-	}
-	h.a.SetTools(tools.NewRegistry(append(ts, WaitTool{}, StopTool{})...))
 
 	drain(h.a.Run(context.Background(), "go"), true)
 	parent := h.fp.parentRequests()
-	idA, idB := idOf(h.a, "explore: a"), idOf(h.a, "explore: b")
-	if res := toolResults(parent[2]); res[0].Content != "Stopped "+idB+"." {
-		t.Errorf("stop = %+v", res)
+	if res := toolResults(parent[2]); res[0].Content != "Cancelled "+idB {
+		t.Errorf("cancel = %+v", res)
 	}
 	wait := toolResults(parent[3])[0].Content
-	if !strings.Contains(wait, `<task id="`+idA+`" agent="explore: a" status="completed">`) || !strings.Contains(wait, "child result for: job A") {
+	if !strings.Contains(wait, `<task id="`+idA+`" agent="research: job A" status="completed">`) || !strings.Contains(wait, "child result for: job A") {
 		t.Errorf("wait = %s", wait)
 	}
 	if n := h.a.PendingNotifications(); n != 0 {
-		t.Errorf("waited-on and stopped tasks must not be re-delivered; pending=%d", n)
+		t.Errorf("waited-on and cancelled tasks must not be re-delivered; pending=%d", n)
 	}
 	statuses := map[string]agent.BgStatus{}
 	for _, tk := range h.a.BackgroundTasks() {
@@ -205,33 +220,69 @@ func TestTaskWaitAndStop(t *testing.T) {
 	}
 }
 
-func TestBackgroundPermissionsAndLimit(t *testing.T) {
+func TestResearchChildCannotWrite(t *testing.T) {
 	h := newBG(t, permission.ModeBuild, func(req llm.Request) llm.Message {
 		if len(toolResults(req)) > 0 {
 			return text("ok")
 		}
 		return startBG("needs bash")
 	})
-	drain(h.a.Run(context.Background(), "go"), false) // foreground denies; background allows
-	id := idOf(h.a, "general-purpose: bg job")
+	drain(h.a.Run(context.Background(), "go"), true)
 	close(h.gate)
 	done := h.waitDone()
-	if done.StopReason != "completed" || done.TaskID != id || done.ToolID != id {
-		t.Fatalf("done = %+v, want task id %q", done, id)
+	if done.StopReason != "completed" || !strings.Contains(done.Output, "child saw:") {
+		t.Fatalf("done = %+v", done)
 	}
+	if _, err := os.Stat(filepath.Join(h.dir, "from-bg.txt")); !os.IsNotExist(err) {
+		t.Fatal("a research child must not write files")
+	}
+	// The child's events carry its task's label and id, so the TUI can put
+	// them on that task's row.
 	h.mu.Lock()
-	asked := false
+	defer h.mu.Unlock()
+	labelled := false
 	for _, e := range h.bgEvts {
-		if e.Kind == agent.EvPermission && e.Agent == "general-purpose: bg job" && e.TaskID == id {
-			asked = true
+		if e.Kind == agent.EvToolEnd && e.ToolName == "bash" {
+			labelled = e.Agent == "research: needs bash" && e.TaskID == done.TaskID
 		}
 	}
-	h.mu.Unlock()
-	if !asked {
-		t.Error("a background child's permission prompt must arrive on Background()")
+	if !labelled {
+		t.Errorf("child bash call should carry the task label and id: %+v", h.bgEvts)
 	}
+}
 
-	// Limit on concurrently running tasks.
+func TestTaskLabel(t *testing.T) {
+	for _, c := range []struct{ kind, prompt, want string }{
+		{"", "Find the parser\nthen report", "research: Find the parser"},
+		{"build", "", "build"},
+		{"build", strings.Repeat("x", 80), "build: " + strings.Repeat("x", 59) + "…"},
+	} {
+		if got := TaskLabel(c.kind, c.prompt); got != c.want {
+			t.Errorf("TaskLabel(%q, %q) = %q, want %q", c.kind, c.prompt, got, c.want)
+		}
+	}
+}
+
+func TestReadOnlyModesCannotSpawnWriters(t *testing.T) {
+	for _, mode := range []permission.Mode{permission.ModePlan, permission.ModeChat} {
+		fp := &funcProvider{}
+		fp.respond = func(req llm.Request) llm.Message {
+			if len(toolResults(req)) > 0 {
+				return text("done")
+			}
+			return llm.Message{Blocks: []llm.Block{use("p1", "task", `{"action":"spawn","kind":"build","prompt":"edit"}`)}}
+		}
+		a, _, _ := newParent(t, fp, mode)
+		drain(a.Run(context.Background(), "go"), true)
+		reqs := fp.requests()
+		if res := toolResults(reqs[len(reqs)-1]); len(res) != 1 || !res[0].IsError || !strings.Contains(res[0].Content, "cannot spawn writers") {
+			t.Errorf("%s: spawn build = %+v", mode, res)
+		}
+	}
+}
+
+func TestBackgroundLimit(t *testing.T) {
+	h := newBG(t, permission.ModeYolo, func(llm.Request) llm.Message { return text("idle") })
 	block := make(chan struct{})
 	defer close(block)
 	for i := 0; i < agent.MaxBackground; i++ {

@@ -758,25 +758,15 @@ func (m *model) liveView(widths ...int) string {
 	return strings.Join(b, "\n")
 }
 
-// taskLabel matches the label used when the task tool forwards child events.
-func taskLabel(input []byte) string {
-	var in struct {
-		Type        string `json:"subagent_type"`
-		Description string `json:"description"`
-	}
+// taskSpawn reports whether a task call starts a subagent, and the label
+// its job and its children's events carry.
+func taskSpawn(input []byte) (string, bool) {
+	var in struct{ Action, Kind, Prompt string }
 	_ = json.Unmarshal(input, &in)
-	if in.Description != "" {
-		return in.Type + ": " + strings.TrimSpace(in.Description)
+	if in.Action != "spawn" {
+		return "", false
 	}
-	return in.Type
-}
-
-func taskIsBackground(input []byte) bool {
-	var in struct {
-		Background bool `json:"background"`
-	}
-	_ = json.Unmarshal(input, &in)
-	return in.Background
+	return subagent.TaskLabel(in.Kind, in.Prompt), true
 }
 
 func taskMatches(label, child string) bool {
@@ -813,8 +803,8 @@ type runningTask struct {
 	started   time.Time
 }
 
-// runningTasks lists the subagents at work: foreground task calls plus
-// background tasks, without counting a background task twice.
+// runningTasks lists the subagents at work: background jobs, plus spawn
+// calls whose job has not been listed yet, without counting one twice.
 func (m *model) runningTasks() []runningTask {
 	var running []runningTask
 	background := m.agent.BackgroundTasks()
@@ -822,17 +812,17 @@ func (m *model) runningTasks() []runningTask {
 		if t.name != "task" {
 			continue
 		}
-		label := taskLabel(t.input)
-		if taskIsBackground(t.input) {
-			found := false
-			for _, bg := range background {
-				found = found || bg.Label == label && bg.Status == agent.BgRunning
-			}
-			if found {
-				continue
-			}
+		label, ok := taskSpawn(t.input)
+		if !ok {
+			continue
 		}
-		running = append(running, runningTask{label: label, started: t.started})
+		found := false
+		for _, bg := range background {
+			found = found || bg.Label == label && bg.Status == agent.BgRunning
+		}
+		if !found {
+			running = append(running, runningTask{label: label, started: t.started})
+		}
 	}
 	for _, bg := range background {
 		if bg.Status == agent.BgRunning {
@@ -1525,13 +1515,6 @@ func (m *model) renderToolCard(e agent.Event) string {
 		return m.renderScriptCard(e, nil)
 	}
 	head := m.toolMark(e.IsError) + " " + m.toolHead(e.ToolName, e.Input)
-	// Name the model a finished top-level task ran on; nested events already
-	// carry it in their subagent label.
-	if e.Agent == "" && e.ToolName == "task" {
-		if model := m.taskModel(taskLabel(e.Input)); model != "" {
-			head += m.st.dim.Render("  " + model)
-		}
-	}
 	e.Output, e.Display = m.shortPaths(e.Output), m.shortPaths(e.Display)
 	card := head
 	if c := m.bashCommandLine(e.ToolName, e.Input, "  "); c != "" && e.Agent == "" {
@@ -1716,24 +1699,20 @@ func toolTitle(name string, input []byte, shorten func(string) string) string {
 			arg = q
 		}
 	case "task":
-		name = "task › " + str(in["subagent_type"])
-		arg = str(in["description"])
-		if bg, _ := in["background"].(bool); bg {
-			arg += " ⧗"
-		}
-	case "task_wait":
-		if ids, ok := in["ids"].([]any); ok {
-			for i, id := range ids {
-				if i > 0 {
-					arg += ", "
-				}
-				arg += fmt.Sprint(id)
+		action := str(in["action"])
+		name = "task › " + action
+		arg = str(in["id"])
+		switch {
+		case action == "spawn":
+			kind := str(in["kind"])
+			if kind == "" {
+				kind = "research"
 			}
-		} else {
+			name = "task › " + kind
+			arg = textutil.FirstLine(str(in["prompt"]))
+		case action == "wait" && arg == "":
 			arg = "all"
 		}
-	case "task_stop":
-		arg = str(in["id"])
 	case permission.AskUserTool:
 		name = "ask"
 		arg = agent.QuestionOf(input)

@@ -38,9 +38,6 @@ func TestUntrustedFolderStaysOutOfThePrompt(t *testing.T) {
 	if got := strings.Join(a.UntrustedContent(), ", "); got != "AGENTS.md, 1 project skill(s)" {
 		t.Fatalf("UntrustedContent = %q", got)
 	}
-	if !strings.Contains(a.childContext(), "<env>") || strings.Contains(a.childContext(), "make deploy") {
-		t.Fatal("subagent context should leave the untrusted file out too")
-	}
 
 	a.TrustProjectOnce()
 	got := a.systemPrompt(addons)
