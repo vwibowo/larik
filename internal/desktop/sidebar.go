@@ -44,14 +44,14 @@ func (a *App) sidebarExpanded(t *Tab) *bool {
 	return &open
 }
 
-// sidebarView sits beneath the window controls. Its transparent list lets
-// the window's sidebar material show through when the platform supports it.
+// sidebarView is a card like the panes', left of them under the title bar.
+// Its list is transparent, over the card's face.
 func (a *App) sidebarView(c *ui.Context, k *colors) {
-	side := ui.Column(c.Key("desktop-sidebar")).Fill().MinWidth(0).MinHeight(0).Background(ui.Transparent)
+	side := ui.Column(c.Key("desktop-sidebar")).Fill().MinWidth(0).MinHeight(0)
+	styleCard(c, k, side, k.cardBorder)
 	side.Children(func() {
-		ui.Box(c).Height(titleH).Shrink(0).DragWindow()
 		var search ui.Element
-		ui.Row(c).FillWidth().Padding(6, 10, 10, 10).Children(func() {
+		ui.Row(c).FillWidth().Padding(10, 10, 10, 10).Children(func() {
 			search = ui.SearchField(c.Key("sidebar-search"), &a.sidebarSearch).
 				FillWidth().Height(30).Label("Search tabs and panes").Placeholder("Search tabs and panes").
 				OnShortcut(0, ui.KeyEscape, func() { a.sidebarSearch = "" })

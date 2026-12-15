@@ -38,17 +38,65 @@ func TestSidebarMaterialAndOpaqueFallback(t *testing.T) {
 	if got := alpha(100, 550); got != 255 {
 		t.Fatalf("fallback sidebar alpha = %d, want opaque", got)
 	}
-	for _, point := range [][2]int{{100, 550}, {600, 550}} {
+	// The canvas shows above the cards, clear of their shadows, and where there
+	// are no panes; the card itself is white, like a pane's.
+	for _, point := range [][2]int{{2, 2}, {600, 550}} {
 		if got := tt.Image().RGBAAt(point[0], point[1]); got != (color.RGBA{R: 245, G: 245, B: 247, A: 255}) {
 			t.Fatalf("light opaque Desktop at %v = %v, want soft gray", point, got)
 		}
+	}
+	if got := tt.Image().RGBAAt(100, 550); got != (color.RGBA{R: 255, G: 255, B: 255, A: 255}) {
+		t.Fatalf("light opaque sidebar card = %v, want white", got)
 	}
 	tt.SetDark(true)
 	if got := alpha(100, 550); got != 255 {
 		t.Fatalf("dark fallback sidebar alpha = %d, want opaque", got)
 	}
-	if got := tt.Image().RGBAAt(100, 550); got != (color.RGBA{R: 24, G: 24, B: 27, A: 255}) {
+	if got := tt.Image().RGBAAt(2, 2); got != (color.RGBA{R: 24, G: 24, B: 27, A: 255}) {
 		t.Fatalf("dark opaque Desktop = %v, want existing dark canvas", got)
+	}
+}
+
+// The title bar runs the window's width; the sidebar is a card under it,
+// left of the panes, with the divider in the gap between them.
+func TestSidebarCardUnderFullWidthTitleBar(t *testing.T) {
+	sidebarTestPrefs(t)
+	a := &App{}
+	a.newTab(t.TempDir())
+	tt := ui.NewTester(a.view, 1100, 600)
+	toggle, ok := tt.Find("Hide Sidebar")
+	if !ok {
+		t.Fatal("missing sidebar toggle")
+	}
+	search, ok := tt.Find("Search tabs and panes")
+	if !ok {
+		t.Fatal("missing sidebar search")
+	}
+	if toggle.X+toggle.W > gap+defaultSidebarWidth || toggle.Y+toggle.H > titleH {
+		t.Fatalf("toggle %v should sit in the title bar over the sidebar", toggle)
+	}
+	if search.Y < titleH || search.X < gap {
+		t.Fatalf("sidebar search %v should sit in a card under the title bar", search)
+	}
+	divider, ok := tt.Find("Divider")
+	pane := a.tab().Focus.bounds
+	if !ok || divider.X != gap+defaultSidebarWidth || pane.X != divider.X+divider.W || pane.Y != divider.Y {
+		t.Fatalf("divider %v should sit in the gap left of the pane %v", divider, pane)
+	}
+
+	// Hovered, the divider shows the panes' grip at its middle, and no
+	// accent line along it.
+	tt.SetVibrancy(false)
+	midX, midY := int(divider.X+divider.W/2), int(divider.Y+divider.H/2)
+	before := tt.Image().RGBAAt(midX, midY)
+	tt.Move(float32(midX), float32(midY))
+	tt.Frame()
+	if got := tt.Image().RGBAAt(midX, midY); got == before {
+		t.Fatal("hovered divider shows no grip")
+	}
+	accent := ui.LightTheme().Accent
+	if got := tt.Image().RGBAAt(midX, int(divider.Y)+40); got.R == accent.R && got.G == accent.G && got.B == accent.B {
+		t.Fatal("hovered divider draws an accent line")
 	}
 }
 
@@ -67,8 +115,11 @@ func TestLightOpaquePaneCard(t *testing.T) {
 	if got := tt.Image().RGBAAt(int(r.X+20), int(r.Y+70)); got != (color.RGBA{R: 255, G: 255, B: 255, A: 255}) {
 		t.Fatalf("light opaque pane = %v, want white", got)
 	}
-	if got := tt.Image().RGBAAt(100, 550); got != (color.RGBA{R: 245, G: 245, B: 247, A: 255}) {
-		t.Fatalf("light opaque sidebar = %v, want soft gray", got)
+	if got := tt.Image().RGBAAt(100, 550); got != (color.RGBA{R: 255, G: 255, B: 255, A: 255}) {
+		t.Fatalf("light opaque sidebar card = %v, want white", got)
+	}
+	if got := tt.Image().RGBAAt(2, 2); got != (color.RGBA{R: 245, G: 245, B: 247, A: 255}) {
+		t.Fatalf("light opaque canvas = %v, want soft gray", got)
 	}
 }
 
@@ -170,7 +221,7 @@ func TestSidebarHighlightsOnlyFocusedPane(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing sidebar row %q", label)
 		}
-		pixel := tt.Image().RGBAAt(18, int(r.Y+r.H/2))
+		pixel := tt.Image().RGBAAt(gap+19, int(r.Y+r.H/2)) // in the row, left of its text
 		return [4]uint8{pixel.R, pixel.G, pixel.B, pixel.A}
 	}
 	alpha, beta, page := background("Alpha"), background("Beta"), background("Beta Page")
@@ -284,14 +335,15 @@ func TestSidebarResizePersists(t *testing.T) {
 	if prefs.SidebarWidth != defaultSidebarWidth {
 		t.Fatalf("default width = %v", prefs.SidebarWidth)
 	}
-	tt.Press(defaultSidebarWidth, 280)
-	tt.Move(270, 280)
-	tt.Release(270, 280)
+	// The divider is the gap right of the sidebar card.
+	tt.Press(gap+defaultSidebarWidth+gap/2, 280)
+	tt.Move(gap+270+gap/2, 280)
+	tt.Release(gap+270+gap/2, 280)
 	if prefs.SidebarWidth < 250 || prefs.SidebarWidth > 290 {
 		t.Fatalf("dragged width = %v", prefs.SidebarWidth)
 	}
 	previous := prefs.SidebarWidth
-	tt.ClickAt(previous, 280)
+	tt.ClickAt(gap+previous+gap/2, 280)
 	tt.Key(0, ui.KeyRight)
 	if prefs.SidebarWidth <= previous {
 		t.Fatalf("keyboard resize did not move divider: before %v, after %v", previous, prefs.SidebarWidth)
@@ -312,12 +364,12 @@ func TestSidebarResizePersists(t *testing.T) {
 	prefs.SidebarWidth = sidebarMaxWidth
 	tt.Frame()
 	divider, ok := tt.Find("Divider")
-	if !ok || divider.X < 278 || divider.X > 282 || prefs.SidebarWidth != sidebarMaxWidth {
+	if !ok || divider.X < gap+278 || divider.X > gap+282 || prefs.SidebarWidth != sidebarMaxWidth {
 		t.Fatalf("narrow window should only constrain displayed width: divider %v, saved %v", divider.X, prefs.SidebarWidth)
 	}
 	tt.SetSize(1100, 600)
 	divider, ok = tt.Find("Divider")
-	if !ok || divider.X < 318 || divider.X > 322 {
+	if !ok || divider.X < gap+318 || divider.X > gap+322 {
 		t.Fatalf("saved width did not return when widened: divider %v", divider.X)
 	}
 }

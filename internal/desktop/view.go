@@ -33,26 +33,25 @@ func (a *App) view(c *ui.Context) {
 	c.Root().Background(background)
 	windowWidth, _ := c.Size()
 	showSidebar := a.sidebarVisible(windowWidth)
-	mainContent := func() {
-		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
-			a.titleBar(c, k, showSidebar, windowWidth)
-			ui.Column(c).Grow(1).MinHeight(0).Padding(0, gap, gap, gap).Children(func() {
-				if t := a.tab(); t != nil {
-					a.tabContent(c, k, t)
-				}
-			})
+	// The title bar runs the window's width; under it the sidebar, a card
+	// like the panes', sits left of them, the divider in the gap between.
+	ui.Column(c).Fill().MinWidth(0).MinHeight(0).Children(func() {
+		a.titleBar(c, k, showSidebar, windowWidth)
+		ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Padding(0, gap, gap, gap).Children(func() {
+			paneArea := func() {
+				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Children(func() {
+					if t := a.tab(); t != nil {
+						a.tabContent(c, k, t)
+					}
+				})
+			}
+			if !showSidebar {
+				paneArea()
+				return
+			}
+			a.sidebarSplit(c, k, windowWidth, paneArea)
 		})
-	}
-	if showSidebar {
-		width := min(prefs.SidebarWidth, sidebarWidthLimit(windowWidth))
-		split := ui.Split(c, &width, func() { a.sidebarView(c, k) }, mainContent).SplitGap(0).Fill()
-		if split.Changed() {
-			prefs.SidebarWidth = min(max(width, sidebarMinWidth), sidebarWidthLimit(windowWidth))
-			a.sidebarWidthDue = c.Now().Add(350 * time.Millisecond)
-		}
-	} else {
-		mainContent()
-	}
+	})
 	if !a.sidebarWidthDue.IsZero() {
 		if c.Now().Before(a.sidebarWidthDue) {
 			c.After(a.sidebarWidthDue.Sub(c.Now()))
@@ -82,6 +81,45 @@ func (a *App) view(c *ui.Context) {
 	}
 }
 
+// sidebarSplit lays out the sidebar card left of the panes, with a divider
+// in the gap between them drawn as the panes' own: unseen until hovered,
+// then a short grip at its middle. Dragging it, or the arrows once it has
+// the focus, resizes the sidebar; a double click puts back the default.
+func (a *App) sidebarSplit(c *ui.Context, k *colors, windowWidth float32, paneArea func()) {
+	limit := sidebarWidthLimit(windowWidth)
+	width := min(prefs.SidebarWidth, limit)
+	set := func(w float32) {
+		w = min(max(w, sidebarMinWidth), limit)
+		if w == width {
+			return
+		}
+		width, prefs.SidebarWidth = w, w
+		a.sidebarWidthDue = c.Now().Add(350 * time.Millisecond)
+		a.changed() // the sidebar, built already, takes it in the next frame
+	}
+	ui.Row(c.Key("sidebar-split")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		ui.Box(c.Key("sidebar-slot")).Width(width).Shrink(0).MinHeight(0).Children(func() {
+			a.sidebarView(c, k)
+		})
+		div := ui.Box(c.Key("sidebar-divider")).Width(gap).Shrink(0).Cursor(ui.CursorResizeColumn).
+			Role(ui.RoleSplitter).Label("Divider").Focusable().FocusRing(false).
+			OnShortcut(0, ui.KeyLeft, func() { set(width - 10) }).
+			OnShortcut(0, ui.KeyRight, func() { set(width + 10) })
+		if dx, _, ok := div.Dragged(); ok {
+			set(width + dx)
+		}
+		if div.DoubleClicked() {
+			set(defaultSidebarWidth)
+		}
+		if div.Hovered() || div.Dragging() || div.Pressed() || div.Focused() {
+			div.Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(ui.Rect{X: r.X + r.W/2 - 1.5, Y: r.Y + r.H/2 - 18, W: 3, H: 36}, k.iconMuted.Alpha(0.6), 1.5)
+			})
+		}
+		paneArea()
+	})
+}
+
 // ownControls tells that the title bar draws the window's controls: on
 // Windows, whose own would look like none of the rest of it.
 var ownControls = runtime.GOOS == "windows"
@@ -91,9 +129,8 @@ var ownControls = runtime.GOOS == "windows"
 func (a *App) titleBar(c *ui.Context, k *colors, sidebarShown bool, windowWidth float32) {
 	bar := c.TitleBar()
 	left := float32(12)
-	if !sidebarShown && bar.Left > 0 {
-		left = bar.Left
-		left += 14
+	if bar.Left > 0 {
+		left = bar.Left + 14 // past the window's controls
 	}
 	ui.Row(c).Height(titleH).Padding(0, max(bar.Right, 10), 0, left).Gap(14).AlignItems(ui.Center).DragWindow().Children(func() {
 		a.sidebarToggle(c, k, sidebarShown, windowWidth)
@@ -272,22 +309,31 @@ func (a *App) node(c *ui.Context, k *colors, t *Tab, n *Node) ui.Element {
 	return box
 }
 
-// paneCard draws a pane: a card with a header over its picker or terminal.
-func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
-	card := ui.Column(c.Key(p.ID)).Radius(cardR).Clip().MinWidth(0).MinHeight(0)
-	fill, border := k.card, a.paneBorder(k, t, p)
-	contentOpacity := float32(fill.A) / 255
+// styleCard gives a card the panes' face: their fill, border, corners and
+// shadow. border is its own, except a plain one in light opaque windows,
+// which takes the theme's. It returns the opacity of the card's fill, for
+// content that paints its own background.
+func styleCard(c *ui.Context, k *colors, card ui.Element, border ui.Color) float32 {
+	fill := k.card
+	opacity := float32(fill.A) / 255
 	if c.Vibrancy() {
 		fill = ui.Transparent
 	} else if !c.Theme().Dark {
-		fill, contentOpacity = ui.Hex("#ffffff"), 1
+		fill, opacity = ui.Hex("#ffffff"), 1
 		if border != k.focusBorder && border != k.attention {
 			border = c.Theme().Border
 		}
 	}
-	card.Background(fill).Border(1.5, border).
+	card.Radius(cardR).Clip().Background(fill).Border(1.5, border).
 		Shadow(0, 1, 2, 0, k.shadow).
 		Shadow(0, 6, 22, -2, k.shadow)
+	return opacity
+}
+
+// paneCard draws a pane: a card with a header over its picker or terminal.
+func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
+	card := ui.Column(c.Key(p.ID)).Radius(cardR).Clip().MinWidth(0).MinHeight(0)
+	contentOpacity := styleCard(c, k, card, a.paneBorder(k, t, p))
 	hovered := card.Hovered()
 	// The whole card accepts pane moves, so native and plugin content does
 	// not need to know about the host's split tree.
