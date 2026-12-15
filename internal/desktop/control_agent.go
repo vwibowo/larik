@@ -21,6 +21,19 @@ type controlledPane struct {
 	Dir  string `json:"dir,omitempty"`
 	URL  string `json:"url,omitempty"`
 	SID  string `json:"session,omitempty"`
+	// Status is what programs in a terminal pane report as OSC 7501;
+	// Attention tells that the pane has something for the user that they
+	// have not looked at, or a program waits for them.
+	Status    *controlledStatus `json:"status,omitempty"`
+	Attention bool              `json:"attention,omitempty"`
+}
+
+type controlledStatus struct {
+	State string `json:"state"`
+	Kind  string `json:"kind,omitempty"`
+	App   string `json:"app,omitempty"`
+	Title string `json:"title,omitempty"`
+	Msg   string `json:"msg,omitempty"`
 }
 
 func paneKind(p *Pane) string {
@@ -41,6 +54,10 @@ func paneInfo(p *Pane) controlledPane {
 	if p.browserState() != nil {
 		info.URL = p.browserState().URL
 	}
+	if r, ok := p.agentStatus(); ok {
+		info.Status = &controlledStatus{State: string(r.State), Kind: string(r.Kind), App: r.App, Title: r.Title, Msg: r.Msg}
+	}
+	info.Attention = p.attention || p.blocked()
 	return info
 }
 

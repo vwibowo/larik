@@ -119,6 +119,9 @@ func (a *App) sidebarView(c *ui.Context, k *colors) {
 							*open = !*open
 						}
 						a.tiles(c, k, t).Absolute().Start(28).Top(6)
+						if n := a.tabAttention(t); n > 0 {
+							attentionMark(c, k, n, 10)
+						}
 					})
 					row.ContextMenu(func(m *ui.Menu) { a.tabMenu(m, t) })
 					if !*open && query == "" {
@@ -146,6 +149,9 @@ func (a *App) sidebarView(c *ui.Context, k *colors) {
 							item.TextColor(k.text)
 						}
 						item.Children(func() {
+							if a.needsYou(p) {
+								attentionMark(c, k, 1, 10)
+							}
 							ui.Box(c).Absolute().Start(35).Top(5).Size(tileW+2, tileH+4).Draw(func(painter *ui.Painter, r ui.Rect) {
 								drawTile(painter, k, ui.Rect{X: r.X + 1, Y: r.Y + 2, W: tileW, H: tileH}, paneProgram(p), true)
 							})

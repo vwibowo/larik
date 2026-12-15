@@ -68,9 +68,14 @@ type SessionInfo struct {
 	Bells      int       `json:"bells"`
 	Exited     bool      `json:"exited"`
 	ExitCode   int       `json:"exitCode"`
-	Attached   int       `json:"attached"`
-	Cols       int       `json:"cols"`
-	Rows       int       `json:"rows"`
+	// Status is what programs in the session reported as OSC 7501, and
+	// StatusTracked tells that this server keeps them: a server that was
+	// built before it, which keeps running across rebuilds, says neither.
+	Status        []ProgramStatus `json:"status,omitempty"`
+	StatusTracked bool            `json:"statusTracked,omitempty"`
+	Attached      int             `json:"attached"`
+	Cols          int             `json:"cols"`
+	Rows          int             `json:"rows"`
 }
 
 // Hello is the server's answer to "hello".

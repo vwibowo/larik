@@ -68,6 +68,14 @@ type Pane struct {
 	// attention marks a pane that rang the bell or whose program finished
 	// while it was out of sight; seen clears it.
 	attention bool
+	// attentionAt is when attention was last raised.
+	attentionAt time.Time
+	// statuses is what programs in the pane report as OSC 7501, from the
+	// session server, or from the pane's own terminal for a server that
+	// predates them; localStatus is what that terminal saw.
+	statuses     []rex.ProgramStatus
+	statusSeeded bool
+	localStatus  map[string]rex.ProgramStatus
 	// bounds is where the pane's card was in the last frame.
 	bounds ui.Rect
 	closed bool
@@ -145,6 +153,7 @@ type App struct {
 	lastSave         time.Time
 	quitting         bool
 	focusedWin       bool
+	badge            int // panes counted on the Dock icon
 	lastSnapshot     string
 	title            string
 	closedBrowser    *savedBrowser
@@ -340,7 +349,11 @@ func (a *App) attach(p *Pane, cols, rows int) {
 				title = "Larik Desktop"
 			}
 			mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body}).Show()
+			update(func() { a.ring(p) })
 		},
+		OnStatus: func(payload string) { update(func() { a.localStatusPayload(p, payload) }) },
+		OnPrompt: func() { update(func() { a.localStatusEnd(p, false) }) },
+		OnReset:  func() { update(func() { a.localStatusEnd(p, true) }) },
 		OnExit: func(int) {
 			update(func() {
 				if p.closed || a.quitting || p.SID != sid {
@@ -379,6 +392,7 @@ func (nopConn) Close() error                { return nil }
 func (a *App) ring(p *Pane) {
 	if t := a.tab(); t == nil || t.Focus != p || p.Tab != t || !a.focusedWin {
 		p.attention = true
+		p.attentionAt = time.Now()
 	}
 }
 
@@ -720,6 +734,15 @@ func (a *App) toggleZoom() {
 // label returns how a pane names itself: its program, or the title the
 // program set, and the directory it works in.
 func (p *Pane) label() (name, detail string) {
+	name, detail = p.baseLabel()
+	// A program that waits for the user says so where the directory goes.
+	if w := p.waitingText(); w != "" {
+		detail = w
+	}
+	return name, detail
+}
+
+func (p *Pane) baseLabel() (name, detail string) {
 	if p.empty {
 		return "New Pane", shortDir(p.startDir)
 	}
@@ -1127,14 +1150,23 @@ func (a *App) apply(byID map[string]rex.SessionInfo) {
 			}
 			was := p.info
 			p.info = in
+			// A program that reported its own status has said what it
+			// did; the guess below is for those that don't.
+			reported := len(p.statuses) > 0
+			next := in.Status
+			if !in.StatusTracked {
+				next = p.localStatusList()
+			}
+			a.setStatuses(p, next)
 			// A program that ran a while and finished out of sight
 			// asks for attention.
 			if !was.Idle && was.Program != "" && in.Idle && was.Program != in.Program {
 				seen := ti == a.active && t.Focus == p && a.focusedWin
 				if !seen {
 					p.attention = true
+					p.attentionAt = time.Now()
 				}
-				if !a.focusedWin && time.Since(was.LastInput) > 8*time.Second {
+				if !reported && prefs.AgentNotify != agentNotifyOff && !a.focusedWin && time.Since(was.LastInput) > 8*time.Second {
 					prog := programOf(was.Program)
 					n := mygo.NewNotification(mygo.NotificationOptions{
 						Title: prog.Name + " finished",
@@ -1148,6 +1180,7 @@ func (a *App) apply(byID map[string]rex.SessionInfo) {
 			}
 		}
 	}
+	a.syncBadge()
 	if a.saveDue && time.Since(a.lastSave) > time.Second {
 		a.save()
 	}

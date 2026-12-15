@@ -37,6 +37,7 @@ type session struct {
 	vtIn       *io.PipeWriter
 	output     uint64
 	bells      atomic.Int64
+	status     statusBook
 	clients    map[*attached]struct{}
 	lastOutput time.Time
 	lastInput  time.Time
@@ -103,7 +104,15 @@ func newSession(id string, o CreateOptions) (*session, error) {
 	// The emulator's Conn reads nothing, and what it would answer programs
 	// is dropped: the windows' terminals answer them.
 	pr, pw := io.Pipe()
-	vt, err := terminal.New(terminal.Options{Conn: discard{pr}, Scrollback: scrollback, OnBell: func() { s.bells.Add(1) }})
+	vt, err := terminal.New(terminal.Options{
+		Conn: discard{pr}, Scrollback: scrollback,
+		OnBell:   func() { s.bells.Add(1) },
+		OnStatus: func(payload string) { s.status.apply(payload, time.Now()) },
+		// The shell back at its prompt or a full reset ends what a
+		// program said it was doing.
+		OnPrompt: s.status.dropLive,
+		OnReset:  s.status.reset,
+	})
 	if err != nil {
 		p.hangup()
 		return nil, err
@@ -125,6 +134,7 @@ func newSession(id string, o CreateOptions) (*session, error) {
 			p.close()
 			<-read
 		}
+		s.status.dropLive()
 		s.mu.Lock()
 		s.exited, s.code = true, code
 		for a := range s.clients {
@@ -342,7 +352,9 @@ func (s *session) info() SessionInfo {
 	}
 	s.mu.Unlock()
 	in.PID = s.p.pid()
+	in.StatusTracked = true
 	if in.Exited {
+		in.Status = s.status.list(false)
 		return in
 	}
 	fg := s.p.foreground()
@@ -350,6 +362,9 @@ func (s *session) info() SessionInfo {
 		fg = in.PID
 	}
 	in.Idle = fg == in.PID && s.loginShell
+	in.StatusTracked = true
+	// Working and blocked mean something only while their program runs.
+	in.Status = s.status.list(!in.Idle)
 	p := inspect(fg)
 	in.Program, in.Args, in.Dir = p.programName(), p.args, p.dir
 	if in.Program == "" {

@@ -16,6 +16,8 @@ Use `--agent` with a stable lowercase name for each integration. If omitted, the
 
 `workspace list` returns tabs with stable numeric IDs, their focused pane ID, and each pane's kind, directory, URL, and terminal session ID where applicable. IDs are preserved when a layout saved by this version is restored. Older Desktop layouts are reset on upgrade. Target the exact pane ID returned by `workspace list` or `pane open`.
 
+A terminal pane whose program reports status (OSC 7501) also carries `status`, an object with `state` (`idle`, `working`, `done`, `blocked` or `error`), and, when present, `kind` (`permission`, `question` or `auth` for a blocked program), `app`, `title` and `msg`. `attention` is true when the pane waits for the user or has something they have not looked at. A controlling agent can poll `workspace list` to see which panes it started are blocked or done.
+
 ```sh
 larik desktop control workspace list
 larik desktop control pane open terminal --dir .

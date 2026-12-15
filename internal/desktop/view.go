@@ -281,7 +281,7 @@ func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 		fill = ui.Transparent
 	} else if !c.Theme().Dark {
 		fill, contentOpacity = ui.Hex("#ffffff"), 1
-		if border != k.focusBorder {
+		if border != k.focusBorder && border != k.attention {
 			border = c.Theme().Border
 		}
 	}
@@ -354,6 +354,9 @@ func (a *App) renderTerminal(c *ui.Context, t *Tab, p *Pane) {
 // paneBorder identifies the selected pane while keeping inactive windows
 // and temporary keyboard surfaces visually quieter.
 func (a *App) paneBorder(k *colors, t *Tab, p *Pane) ui.Color {
+	if p != nil && p.blocked() {
+		return k.attention // a program waits for you: the ring cmux-style users look for
+	}
 	if t == nil || t.Focus != p || a.tab() != t {
 		return k.cardBorder
 	}
@@ -437,14 +440,21 @@ const (
 	statusRunning                 // a program printing
 	statusQuiet                   // a program running quietly
 	statusAttention               // done or ringing out of sight
+	statusBlocked                 // a program waits for you
 )
 
 func (a *App) statusOf(c *ui.Context, p *Pane) status {
+	if p.blocked() {
+		return statusBlocked
+	}
 	if p.attention {
 		return statusAttention
 	}
 	if p.info.Idle || p.info.Program == "" || programOf(p.info.Program).Shell {
 		return statusIdle
+	}
+	if p.agentWorking() {
+		return statusRunning
 	}
 	last := time.Unix(0, p.lastData.Load())
 	if since := c.Now().Sub(last); since < activeFor {
@@ -460,6 +470,8 @@ func (a *App) activityBadge(c *ui.Context, k *colors, p *Pane) {
 	switch a.statusOf(c, p) {
 	case statusRunning:
 		activityDot(c, k.busy, 6)
+	case statusBlocked:
+		ui.Box(c).Size(8, 8).Radius(4).Background(k.attention).Margin(0, 0, 0, 2).Tooltip(strings.TrimSpace("Needs you: " + p.waitingText()))
 	case statusAttention:
 		ui.Box(c).Size(7, 7).Radius(4).Background(k.attention).Margin(0, 0, 0, 2).Tooltip("Needs attention")
 	}

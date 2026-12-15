@@ -493,6 +493,20 @@ func (a *App) databaseSettings(c *ui.Context) {
 }
 
 func (a *App) agentSettings(c *ui.Context) {
+	settingsGroup(c, "Attention", func() {
+		settingsRow(c, "Notify when an agent needs you", "A pane rings and the Dock icon counts it whenever an agent waits for you or finishes out of sight. This chooses when a system notification joins them.", func() {
+			labels := map[string]string{agentNotifyInactive: "When Larik is in the background", agentNotifyAlways: "When the pane is out of sight", agentNotifyOff: "Never"}
+			choice := labels[prefs.AgentNotify]
+			if ui.Select(c.Key("agent-notify"), &choice, []string{labels[agentNotifyInactive], labels[agentNotifyAlways], labels[agentNotifyOff]}).Width(230).Changed() {
+				for value, label := range labels {
+					if label == choice {
+						prefs.AgentNotify = value
+					}
+				}
+				a.savePreferences()
+			}
+		})
+	})
 	settingsGroup(c, "Larik", func() {
 		settingsRow(c, "Skill included", "The larik-desktop skill ships inside Larik. Start a new Larik session and run /skills to find it.", func() {})
 	})

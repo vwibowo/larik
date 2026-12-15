@@ -23,6 +23,7 @@ type settings struct {
 	CopyOnSelect        bool              `json:"copyOnSelect,omitempty"`
 	ScrollSpeed         float32           `json:"scrollSpeed,omitempty"`
 	ResumeAgents        *bool             `json:"resumeAgents,omitempty"`
+	AgentNotify         string            `json:"agentNotify,omitempty"` // "", "always" or "off"
 	WindowBlur          bool              `json:"windowBlur"`
 	DesktopOpacity      float64           `json:"desktopOpacity"`
 	NewTabPlacement     string            `json:"newTabPlacement,omitempty"`
@@ -104,6 +105,11 @@ func decodeSettings(b []byte) (settings, error) {
 	if p.BrowserEnabled == nil {
 		v := true
 		p.BrowserEnabled = &v
+	}
+	switch p.AgentNotify {
+	case agentNotifyInactive, agentNotifyAlways, agentNotifyOff:
+	default:
+		p.AgentNotify = agentNotifyInactive
 	}
 	if p.NewTabPlacement != "after-current" && p.NewTabPlacement != "end" {
 		p.NewTabPlacement = "after-current"

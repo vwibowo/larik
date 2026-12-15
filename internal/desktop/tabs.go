@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -122,8 +123,8 @@ func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
 			if x.Clicked() {
 				a.later(c, func() { a.closeTab(t) })
 			}
-		} else if t.attention() {
-			ui.Box(c).Size(7, 7).Radius(4).Background(k.attention).Margin(0, 5, 0, 0)
+		} else if n := a.tabAttention(t); n > 0 {
+			attentionMark(c, k, n, 0)
 		} else if a.tabBusy(c, t) {
 			activityDot(c, k.busy, 5.5)
 		}
@@ -155,13 +156,36 @@ func (a *App) renameField(c *ui.Context, t *Tab, name string) {
 	}
 }
 
-func (t *Tab) attention() bool {
+// tabAttention is how many panes of the tab need the user.
+func (a *App) tabAttention(t *Tab) int {
+	n := 0
 	for _, p := range t.panes() {
-		if p.attention {
-			return true
+		if a.needsYou(p) {
+			n++
 		}
 	}
-	return false
+	return n
+}
+
+// attentionMark is the dot of a tab or pane that needs the user, with the
+// count when several panes do. right is where it sits when positioned by
+// the caller's absolute layout; zero places it in the flow.
+func attentionMark(c *ui.Context, k *colors, n int, right float32) {
+	if n > 1 {
+		pill := ui.Row(c).Padding(0, 5).Height(15).Radius(8).Background(k.attention).AlignItems(ui.Center).Center().Margin(0, 5, 0, 0).
+			Tooltip(fmt.Sprintf("%d panes need you", n))
+		if right > 0 {
+			pill.Absolute().Right(right).Top(8).Margin(0)
+		}
+		pill.Children(func() {
+			ui.Text(c, strconv.Itoa(n)).FontSize(10).FontWeight(700).TextColor(ui.Hex("#1f1300"))
+		})
+		return
+	}
+	dot := ui.Box(c).Size(8, 8).Radius(4).Background(k.attention).Margin(0, 5, 0, 0).Tooltip("Needs you")
+	if right > 0 {
+		dot.Absolute().Right(right).Top(11).Margin(0)
+	}
 }
 
 func (a *App) tabBusy(c *ui.Context, t *Tab) bool {
