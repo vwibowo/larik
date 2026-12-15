@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v3.4.0
+
+<p class="release-meta"><time datetime="2026-12-15">December 15, 2026</time></p>
 
 ### Added
 
