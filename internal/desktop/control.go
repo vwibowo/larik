@@ -38,10 +38,15 @@ type controlRequest struct {
 	Path    string `json:"path,omitempty"`
 	// Run is the program a new terminal pane starts; Until, Timeout (in
 	// seconds) and New say what `pane N wait` waits for.
-	Run     string `json:"run,omitempty"`
-	Until   string `json:"until,omitempty"`
-	Timeout int    `json:"timeout,omitempty"`
-	New     bool   `json:"new,omitempty"`
+	Run string `json:"run,omitempty"`
+	// ReportTo is the pane (an ID, or "self") whose agent a new pane's
+	// program reports to; Session is the caller's own terminal session,
+	// which "self" means.
+	ReportTo string `json:"reportTo,omitempty"`
+	Session  string `json:"session,omitempty"`
+	Until    string `json:"until,omitempty"`
+	Timeout  int    `json:"timeout,omitempty"`
+	New      bool   `json:"new,omitempty"`
 }
 
 type controlResponse struct {

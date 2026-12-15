@@ -76,6 +76,13 @@ type Pane struct {
 	statuses     []rex.ProgramStatus
 	statusSeeded bool
 	localStatus  map[string]rex.ProgramStatus
+	// reportTo is the pane whose agent a worker pane reports to (see
+	// control_report.go); inbox is what workers reported to this pane and
+	// is not yet typed, and reportHold when it may next be typed into.
+	reportTo       *Pane
+	reportedResult bool
+	inbox          []inboxItem
+	reportHold     time.Time
 	// bounds is where the pane's card was in the last frame.
 	bounds ui.Rect
 	closed bool
@@ -359,6 +366,7 @@ func (a *App) attach(p *Pane, cols, rows int) {
 				if p.closed || a.quitting || p.SID != sid {
 					return
 				}
+				a.reportClosed(p)
 				if p.resumedAgent && p.terminal() != nil {
 					cols, rows := p.terminal().Size()
 					old := p.terminal()
@@ -1180,6 +1188,7 @@ func (a *App) apply(byID map[string]rex.SessionInfo) {
 			}
 		}
 	}
+	a.flushReports()
 	a.syncBadge()
 	if a.saveDue && time.Since(a.lastSave) > time.Second {
 		a.save()

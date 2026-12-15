@@ -55,3 +55,35 @@ func TestDesktopControlRunAndWaitFlagsAreCheckedBeforeConnecting(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopControlReportToIsCheckedBeforeConnecting(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LARIK_DESKTOP_DIR", dir)
+	t.Setenv("LARIK_DESKTOP_CONTROL", filepath.Join(dir, "none.sock"))
+	t.Setenv("LARIK_DESKTOP_SESSION", "")
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"pane", "open", "terminal", "--report-to", "3"}, "--report-to only works with"},
+		{[]string{"pane", "7", "send", "--report-to", "3"}, "--report-to only works with"},
+		{[]string{"pane", "open", "terminal", "--run", "ls", "--report-to", "abc"}, "needs a pane ID or self"},
+		{[]string{"pane", "open", "terminal", "--run", "ls", "--report-to", "0"}, "needs a pane ID or self"},
+		{[]string{"pane", "open", "terminal", "--run", "ls", "--report-to", "self"}, "needs a command run in a Larik Desktop terminal"},
+	} {
+		err := runDesktopControl(c.args)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v: got %v, want %q", c.args, err, c.want)
+		}
+	}
+	t.Setenv("LARIK_DESKTOP_SESSION", "abc123")
+	for _, args := range [][]string{
+		{"pane", "open", "terminal", "--run", "ls", "--report-to", "3"},
+		{"pane", "open", "terminal", "--run", "ls", "--report-to", "self"},
+	} {
+		err := runDesktopControl(args)
+		if err == nil || strings.Contains(err.Error(), "--report-to") {
+			t.Errorf("%v: valid flags rejected: %v", args, err)
+		}
+	}
+}

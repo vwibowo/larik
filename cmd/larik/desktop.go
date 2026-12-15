@@ -202,6 +202,7 @@ func runDesktopControl(args []string) error {
 	fs.IntVar(&req.Limit, "limit", 0, "row or terminal line limit")
 	fs.StringVar(&req.Path, "path", "", "path within the Files pane root")
 	fs.StringVar(&req.Run, "run", "", "terminal: command line to run in a new pane (open terminal --run)")
+	fs.StringVar(&req.ReportTo, "report-to", "", "terminal: pane ID, or self, whose agent is told when the new pane's program needs it or ends (open terminal --run)")
 	fs.StringVar(&req.Until, "until", "", "wait: comma-separated blocked, done, exit (default blocked,done,exit)")
 	fs.IntVar(&req.Timeout, "timeout", 0, "wait: seconds to wait, at most 240 (default 60)")
 	fs.BoolVar(&req.New, "new", false, "wait: only count a done or error result reported after the wait began")
@@ -213,6 +214,19 @@ func runDesktopControl(args []string) error {
 	}
 	if req.Run != "" && (op != "open" || req.Kind != "terminal") {
 		return fmt.Errorf("--run only works with: pane open terminal")
+	}
+	if req.ReportTo != "" {
+		if op != "open" || req.Kind != "terminal" || req.Run == "" {
+			return fmt.Errorf("--report-to only works with: pane open terminal --run CMD")
+		}
+		if req.ReportTo == "self" {
+			// The terminal this command runs in names its own session.
+			if req.Session = os.Getenv("LARIK_DESKTOP_SESSION"); req.Session == "" {
+				return fmt.Errorf("--report-to self needs a command run in a Larik Desktop terminal; pass a pane ID instead")
+			}
+		} else if id, err := strconv.Atoi(req.ReportTo); err != nil || id <= 0 {
+			return fmt.Errorf("--report-to needs a pane ID or self")
+		}
 	}
 	if op != "pane.wait" && (req.Until != "" || req.Timeout != 0 || req.New) {
 		return fmt.Errorf("--until, --timeout and --new only work with: pane <id> wait")

@@ -72,6 +72,31 @@ The default is `blocked,done,exit`; several conditions are comma-separated, and 
 
 Only a program that reports status can be `blocked`. Larik does; other agents do when they speak OSC 7501. Any program started with `--run` still gives `done` or `error` when it ends. Waiting for `blocked` or `done` needs a session server from this version: with an older one that is still running, quit Desktop with Quit and End All Sessions and start it again.
 
+### Having a worker report back
+
+With `--report-to`, Desktop tells the supervising agent when the worker needs it or ends, so the supervisor does not have to poll:
+
+```sh
+larik desktop control pane open terminal --run 'larik -p "review the diff"' --report-to self
+```
+
+`--report-to` takes a pane ID, or `self` for the pane of the terminal the command runs in (its `LARIK_DESKTOP_SESSION`). Desktop types one line into that pane's input and presses Return, so the supervisor reads it as its next message:
+
+```
+[Larik Desktop] pane 13 (larik) finished. Read it with: larik desktop control pane 13 read --limit 60
+```
+
+The events are a program waiting for the user (`is waiting for you (permission|question|auth)`), finishing or failing a turn, and a `--run` command exiting (`exited normally`, `exited with status N`, `failed`). Several that arrive together share one line.
+
+Typing into another program is only safe where Desktop knows what it is doing, so it is strict about when:
+
+- The supervisor's pane must **report its status** (OSC 7501; Larik does). Otherwise `pane open` fails and nothing is created. A supervisor that doesn't report must use `wait`.
+- The line is typed only while the supervisor is **idle or has finished or failed a turn**: never while it works, and never while it waits at a permission prompt, where a letter or a digit would answer it.
+- The supervisor's pane must have had **no input for 5 seconds**, so the line does not land in text a person is typing. A half-written prompt left idle for longer can still be joined by the line; keep the supervising pane to the agent.
+- The line is built from fixed words, the pane number, the program's name if it is one short token, and the enumerated state. Nothing else a worker reports (its message, title or output) is typed, so a worker cannot put its own words in the supervisor's prompt.
+
+Reports are held in the window: they are lost when Desktop quits, and only panes opened with `--report-to` send them. The supervisor still has `wait` and `status` for anything it needs to check.
+
 `--run` and `send` type a command line into a shell, so they are as powerful as running that command yourself: keep your own permission checks on them. Larik's own permission rules judge the command line after `--run` or `--text` as if it were typed in its bash tool.
 
 ## Database and Files

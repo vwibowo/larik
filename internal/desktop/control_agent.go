@@ -212,6 +212,16 @@ func (a *App) controlOpen(request controlRequest) controlResponse {
 			return controlError(err)
 		}
 	}
+	var supervisor *Pane
+	if request.ReportTo != "" {
+		if request.Run == "" {
+			return controlResponse{Error: "--report-to only works with --run"}
+		}
+		var err error
+		if supervisor, err = a.reportTarget(request); err != nil {
+			return controlError(err)
+		}
+	}
 	dir := request.Dir
 	if dir == "" {
 		dir = a.currentDir()
@@ -247,6 +257,9 @@ func (a *App) controlOpen(request controlRequest) controlResponse {
 		a.startBrowserSaved(p, &savedBrowser{URL: browserURL(request.URL)})
 	} else if request.Run != "" {
 		a.startRun(p, request.Run)
+		// Whatever the program reports from here on is news, even a result
+		// that comes before the window first looks.
+		p.reportTo, p.statusSeeded = supervisor, true
 	} else {
 		a.startRegisteredPane(p, request.Kind)
 	}

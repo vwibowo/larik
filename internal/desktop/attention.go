@@ -172,6 +172,7 @@ func (a *App) noteStatus(p *Pane, old, next []rex.ProgramStatus) {
 		switch rec.State {
 		case ps.Blocked, ps.Done, ps.Error:
 			a.alert(p, rec)
+			a.queueReport(p, rec)
 		}
 	}
 }
