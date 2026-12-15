@@ -40,7 +40,7 @@ func (fakeLLM) Stream(ctx context.Context, req llm.Request) iter.Seq2[llm.Stream
 		var msg llm.Message
 		switch {
 		case strings.Contains(last.Text(), "write"):
-			msg = reply(llm.Block{Type: llm.BlockToolUse, ID: "t1", Name: "bash", Input: json.RawMessage(`{"command":"sh -c 'printf x > made.txt'"}`)})
+			msg = reply(llm.Block{Type: llm.BlockToolUse, ID: "t1", Name: "bash", Input: json.RawMessage(`{"command":"sh -c 'printf x > made.txt'","approval_reason":"writes made.txt"}`)})
 		case hasToolResult(last):
 			msg = reply(llm.Block{Type: llm.BlockText, Text: "done"})
 		case strings.Contains(last.Text(), "slow"):

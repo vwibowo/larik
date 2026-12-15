@@ -80,7 +80,7 @@ func (p *approvalProvider) Stream(_ context.Context, _ llm.Request) iter.Seq2[ll
 		m := llm.Message{Role: llm.RoleAssistant, Model: "test"}
 		stop := llm.StopEnd
 		if p.calls == 1 {
-			m.Blocks = []llm.Block{{Type: llm.BlockToolUse, ID: "permission", Name: "bash", Input: json.RawMessage(`{"command":"sh -c true"}`)}}
+			m.Blocks = []llm.Block{{Type: llm.BlockToolUse, ID: "permission", Name: "bash", Input: json.RawMessage(`{"command":"sh -c true","approval_reason":"needs approval"}`)}}
 			stop = llm.StopToolUse
 		} else {
 			m.Blocks = []llm.Block{llm.TextBlock(`{"count":1}`)}

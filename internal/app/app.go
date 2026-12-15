@@ -546,6 +546,7 @@ func (a *App) Open(o Options) (*Session, error) {
 
 	hookRunner := hooks.NewRunner(a.Cfg.ActiveHooks(), a.Cwd, sess.ID, sess.Path)
 	perms := permission.NewChecker(permMode, a.Cfg.Permissions, a.ProjectRoot)
+	perms.SetShellApproval(a.Cfg.ShellApproval)
 	perms.SetContextPath(sess.Path + ".context.json")
 	perms.SetSecretPaths(a.SecretPaths)
 	if err := perms.SetGrantFile(sess.Path + ".grants.json"); err != nil {

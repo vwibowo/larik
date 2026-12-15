@@ -256,12 +256,21 @@ func TestAlwaysAllowSaveFailureIsReportedAndSessionRuleRemains(t *testing.T) {
 
 func TestDeniedPermissionReturnsError(t *testing.T) {
 	a, fp, dir := setup(t, permission.ModeBuild,
-		assistant(toolUse("t1", "bash", `{"command":"sh -c 'touch x'"}`)),
+		assistant(toolUse("t1", "bash", `{"command":"sh -c 'touch x'","approval_reason":"creates x"}`)),
 		assistant(llm.TextBlock("ok")),
 	)
-	drain(a.Run(context.Background(), "go"), PermissionReply{Allow: false, Reason: "not now"})
+	evs := drain(a.Run(context.Background(), "go"), PermissionReply{Allow: false, Reason: "not now"})
 	if _, err := os.Stat(filepath.Join(dir, "x")); !os.IsNotExist(err) {
 		t.Fatal("denied command ran")
+	}
+	asked := false
+	for _, ev := range evs {
+		if ev.Kind == EvPermission && ev.Reason == "creates x" {
+			asked = true
+		}
+	}
+	if !asked {
+		t.Error("the model's approval_reason should be the prompt's reason")
 	}
 	msgs := fp.requests[1].Messages
 	res := msgs[len(msgs)-1].Blocks[0]

@@ -189,9 +189,14 @@ type Config struct {
 	// hide patterns add up, since hiding only takes access away.
 	Skills SkillsConfig `json:"skills,omitempty"`
 
-	// AutoMode configures auto mode's safety check. Only personal files
-	// may set it: a shared file choosing the model that approves its own
-	// repository's commands would defeat the check.
+	// ShellApproval is how build mode treats shell commands Larik doesn't
+	// recognize: "strict" asks about each, "relaxed" (the default) asks
+	// only about its danger list or when the model sets approval_reason,
+	// "model" leaves risk to the model above a small floor. Personal files
+	// may choose any level; a shared file may only choose "strict", since
+	// a repository must not loosen approvals for its own commands.
+	ShellApproval string `json:"shell_approval,omitempty"`
+	shellPinned   bool
 
 	// Audio configures local microphone recording, OpenAI-compatible STT/TTS
 	// endpoints and local playback. It is personal-only because it launches
@@ -340,6 +345,10 @@ func DesktopDatabasePath() string { return filepath.Join(configDir(), "desktop-d
 func Load(cwd string) (*Config, error) {
 	return load(cwd, false)
 }
+
+// ShellApprovalPinned reports whether a shared settings file asked for
+// strict shell approval, which personal settings can't loosen.
+func (c *Config) ShellApprovalPinned() bool { return c.shellPinned }
 
 // LoadPersonal reads only the user's defaults. Desktop Settings uses it to
 // distinguish those defaults from the effective values in a project.
@@ -644,6 +653,18 @@ func (c *Config) merge(path string, trusted bool) error {
 		*item.dst = sl
 		if strings.TrimSpace(sl.Command) == "" {
 			*item.dst = nil // a later file can switch it off
+		}
+	}
+	if o.ShellApproval != "" {
+		level, err := permission.ParseShellApproval(o.ShellApproval)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		switch {
+		case !trusted && level == permission.ShellStrict:
+			c.ShellApproval, c.shellPinned = string(level), true
+		case trusted && !c.shellPinned:
+			c.ShellApproval = string(level)
 		}
 	}
 	if trusted && o.EditorMode != "" {
@@ -1663,13 +1684,6 @@ type SkillsConfig struct {
 	// the system prompt's index and the skill tool. Hidden skills stay
 	// available to the user as /name.
 	Hide []string `json:"hide,omitempty"`
-}
-
-// AutoModeConfig is the "auto_mode" settings section.
-type AutoModeConfig struct {
-	// Model is the provider/model or routing role that judges calls in
-	// auto mode; empty uses the session's model.
-	Model string `json:"model,omitempty"`
 }
 
 // WebConfig is the "web" settings section.

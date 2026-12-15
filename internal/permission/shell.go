@@ -12,12 +12,25 @@ import (
 
 // Shell inspection is an advisory policy, not a sandbox. In particular a
 // recognized build command executes repository code with account privileges.
+//
+// Outside the read-only modes the shell approval level decides what an
+// unrecognized command costs: strict asks; relaxed runs it unless it is on
+// Larik's danger list; model runs it unless it hits the small floor (see
+// floorRisk). Whatever the level, deny rules, credential paths and writes
+// outside the project are judged the same way, and the model can always
+// ask with approval_reason.
 func (c *Checker) decideShell(command string) (Decision, string) {
+	return c.decideShellDepth(command, 0)
+}
+
+func (c *Checker) decideShellDepth(command string, depth int) (Decision, string) {
 	tree, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
 	if err != nil {
 		return Deny, "invalid Bash: " + err.Error()
 	}
 	readOnly := c.mode == ModePlan || c.mode == ModeChat
+	level := c.shellLevel()
+	loose := !readOnly && level != ShellStrict
 	decision, reason := Allow, ""
 	unknown := func(why string) {
 		if decision != Deny {
@@ -27,19 +40,84 @@ func (c *Checker) decideShell(command string) (Decision, string) {
 			}
 		}
 	}
+	// nested judges a script handed to a shell (bash -c, a here-document)
+	// as if it were typed, so wrapping a command in bash -c hides nothing.
+	nested := func(script string) {
+		if depth >= 4 {
+			unknown("deeply nested shell script needs approval")
+			return
+		}
+		switch d, why := c.decideShellDepth(script, depth+1); d {
+		case Deny:
+			if decision != Deny {
+				decision, reason = Deny, why
+			}
+		case Ask:
+			unknown(why)
+		}
+	}
 	syntax.Walk(tree, func(node syntax.Node) bool {
 		switch n := node.(type) {
 		case *syntax.CmdSubst, *syntax.ProcSubst, *syntax.FuncDecl:
-			unknown("dynamic shell execution needs approval")
+			// The commands inside are walked like any other; only strict
+			// asks about the construct itself.
+			if !loose {
+				unknown("dynamic shell execution needs approval")
+			}
 			return true
+		case *syntax.BinaryCmd:
+			if loose && (n.Op == syntax.Pipe || n.Op == syntax.PipeAll) {
+				if call, ok := n.Y.Cmd.(*syntax.CallExpr); ok && stdinInterpreter(call) {
+					unknown("piping into an interpreter runs code Larik can't see")
+				}
+			}
+		case *syntax.Stmt:
+			if !loose {
+				return true
+			}
+			call, ok := n.Cmd.(*syntax.CallExpr)
+			if !ok || !stdinInterpreter(call) {
+				return true
+			}
+			for _, r := range n.Redirs {
+				switch r.Op {
+				case syntax.Hdoc, syntax.DashHdoc:
+					if !isShell(callName(call)) {
+						continue // python3 - <<EOF: the script is in the command
+					}
+					if body, ok := literalWord(r.Hdoc); ok {
+						nested(body)
+					} else {
+						unknown("dynamic shell script needs approval")
+					}
+				case syntax.WordHdoc:
+					if body, ok := literalWord(r.Word); ok && isShell(callName(call)) {
+						nested(body)
+					} else if !ok {
+						unknown("dynamic shell script needs approval")
+					}
+				case syntax.RdrIn:
+					if target, ok := literalWord(r.Word); !ok || !c.shellPath(target) {
+						unknown("running a script from outside the project needs approval")
+					}
+				}
+			}
 		case *syntax.Redirect:
 			target, ok := literalWord(n.Word)
+			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc {
+				return true
+			}
+			if n.Op == syntax.WordHdoc {
+				// A here-string writes nothing; what it feeds is judged
+				// with its statement.
+				if !ok && !loose {
+					unknown("dynamic redirect target")
+				}
+				return true
+			}
 			if !ok {
 				unknown("dynamic redirect target")
 				return false
-			}
-			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc {
-				return true
 			}
 			if n.Op == syntax.RdrIn {
 				return true
@@ -73,25 +151,34 @@ func (c *Checker) decideShell(command string) (Decision, string) {
 					unknown(why)
 				}
 			}
-			if len(n.Assigns) > 0 {
+			if len(n.Assigns) > 0 && !loose {
 				ask("environment overrides need approval")
 			}
 			if len(n.Args) == 0 {
 				return true
 			}
 			args := make([]string, len(n.Args))
+			dynamic := false
 			for i, w := range n.Args {
 				var ok bool
 				args[i], ok = literalWord(w)
 				if !ok {
-					ask("dynamic shell arguments")
-					return true
+					if !loose || i == 0 {
+						ask("dynamic shell arguments")
+						return true
+					}
+					// Judge the command by its literal words; the
+					// unknown one can't name a safe path.
+					args[i], dynamic = dynamicArg, true
 				}
 			}
 			name := args[0]
 			if filepath.Base(name) != name {
-				ask("executable path needs approval")
-				return true
+				if !loose {
+					ask("executable path needs approval")
+					return true
+				}
+				args[0] = filepath.Base(name)
 			}
 			for _, rule := range c.rules.Deny {
 				if c.matches(rule, "bash", strings.Join(args, " ")) {
@@ -148,7 +235,7 @@ func (c *Checker) decideShell(command string) (Decision, string) {
 			}
 			if effect == "write" {
 				for _, arg := range writeTargets(args) {
-					if !c.shellPath(arg) {
+					if dynamic && arg == dynamicArg || !c.shellPath(arg) {
 						ask("file operation leaves project scope")
 					}
 				}
@@ -157,9 +244,34 @@ func (c *Checker) decideShell(command string) (Decision, string) {
 			if effect == "build" {
 				return true
 			}
-			// Exact/session rules are considered only after the entire syntax tree
-			// has been inspected. They never bypass read-only mode or a deny.
-			ask("dangerous or unknown command needs approval")
+			if !loose {
+				// Exact/session rules are considered only after the entire
+				// syntax tree has been inspected. They never bypass
+				// read-only mode or a deny.
+				ask("dangerous or unknown command needs approval")
+				return true
+			}
+			inner := unwrapCommand(args)
+			if len(inner) == 0 {
+				return true
+			}
+			if script, ok := shellScriptArg(inner); ok {
+				if script == dynamicArg {
+					ask("dynamic shell script needs approval")
+				} else {
+					nested(script)
+				}
+				return true
+			}
+			if why := c.floorRisk(inner); why != "" {
+				ask(why)
+				return true
+			}
+			if level == ShellRelaxed {
+				if why := c.dangerRisk(inner); why != "" {
+					ask(why)
+				}
+			}
 		}
 		return true
 	})
@@ -167,6 +279,492 @@ func (c *Checker) decideShell(command string) (Decision, string) {
 		return Allow, ""
 	}
 	return decision, reason
+}
+
+// dynamicArg stands in for a word whose value is only known when the
+// command runs.
+const dynamicArg = "\x00dynamic"
+
+var shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "fish": true}
+
+func isShell(name string) bool { return shells[name] }
+
+// interpreters run a program they are given, from a file operand or stdin.
+var interpreters = map[string]bool{"python": true, "python2": true, "python3": true, "node": true, "deno": true, "bun": true, "perl": true, "ruby": true, "php": true, "lua": true, "osascript": true}
+
+// callName is a call's command name, wrappers like env and nohup removed.
+func callName(call *syntax.CallExpr) string {
+	args := make([]string, 0, len(call.Args))
+	for _, w := range call.Args {
+		a, ok := literalWord(w)
+		if !ok {
+			a = dynamicArg
+		}
+		args = append(args, a)
+	}
+	inner := unwrapCommand(args)
+	if len(inner) == 0 {
+		return ""
+	}
+	return filepath.Base(inner[0])
+}
+
+// stdinInterpreter reports whether a call runs a shell or interpreter on a
+// program read from stdin: one with no script operand and no -c or -e.
+func stdinInterpreter(call *syntax.CallExpr) bool {
+	args := make([]string, 0, len(call.Args))
+	for _, w := range call.Args {
+		a, ok := literalWord(w)
+		if !ok {
+			a = dynamicArg
+		}
+		args = append(args, a)
+	}
+	inner := unwrapCommand(args)
+	if len(inner) == 0 {
+		return false
+	}
+	name := filepath.Base(inner[0])
+	if !shells[name] && !interpreters[name] && !strings.HasPrefix(name, "python3.") {
+		return false
+	}
+	for _, arg := range inner[1:] {
+		switch {
+		case arg == "-" || arg == "-s" || arg == "--":
+			return true
+		case arg == "-c" || arg == "-e" || arg == "-m" || arg == "--eval" || arg == "-E" ||
+			(shells[name] && strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.Contains(arg, "c")):
+			return false
+		case !strings.HasPrefix(arg, "-"):
+			return false // a script file
+		}
+	}
+	return true
+}
+
+// unwrapCommand strips commands that only run another one (env, nohup,
+// time, timeout, xargs …), so `env rm -rf x` is judged as rm.
+func unwrapCommand(args []string) []string {
+	for len(args) > 0 {
+		name := filepath.Base(args[0])
+		rest := args[1:]
+		switch name {
+		case "env":
+			for len(rest) > 0 && (strings.Contains(rest[0], "=") || strings.HasPrefix(rest[0], "-")) {
+				if rest[0] == "-u" || rest[0] == "-C" || rest[0] == "-S" {
+					rest = rest[min(2, len(rest)):]
+					continue
+				}
+				rest = rest[1:]
+			}
+		case "nohup", "command", "exec", "builtin", "caffeinate", "time", "stdbuf", "unbuffer":
+			for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
+				rest = rest[1:]
+			}
+		case "nice", "ionice", "taskpolicy":
+			for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
+				if rest[0] == "-n" || rest[0] == "-c" {
+					rest = rest[min(2, len(rest)):]
+					continue
+				}
+				rest = rest[1:]
+			}
+		case "timeout", "gtimeout":
+			for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
+				if rest[0] == "-s" || rest[0] == "-k" {
+					rest = rest[min(2, len(rest)):]
+					continue
+				}
+				rest = rest[1:]
+			}
+			if len(rest) > 0 {
+				rest = rest[1:] // the duration
+			}
+		case "xargs":
+			for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
+				switch rest[0] {
+				case "-I", "-n", "-P", "-L", "-s", "-d", "-E", "-a":
+					rest = rest[min(2, len(rest)):]
+				default:
+					rest = rest[1:]
+				}
+			}
+			if len(rest) == 0 {
+				return []string{"echo"} // xargs runs echo by default
+			}
+		default:
+			return args
+		}
+		args = rest
+	}
+	return args
+}
+
+// shellScriptArg returns the script of `bash -c SCRIPT` and the like.
+func shellScriptArg(args []string) (string, bool) {
+	if !shells[filepath.Base(args[0])] {
+		return "", false
+	}
+	for i, arg := range args[1:] {
+		if arg == "--" || !strings.HasPrefix(arg, "-") {
+			return "", false
+		}
+		if !strings.HasPrefix(arg, "--") && strings.Contains(arg, "c") {
+			if i+2 < len(args) {
+				return args[i+2], true
+			}
+			return "", false
+		}
+	}
+	return "", false
+}
+
+// floorRisk names what Larik asks about even when it leaves risk to the
+// model: privilege changes, the keychain, and evaluating code built at run
+// time. Credentials and writes outside the project are checked elsewhere.
+func (c *Checker) floorRisk(a []string) string {
+	name := filepath.Base(a[0])
+	switch name {
+	case "sudo", "doas", "su", "pkexec", "run0":
+		return "privilege escalation needs approval"
+	case "security":
+		return "keychain access needs approval"
+	case "eval", "source", ".":
+		for _, arg := range a[1:] {
+			if arg == dynamicArg {
+				return "evaluating generated code needs approval"
+			}
+		}
+	}
+	if (shells[name] || interpreters[name]) && len(operands(a)) > 0 && operands(a)[0] == dynamicArg {
+		return "running a generated script needs approval"
+	}
+	return ""
+}
+
+// dangerRisk is relaxed mode's danger list: commands that are destructive,
+// irreversible, reach outside the project, or change shared or remote
+// state. Everything else runs without asking.
+func (c *Checker) dangerRisk(a []string) string {
+	name := filepath.Base(a[0])
+	args := a[1:]
+	has := func(flags ...string) bool {
+		for _, arg := range args {
+			for _, f := range flags {
+				if arg == f || strings.HasPrefix(arg, f+"=") {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	shortFlag := func(letters string) bool {
+		for _, arg := range args {
+			if strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.ContainsAny(arg[1:], letters) {
+				return true
+			}
+		}
+		return false
+	}
+	outside := func(paths []string) bool {
+		for _, p := range paths {
+			if p == dynamicArg || !c.shellPath(p) {
+				return true
+			}
+		}
+		return false
+	}
+	sub := ""
+	if ops := operands(a); len(ops) > 0 {
+		sub = ops[0]
+	}
+	switch name {
+	case "rm", "rmdir", "unlink", "shred", "srm", "truncate":
+		if name == "rm" && (shortFlag("rRf") || has("--recursive", "--force")) {
+			return "recursive or forced delete needs approval"
+		}
+		if name == "shred" || name == "srm" || name == "truncate" {
+			return "destroying file contents needs approval"
+		}
+		if outside(operands(a)) {
+			return "delete outside the project needs approval"
+		}
+	case "eval":
+		return "eval needs approval"
+	case "source", ".":
+		if outside(operands(a)) {
+			return "sourcing a script from outside the project needs approval"
+		}
+	case "git":
+		return gitRisk(args)
+	case "ssh", "scp", "sftp", "rsync", "nc", "ncat", "netcat", "socat", "telnet", "ftp", "mosh":
+		return "remote access needs approval"
+	case "kill", "pkill", "killall":
+		return "stopping processes needs approval"
+	case "chmod", "chown", "chgrp", "chflags", "xattr":
+		if shortFlag("R") || has("--recursive") {
+			return "recursive permission change needs approval"
+		}
+		if ops := operands(a); len(ops) > 1 && outside(ops[1:]) {
+			return "permission change outside the project needs approval"
+		}
+	case "ln", "install", "tee":
+		if ops := operands(a); len(ops) > 0 && (name == "tee" && outside(ops) || name != "tee" && outside(ops[len(ops)-1:])) {
+			return "writing outside the project needs approval"
+		}
+	case "dd":
+		for _, arg := range args {
+			if p, ok := strings.CutPrefix(arg, "of="); ok && outside([]string{p}) {
+				return "dd writing outside the project needs approval"
+			}
+		}
+	case "mkfs", "fdisk", "diskutil", "parted", "shutdown", "reboot", "halt", "poweroff",
+		"launchctl", "systemctl", "service", "osascript", "crontab", "defaults", "scutil", "networksetup", "pmset", "csrutil", "spctl", "tccutil", "dscl":
+		return "system change needs approval"
+	case "curl", "wget", "http", "https", "xh":
+		if has("-d", "--data", "--data-binary", "--data-raw", "--data-urlencode", "--json", "-F", "--form", "--form-string", "-T", "--upload-file", "--post-data", "--post-file", "--body-data", "--body-file") ||
+			(name == "curl" || name == "wget") && requestMethod(args) {
+			return "sending data to a server needs approval"
+		}
+		for i, arg := range args {
+			if (arg == "-o" || arg == "--output" || arg == "-O" && name == "wget" || arg == "--output-document") && i+1 < len(args) && outside(args[i+1:i+2]) {
+				return "download outside the project needs approval"
+			}
+		}
+	case "npm", "pnpm", "yarn", "bun":
+		switch sub {
+		case "publish", "unpublish", "deprecate", "dist-tag", "owner", "access", "login", "logout", "adduser", "token", "team":
+			return name + " " + sub + " needs approval"
+		case "config":
+			if len(operands(a)) > 1 && operands(a)[1] != "get" && operands(a)[1] != "list" {
+				return name + " config change needs approval"
+			}
+		case "global":
+			return "global install needs approval"
+		case "install", "i", "add", "remove", "uninstall", "rm", "link", "update", "upgrade":
+			if has("-g", "--global", "--location=global") {
+				return "global install needs approval"
+			}
+		}
+	case "cargo":
+		switch sub {
+		case "publish", "yank", "login", "logout", "owner", "install", "uninstall":
+			return "cargo " + sub + " needs approval"
+		}
+	case "pip", "pip3", "pipx":
+		if (sub == "install" || sub == "uninstall") && !inVirtualEnv(a[0]) {
+			return "installing packages outside a virtualenv needs approval"
+		}
+	case "gem":
+		if sub == "install" || sub == "uninstall" || sub == "push" || sub == "yank" {
+			return "gem " + sub + " needs approval"
+		}
+	case "brew", "port", "apt", "apt-get", "dnf", "yum", "pacman", "apk", "snap", "flatpak", "mas":
+		switch sub {
+		case "list", "info", "search", "show", "outdated", "deps", "uses", "leaves", "config", "doctor", "--version", "":
+		default:
+			return name + " " + sub + " changes the system"
+		}
+	case "gh":
+		return ghRisk(args)
+	case "docker", "podman", "nerdctl":
+		switch sub {
+		case "ps", "images", "logs", "inspect", "version", "info", "build", "history", "stats", "top", "diff", "search", "port":
+		case "compose":
+			if len(operands(a)) > 1 {
+				switch operands(a)[1] {
+				case "ps", "logs", "config", "ls", "images", "top", "version", "build":
+					return ""
+				}
+			}
+			return "docker compose change needs approval"
+		default:
+			return name + " " + sub + " needs approval"
+		}
+	case "kubectl", "helm", "terraform", "tofu", "pulumi", "aws", "gcloud", "az", "flyctl", "fly", "vercel", "netlify", "heroku", "wrangler", "firebase":
+		if !cloudRead(name, operands(a)) {
+			return name + " " + sub + " may change remote state"
+		}
+	case "psql", "mysql", "mariadb", "mongosh", "mongo", "redis-cli", "cqlsh", "clickhouse-client":
+		return "database client needs approval"
+	case "sqlite3":
+		if len(operands(a)) == 0 || outside(operands(a)[:1]) {
+			return "database outside the project needs approval"
+		}
+	case "python", "python3", "python2":
+		// python -m pip install …
+		if len(args) > 2 && args[0] == "-m" && (args[1] == "pip" || args[1] == "pip3") && (args[2] == "install" || args[2] == "uninstall") && !inVirtualEnv(a[0]) {
+			return "installing packages outside a virtualenv needs approval"
+		}
+	}
+	return ""
+}
+
+func requestMethod(args []string) bool {
+	for i, arg := range args {
+		m := ""
+		switch {
+		case (arg == "-X" || arg == "--request" || arg == "--method") && i+1 < len(args):
+			m = args[i+1]
+		case strings.HasPrefix(arg, "-X") && len(arg) > 2:
+			m = arg[2:]
+		case strings.HasPrefix(arg, "--request=") || strings.HasPrefix(arg, "--method="):
+			m = arg[strings.IndexByte(arg, '=')+1:]
+		}
+		if m != "" && !strings.EqualFold(m, "GET") && !strings.EqualFold(m, "HEAD") && !strings.EqualFold(m, "OPTIONS") {
+			return true
+		}
+	}
+	return false
+}
+
+func inVirtualEnv(command string) bool {
+	return os.Getenv("VIRTUAL_ENV") != "" || os.Getenv("CONDA_PREFIX") != "" || strings.Contains(command, "venv"+string(os.PathSeparator)) || strings.Contains(command, ".venv")
+}
+
+// gitRisk names the git operations that discard work or change a remote.
+func gitRisk(args []string) string {
+	// Skip global options: -C dir, -c key=value, --git-dir=…
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		if args[0] == "-C" || args[0] == "-c" || args[0] == "--git-dir" || args[0] == "--work-tree" || args[0] == "--namespace" {
+			args = args[min(2, len(args)):]
+			continue
+		}
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		return ""
+	}
+	rest := args[1:]
+	has := func(flags ...string) bool {
+		for _, a := range rest {
+			for _, f := range flags {
+				if a == f || strings.HasPrefix(a, f+"=") {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	switch args[0] {
+	case "push", "filter-branch", "filter-repo", "update-ref", "replace", "send-email", "svn", "p4":
+		return "git " + args[0] + " needs approval"
+	case "reset":
+		if has("--hard", "--merge", "--keep") {
+			return "git reset " + rest[0] + " discards work"
+		}
+	case "clean":
+		return "git clean deletes untracked files"
+	case "checkout":
+		if has("--", ".", "-f", "--force", "-p", "--patch") {
+			return "git checkout may discard changes"
+		}
+	case "restore":
+		if !has("--staged", "-S") || has("--worktree", "-W") {
+			return "git restore discards changes"
+		}
+	case "switch":
+		if has("-f", "--force", "--discard-changes", "-C", "--force-create") {
+			return "forced git switch discards changes"
+		}
+	case "rebase", "cherry-pick", "revert", "am":
+		if has("--abort", "--quit", "--continue", "--skip") && args[0] != "rebase" {
+			return ""
+		}
+		return "git " + args[0] + " rewrites history"
+	case "branch":
+		if has("-D", "-d", "--delete", "-M", "-C", "-f", "--force") {
+			return "git branch deletion or overwrite needs approval"
+		}
+	case "tag":
+		if has("-d", "--delete", "-f", "--force") {
+			return "git tag deletion or overwrite needs approval"
+		}
+	case "stash":
+		if len(rest) > 0 && (rest[0] == "drop" || rest[0] == "clear") {
+			return "git stash " + rest[0] + " discards work"
+		}
+	case "reflog":
+		if len(rest) > 0 && (rest[0] == "expire" || rest[0] == "delete") {
+			return "git reflog " + rest[0] + " discards history"
+		}
+	case "gc", "prune":
+		if has("--prune", "--aggressive") || args[0] == "prune" {
+			return "git " + args[0] + " discards unreachable objects"
+		}
+	case "remote":
+		if len(rest) > 0 && rest[0] != "-v" && rest[0] != "show" && rest[0] != "get-url" {
+			return "git remote change needs approval"
+		}
+	case "config":
+		if has("--global", "--system") && !has("--get", "--get-all", "--list", "-l") {
+			return "global git config change needs approval"
+		}
+	case "worktree":
+		if len(rest) > 0 && rest[0] == "remove" && has("-f", "--force") {
+			return "forced worktree removal discards work"
+		}
+	case "submodule":
+		if len(rest) > 0 && rest[0] == "deinit" {
+			return "git submodule deinit discards work"
+		}
+	}
+	return ""
+}
+
+// ghRisk allows gh's read commands and asks about the rest, which change
+// GitHub state on the user's behalf.
+func ghRisk(args []string) string {
+	ops := operands(append([]string{"gh"}, args...))
+	if len(ops) == 0 {
+		return ""
+	}
+	if ops[0] == "api" {
+		for i, a := range args {
+			if a == "-f" || a == "-F" || a == "--field" || a == "--raw-field" || a == "--input" || strings.HasPrefix(a, "--field=") || strings.HasPrefix(a, "--raw-field=") || strings.HasPrefix(a, "--input=") {
+				return "gh api write needs approval"
+			}
+			if (a == "-X" || a == "--method") && i+1 < len(args) && !strings.EqualFold(args[i+1], "GET") {
+				return "gh api write needs approval"
+			}
+			if strings.HasPrefix(a, "--method=") && !strings.EqualFold(strings.TrimPrefix(a, "--method="), "GET") {
+				return "gh api write needs approval"
+			}
+		}
+		return ""
+	}
+	if ops[0] == "search" || ops[0] == "status" || ops[0] == "browse" || ops[0] == "help" || ops[0] == "version" {
+		return ""
+	}
+	if len(ops) > 1 {
+		switch ops[1] {
+		case "view", "list", "status", "diff", "checks", "watch", "download":
+			return ""
+		}
+		return "gh " + ops[0] + " " + ops[1] + " changes GitHub state"
+	}
+	return "gh " + ops[0] + " needs approval"
+}
+
+// cloudRead reports whether a cloud or cluster CLI call only reads.
+func cloudRead(name string, ops []string) bool {
+	if len(ops) == 0 {
+		return true
+	}
+	readVerbs := map[string]bool{"get": true, "describe": true, "logs": true, "explain": true, "version": true, "top": true, "api-resources": true, "api-versions": true,
+		"list": true, "ls": true, "show": true, "status": true, "plan": true, "validate": true, "fmt": true, "output": true, "preview": true, "whoami": true, "info": true, "history": true, "diff": true, "template": true, "lint": true}
+	if name == "kubectl" || name == "helm" {
+		if ops[0] == "config" {
+			return len(ops) > 1 && (ops[1] == "view" || ops[1] == "get-contexts" || ops[1] == "current-context")
+		}
+		return readVerbs[ops[0]]
+	}
+	for _, op := range ops {
+		if readVerbs[op] || strings.HasPrefix(op, "describe") || strings.HasPrefix(op, "list") || strings.HasPrefix(op, "get") {
+			return true
+		}
+	}
+	return false
 }
 
 func literalWord(w *syntax.Word) (string, bool) {

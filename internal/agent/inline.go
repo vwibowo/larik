@@ -16,15 +16,16 @@ var inlineCmd = regexp.MustCompile("!`([^`\n]+)`")
 
 // runInline replaces each !`command` in a skill or command the user ran
 // with that command’s output, so it arrives as context. Each runs only when the
-// permission rules allow it without asking: the text may come from a
-// repository, and there is nobody to ask before the prompt is sent.
+// permission rules allow it without asking, judged at the strict shell
+// level: the text may come from a repository, no model chose the command,
+// and there is nobody to ask before the prompt is sent.
 func (a *Agent) runInline(ctx context.Context, name, text string, emit func(Event)) string {
 	var ran, skipped []string
 	out := inlineCmd.ReplaceAllStringFunc(text, func(m string) string {
 		command := strings.TrimSpace(inlineCmd.FindStringSubmatch(m)[1])
 		raw, _ := json.Marshal(map[string]string{"command": command})
 		if a.opts.Perms != nil {
-			if d, reason := a.opts.Perms.Decide(permission.Call{Tool: "bash", Input: raw}); d != permission.Allow {
+			if d, reason := a.opts.Perms.StrictShell().Decide(permission.Call{Tool: "bash", Input: raw}); d != permission.Allow {
 				if reason == "" {
 					reason = "it would need your approval"
 				}

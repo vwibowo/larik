@@ -40,6 +40,30 @@ func ParseMode(s string) (Mode, error) {
 	return "", fmt.Errorf("unknown mode %q (build, plan, chat, yolo)", s)
 }
 
+// ShellApproval is how much build mode trusts shell commands it doesn't
+// recognize. Strict asks about every one; relaxed runs them unless Larik's
+// danger list or the model's approval_reason says to ask; model leaves the
+// call to the model, keeping only a small floor (privilege, pipe-to-shell,
+// credentials, writes outside the project). Deny rules and the read-only
+// modes apply at every level.
+type ShellApproval string
+
+const (
+	ShellStrict  ShellApproval = "strict"
+	ShellRelaxed ShellApproval = "relaxed"
+	ShellModel   ShellApproval = "model"
+)
+
+func ParseShellApproval(s string) (ShellApproval, error) {
+	switch a := ShellApproval(s); a {
+	case ShellStrict, ShellRelaxed, ShellModel:
+		return a, nil
+	case "":
+		return ShellRelaxed, nil
+	}
+	return "", fmt.Errorf("unknown shell_approval %q (strict, relaxed, model)", s)
+}
+
 type Decision int
 
 const (
@@ -58,6 +82,7 @@ type Checker struct {
 	contextPath string
 	scratchPath string
 	restriction Mode
+	strictShell bool   // judge shell commands at the strict level
 	cwd         string // relative paths and path rules resolve against it
 }
 
@@ -66,6 +91,7 @@ type Checker struct {
 type state struct {
 	mu            sync.Mutex
 	mode          Mode
+	shell         ShellApproval
 	rules         Rules
 	secretPaths   []string
 	sessionScopes []string
@@ -80,7 +106,17 @@ func NewChecker(mode Mode, rules Rules, cwd string) *Checker {
 // WithCwd returns a checker for another directory (e.g. a subagent's git
 // worktree) that shares this one's mode and rules.
 func (c *Checker) WithCwd(cwd string) *Checker {
-	return &Checker{state: c.state, cwd: cwd, restriction: c.restriction}
+	return &Checker{state: c.state, cwd: cwd, restriction: c.restriction, strictShell: c.strictShell}
+}
+
+// StrictShell returns a checker sharing this one's state that judges shell
+// commands at the strict level, whatever the configured one: for commands
+// no model chose, such as a skill's inline !`command`, which may come
+// from a repository and runs with nobody to ask.
+func (c *Checker) StrictShell() *Checker {
+	cp := *c
+	cp.strictShell = true
+	return &cp
 }
 
 func (c *Checker) Mode() Mode {
@@ -95,6 +131,35 @@ func (c *Checker) Mode() Mode {
 func (c *Checker) SetMode(m Mode) {
 	c.mu.Lock()
 	c.mode = m
+	c.mu.Unlock()
+}
+
+// ShellApproval reports the shell approval level; the zero value is relaxed.
+func (c *Checker) ShellApproval() ShellApproval {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.shellLevel()
+}
+
+func (c *Checker) shellLevel() ShellApproval {
+	if c.strictShell {
+		return ShellStrict
+	}
+	if c.shell == "" {
+		return ShellRelaxed
+	}
+	return c.shell
+}
+
+// SetShellApproval changes the level for this checker and those sharing
+// its state. Unknown values fall back to strict.
+func (c *Checker) SetShellApproval(level string) {
+	a, err := ParseShellApproval(level)
+	if err != nil {
+		a = ShellStrict
+	}
+	c.mu.Lock()
+	c.shell = a
 	c.mu.Unlock()
 }
 
@@ -142,6 +207,20 @@ func Subject(tool string, input json.RawMessage) string {
 		return urlHost(in.URL)
 	}
 	return in.Path
+}
+
+// ApprovalReason is the risk a bash call's approval_reason names: the
+// model's own request that the user approve the command.
+func ApprovalReason(input json.RawMessage) string {
+	var in struct {
+		Reason string `json:"approval_reason"`
+	}
+	_ = json.Unmarshal(input, &in)
+	r := []rune(strings.Join(strings.Fields(in.Reason), " "))
+	if len(r) > 200 {
+		r = append(r[:199], '…')
+	}
+	return string(r)
 }
 
 func urlHost(raw string) string {
@@ -201,7 +280,7 @@ func (c *Checker) Decide(call Call) (Decision, string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.restriction != "" {
-		temp := &Checker{state: &state{mode: c.restriction, rules: c.rules, secretPaths: c.secretPaths}, cwd: c.cwd, contextPath: c.contextPath, scratchPath: c.scratchPath}
+		temp := &Checker{state: &state{mode: c.restriction, shell: c.shellLevel(), rules: c.rules, secretPaths: c.secretPaths}, cwd: c.cwd, contextPath: c.contextPath, scratchPath: c.scratchPath}
 		return temp.Decide(call)
 	}
 	subject := Subject(call.Tool, call.Input)
@@ -218,6 +297,13 @@ func (c *Checker) Decide(call Call) (Decision, string) {
 	}
 	if call.Tool == "bash" {
 		d, why := c.decideShell(subject)
+		if d == Allow {
+			// The model asks for approval itself when a command is risky
+			// in a way Larik's inspection can't see.
+			if r := ApprovalReason(call.Input); r != "" {
+				d, why = Ask, r
+			}
+		}
 		if d == Ask && c.grants[c.exactKey(call)] {
 			return Allow, ""
 		}

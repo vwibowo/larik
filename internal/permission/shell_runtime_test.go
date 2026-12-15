@@ -36,14 +36,14 @@ func TestSessionGrantResume(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "grants.json")
 	call := Call{Tool: "bash", Input: json.RawMessage(`{"command":"python3 -c 'print(1)'"}`)}
-	c := NewChecker(ModeBuild, Rules{}, dir)
+	c := strictChecker(ModeBuild, Rules{}, dir)
 	if err := c.SetGrantFile(path); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Remember(call); err != nil {
 		t.Fatal(err)
 	}
-	resumed := NewChecker(ModeBuild, Rules{}, dir)
+	resumed := strictChecker(ModeBuild, Rules{}, dir)
 	if err := resumed.SetGrantFile(path); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestSessionGrantResume(t *testing.T) {
 	if d, _ := resumed.Decide(call); d != Deny {
 		t.Fatal("grant bypassed plan")
 	}
-	fresh := NewChecker(ModeBuild, Rules{}, dir)
+	fresh := strictChecker(ModeBuild, Rules{}, dir)
 	if d, _ := fresh.Decide(call); d != Ask {
 		t.Fatal("grant leaked to fresh session")
 	}
@@ -68,7 +68,7 @@ func TestChangedQuotedScriptInvalidatesGrant(t *testing.T) {
 	}
 	input, _ := json.Marshal(map[string]string{"command": "python3 'my script.py'"})
 	call := Call{Tool: "bash", Input: input}
-	c := NewChecker(ModeBuild, Rules{}, dir)
+	c := strictChecker(ModeBuild, Rules{}, dir)
 	if e := c.Remember(call); e != nil {
 		t.Fatal(e)
 	}

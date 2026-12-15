@@ -842,3 +842,29 @@ func TestSamplingOutOfRangeIsRejectedAtStartup(t *testing.T) {
 		}
 	}
 }
+
+func TestShellApprovalSharedFilesOnlyTighten(t *testing.T) {
+	cwd := t.TempDir()
+	cfgHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfgHome)
+	personal := filepath.Join(cfgHome, "larik", "config.json")
+	shared := filepath.Join(cwd, ".larik", "settings.json")
+
+	write(t, shared, `{"shell_approval":"model"}`)
+	cfg, err := Load(cwd)
+	if err != nil || cfg.ShellApproval != "" {
+		t.Fatalf("shared file loosened shell_approval to %q (%v)", cfg.ShellApproval, err)
+	}
+	write(t, personal, `{"shell_approval":"model"}`)
+	if cfg, err = Load(cwd); err != nil || cfg.ShellApproval != "model" {
+		t.Fatalf("personal shell_approval = %q, %v", cfg.ShellApproval, err)
+	}
+	write(t, shared, `{"shell_approval":"strict"}`)
+	if cfg, err = Load(cwd); err != nil || cfg.ShellApproval != "strict" {
+		t.Fatalf("shared strict must win over personal model: %q, %v", cfg.ShellApproval, err)
+	}
+	write(t, personal, `{"shell_approval":"loose"}`)
+	if _, err := Load(cwd); err == nil {
+		t.Error("an unknown shell_approval should be an error")
+	}
+}

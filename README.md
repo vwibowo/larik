@@ -404,7 +404,7 @@ Larik has four modes. Set one with `/mode build`, `/mode plan`, `/mode chat`, `/
 
 | Mode | Behavior |
 |---|---|
-| `build` | Read and change project files; run recognized builds/tests. Ask about destructive Git operations, bulk deletion, credentials, outside-project writes, external mutations, and unknown commands. |
+| `build` | Read and change project files; run project commands and scripts. Ask about destructive Git operations, bulk deletion, credentials, outside-project writes, external mutations, and commands the model flags as risky. Set `"shell_approval": "strict"` to also ask about every unknown command, or `"model"` to leave risk to the model above a small floor. |
 | `plan` | Inspect files, run recognized read commands, and research. Deny project mutations and unknown execution. Present the plan and stop. |
 | `chat` | The same execution restrictions as Plan, with conversational answers. |
 | `yolo` | Run without tool approval prompts. Argument validation, cancellation, and resource limits still apply. |

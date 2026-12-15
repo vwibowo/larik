@@ -32,7 +32,7 @@ func TestReadCommandsNeedNoPrompt(t *testing.T) {
 
 // Reads that write, run programs or touch secrets still ask.
 func TestRiskyReadLookalikesAsk(t *testing.T) {
-	c := NewChecker(ModeBuild, Rules{}, t.TempDir())
+	c := strictChecker(ModeBuild, Rules{}, t.TempDir())
 	for _, cmd := range []string{
 		"sed -n 'w out' main.go", "sed -n '1e date' main.go", "sed 's/a/b/e' main.go", "sed -f script.sed main.go",
 		"sed -i s/a/b/ /etc/hosts", "find . -exec rm {} ;", "find . -delete", "find . -fprint out",
@@ -76,7 +76,7 @@ func TestDontAskAgainCoversSimilarCommands(t *testing.T) {
 		{"git commit -m first", "bash(git commit*)", "git commit -am second"},
 		{"echo hi > /tmp/x", "bash(echo hi > /tmp/x)", "echo hi > /tmp/x"},
 	} {
-		c := NewChecker(ModeBuild, Rules{}, t.TempDir())
+		c := strictChecker(ModeBuild, Rules{}, t.TempDir())
 		if d, _ := c.Decide(bashCall(tc.first)); d != Ask {
 			t.Fatalf("%q: got %v, want Ask", tc.first, d)
 		}

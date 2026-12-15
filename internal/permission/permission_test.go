@@ -81,7 +81,7 @@ func TestDecide(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c := NewChecker(tc.mode, rules, "/work/proj")
+			c := strictChecker(tc.mode, rules, "/work/proj")
 			if got, _ := c.Decide(tc.call); got != tc.want {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
@@ -164,7 +164,7 @@ func TestWildcard(t *testing.T) {
 }
 
 func TestLegacySandboxArgumentCannotBypassApproval(t *testing.T) {
-	c := NewChecker(ModeBuild, Rules{}, t.TempDir())
+	c := strictChecker(ModeBuild, Rules{}, t.TempDir())
 	for _, input := range []string{
 		`{"command":"npm test","sandbox":true}`,
 		`{"command":"npm test","sandbox":false}`,
@@ -252,7 +252,7 @@ func TestBrowserRules(t *testing.T) {
 }
 
 func TestBashRulesAndChains(t *testing.T) {
-	c := NewChecker(ModeBuild, Rules{
+	c := strictChecker(ModeBuild, Rules{
 		Allow: []string{"bash(git status*)", "bash(go test*)", "bash(grep*)"},
 		Deny:  []string{"bash(rm*)"},
 	}, "/w")

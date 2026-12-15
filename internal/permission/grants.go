@@ -131,7 +131,7 @@ func (c *Checker) SetContextPath(path string) {
 
 // Restricted shares decisions but can only tighten the current mode.
 func (c *Checker) Restricted(mode Mode) *Checker {
-	return &Checker{state: c.state, cwd: c.cwd, restriction: mode}
+	return &Checker{state: c.state, cwd: c.cwd, restriction: mode, strictShell: c.strictShell}
 }
 
 // SaveScope persists only a scope explicitly displayed and approved by the user.

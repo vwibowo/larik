@@ -131,7 +131,7 @@ There are four modes ([permission.go](../internal/permission/permission.go)). On
 
 | Mode | Purpose | Project mutations | Unknown Bash |
 |---|---|---|---|
-| `build` (default) | Make changes | Allowed inside the project | Ask |
+| `build` (default) | Make changes | Allowed inside the project | By [shell approval level](#shell-approval-levels): Ask (strict) or Allow unless dangerous (relaxed, the default) |
 | `plan` | Produce a plan and stop | Denied | Denied |
 | `chat` | Answer conversationally | Denied | Denied |
 | `yolo` | Unattended work | Allowed | Allowed |
@@ -144,7 +144,7 @@ In plan mode each prompt carries a short `<system-note>` saying so (in the user 
 
 1. `ask_user` → Deny if a deny rule matches, otherwise Ask, in every mode.
 2. Mode **yolo** → Allow. Hooks, argument validation, cancellation and resource limits still apply.
-3. `bash` → the shell inspector (below). An Ask becomes Allow when this exact call was granted before in the session.
+3. `bash` → the shell inspector (below). If it allows the call but the model set `approval_reason`, Ask with that reason. An Ask becomes Allow when this exact call was granted before in the session.
 4. A file-writing tool (`notebook_edit`, `apply_code_action`, …) outside the project, through a symlink, or to a protected project file → Deny.
 5. Any **deny rule** matches → Deny.
 6. `memory` → Plan/Chat deny saves and deletes; user-scoped saves, replacements and deletes Ask unless a personal allow rule covers them; everything else is allowed.
@@ -158,14 +158,31 @@ In plan mode each prompt carries a short `<system-note>` saying so (in the user 
 
 `decideShell` ([shell.go](../internal/permission/shell.go)) parses the command with `mvdan.cc/sh/v3/syntax` and walks every command in it, including compound statements, pipelines and nested commands. Invalid Bash is denied. Then:
 
-- **Dynamic execution** (command or process substitution, function definitions), non-literal arguments, environment overrides and executables named by path → Ask (Deny in Plan/Chat).
+- **Dynamic execution** (command or process substitution, function definitions), non-literal arguments, environment overrides and executables named by path → Ask at the strict level (Deny in Plan/Chat). At the relaxed and model levels the commands inside are judged on their own; see [Shell approval levels](#shell-approval-levels).
 - **Redirects** to `/dev/null`, fd duplication, here-documents and input are fine. A redirect to a file outside the project asks; in Plan/Chat any file redirect is denied except to the context file and scratch directory.
 - **Recognized reads** (`ls`, `cat`, `head`, `rg`, `grep`, `find`, `tree`, `diff`, `sort`, `jq`, `git status|diff|log|show|grep|blame`, `go doc|list|env`, `larik web search|fetch`, `larik mcp list|describe|resources|read`, …) → Allow, unless an argument names a credential path or an option that writes or executes. Options are judged per command: `grep -i` and `rg -o` are reads, while `find -exec|-delete`, `sort -o`, `xxd -r`, `go env -w`, `rg --pre` and any `--output…`/`--exec…` option ask.
 - **`sed` and `awk`** are reads when their program can only print: a `sed` script of `p`, `d`, `q`, `=` and `s///` without the `w`/`e` flags, and an `awk` program with no `system`, `getline`, pipe, `>` redirection or `ENVIRON`. `sed -i` with such a script is a project file operation (below). Anything else asks.
 - **Recognized builds** (`go build|test|vet`, `cargo build|test|check`, `npm|pnpm|yarn run build|test`) → Allow in Build. They execute repository code with account privileges.
 - **Project file operations** (`mkdir`, `touch`, `cp`, `mv`, `rm` of one literal path, `sed -i` with a script of the kind above) → Allow in Build when every path stays in the project and out of `.git`.
 - **`larik mcp call SERVER TOOL`** is judged as `mcp__SERVER__TOOL`: a deny rule stops it, a personal allow rule permits it in every mode, otherwise it asks in Build and is denied in Plan/Chat. Server annotations never grant authority.
-- **Anything else** → Ask in Build, Deny in Plan/Chat.
+- **Anything else** → Deny in Plan/Chat. In Build it depends on the shell approval level (below).
+
+#### Shell approval levels
+
+`shell_approval` decides what Build does with commands the inspector doesn't recognize, such as `python3 script.py`, `bash run.sh` or `./tool`:
+
+| Level | Unrecognized commands | Asks about |
+|---|---|---|
+| `strict` | Ask | everything above |
+| `relaxed` (default) | Allow | the danger list, the floor, and `approval_reason` |
+| `model` | Allow | the floor and `approval_reason` |
+
+- **Danger list** (relaxed): `rm -r`/`-f` and deletes outside the project, destructive or remote Git (`push`, `reset --hard`, `clean`, `checkout --`, `restore`, `rebase`, `branch -D`, `stash drop`, …), `eval`, remote access (`ssh`, `scp`, `rsync`, `nc`), `kill`, recursive or outside `chmod`/`chown`, system tools (`launchctl`, `systemctl`, `osascript`, `crontab`, `defaults`, `diskutil`, …), uploads with `curl`/`wget`, publishing and global installs (`npm publish`, `npm i -g`, `cargo publish|install`, `pip install` outside a virtualenv, `brew install`), `gh` commands other than reads, `docker`/`kubectl`/cloud CLIs other than reads, and database clients. Wrappers (`env`, `nohup`, `timeout`, `xargs`, …) are looked through, so `env git push` is judged as `git push`.
+- **Floor** (every level): `sudo`/`doas`/`su`, the keychain (`security`), piping into an interpreter (`curl … | sh`), running or evaluating a generated script, credential paths, and writes or redirects outside the project.
+- **Nested shells**: the script of `bash -c '…'` or a shell here-document is inspected like a typed command, so wrapping hides nothing.
+- **`approval_reason`**: the bash tool's optional field. The model sets it for a risky command Larik may not recognize, and the prompt shows its words as the reason. It can only add a question, never remove one.
+
+Deny rules and the Plan/Chat restrictions apply at every level. Personal settings may choose any level. A shared project file may only set `strict`, and then it wins. A skill's inline `` !`command` `` is always judged at `strict`, because no model chose it. Change the level with `/settings` → Shell approval.
 
 Deny and allow rules are checked against each simple command in the line, by its source text. An allow rule lifts only the question that command raised itself, so after `bash(tsc*)` is approved, `tsc --noEmit | head` runs while `tsc && rm -rf src` still asks about `rm`. A substitution or a redirect out of the project is not any one command's question: only a rule naming the exact line, or the exact call granted earlier in the session, covers it. Rules never lift a deny or a read-only mode.
 

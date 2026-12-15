@@ -51,7 +51,8 @@ const bashSchema = `{"type":"object","properties":{
 			"timeout_s":{"type":"integer","minimum":0,"description":"Timeout in seconds; zero is unlimited"},
 			"checkpoint_paths":{"type":"array","items":{"type":"string"},"description":"Project files to snapshot before running the command for /undo"},
 			"raw_output":{"type":"boolean","description":"Bypass token-saver filtering for this call"},
-			"background":{"type":"boolean","description":"Return a task id at once (servers, long builds); you're told when it exits"}},
+			"background":{"type":"boolean","description":"Return a task id at once (servers, long builds); you're told when it exits"},
+			"approval_reason":{"type":"string","description":"Only if destructive, irreversible, outside the project, credentials, publishing or remote state: the risk in a few words; the user is asked first"}},
 			"required":%s}`
 
 // bashRunSchema is what a call is checked against: the spec's schema
