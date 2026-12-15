@@ -1133,6 +1133,8 @@ type setupModel struct {
 	theme  string // the theme setting; auto follows the terminal
 	width  int
 	height int
+	// blurred is set while the terminal reports it is unfocused.
+	blurred bool
 }
 
 // RunSetup runs the connect wizard on its own, for a first start with no
@@ -1162,10 +1164,20 @@ func (s *setupModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = msg.Width, msg.Height
 		return s, nil
+	case tea.FocusMsg:
+		s.blurred = false
+		return s, syncFieldBlink(wizardFields(s.w), true)
+	case tea.BlurMsg:
+		s.blurred = true
+		return s, syncFieldBlink(wizardFields(s.w), false)
 	}
 	cmd := s.w.update(msg)
 	if s.w.done || s.w.canceled {
 		return s, tea.Quit
+	}
+	// A step can add fields while the terminal is unfocused.
+	if c := syncFieldBlink(wizardFields(s.w), !s.blurred); c != nil {
+		cmd = tea.Batch(cmd, c)
 	}
 	return s, cmd
 }
@@ -1176,6 +1188,7 @@ func (s *setupModel) View() tea.View {
 	}
 	v := tea.NewView(s.st.modal.Width(max(s.width-2, 20)).Render(s.w.view(s.st, max(s.width-6, 20), s.height)))
 	v.WindowTitle = "larik setup"
-	v.AltScreen = true // a full-screen step; the terminal is restored after
+	v.ReportFocus = true // so the fields' cursors hold still while unfocused
+	v.AltScreen = true   // a full-screen step; the terminal is restored after
 	return v
 }

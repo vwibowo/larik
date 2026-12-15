@@ -528,13 +528,39 @@ func (m *model) applyTheme(isDark bool) {
 		}
 	}
 	m.st = newStylesWithPalette(isDark, m.themePalette)
-	in := transparentInput(isDark)
-	in.Focused.Prompt = in.Focused.Prompt.Foreground(m.st.accentColor)
-	m.input.SetStyles(in)
-	if m.permFeedback != nil {
-		m.permFeedback.SetStyles(transparentInput(isDark))
-	}
+	m.applyInputStyles()
 	m.setWidth(m.width)
+}
+
+// cursorBlinks reports whether the composer's cursor should blink: while the
+// terminal has the focus, or until it says otherwise.
+func (m *model) cursorBlinks() bool {
+	return !m.focusKnown || m.focused
+}
+
+// applyInputStyles styles the composer and the permission feedback box. The
+// textareas draw their own cursor, which the terminal can't dim on blur, so
+// it holds still while the terminal is unfocused. The textareas keep their
+// keyboard focus either way. It returns the command that restarts blinking.
+func (m *model) applyInputStyles() tea.Cmd {
+	blink := m.cursorBlinks()
+	in := transparentInput(m.isDark)
+	in.Focused.Prompt = in.Focused.Prompt.Foreground(m.st.accentColor)
+	in.Cursor.Blink = blink
+	m.input.SetStyles(in)
+	var cmds []tea.Cmd
+	if blink && m.input.Focused() {
+		cmds = append(cmds, m.input.Focus())
+	}
+	if m.permFeedback != nil {
+		fb := transparentInput(m.isDark)
+		fb.Cursor.Blink = blink
+		m.permFeedback.SetStyles(fb)
+		if blink && m.permFeedback.Focused() {
+			cmds = append(cmds, m.permFeedback.Focus())
+		}
+	}
+	return tea.Batch(cmds...)
 }
 
 // transparentInput is the textarea's default theme without the cursor-line
@@ -578,6 +604,12 @@ func (m *model) Init() tea.Cmd {
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.reuseView = false
 	md, cmd := m.update(msg)
+	// Text fields hold their cursor still while the terminal is unfocused.
+	// Fields can open then too, so this runs after every message; it does
+	// nothing when they already match.
+	if c := syncFieldBlink(m.textFields(), m.cursorBlinks()); c != nil {
+		cmd = tea.Batch(cmd, c)
+	}
 	// Whatever changed may be something the status line shows.
 	if st := m.refreshStatus(); st != nil {
 		cmd = tea.Batch(cmd, st)
@@ -706,11 +738,11 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.FocusMsg:
 		m.focused, m.focusKnown = true, true
-		return m, nil
+		return m, m.applyInputStyles()
 
 	case tea.BlurMsg:
 		m.focused, m.focusKnown = false, true
-		return m, nil
+		return m, m.applyInputStyles()
 
 	case tea.WindowSizeMsg:
 		resized := m.width != 0 && msg.Width != m.width
@@ -1641,7 +1673,9 @@ func (m *model) startPermissionFeedback() {
 	ta.DynamicHeight = true
 	ta.MinHeight, ta.MaxHeight = 1, 4
 	ta.SetWidth(max(m.width-10, 10))
-	ta.SetStyles(transparentInput(m.isDark))
+	st := transparentInput(m.isDark)
+	st.Cursor.Blink = m.cursorBlinks()
+	ta.SetStyles(st)
 	ta.Focus()
 	m.permFeedback = &ta
 }

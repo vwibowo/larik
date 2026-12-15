@@ -159,7 +159,7 @@ func (m *model) View() tea.View {
 		v.MouseMode = tea.MouseModeCellMotion
 	}
 	v.WindowTitle = "larik"
-	v.ReportFocus = m.notify != "off"
+	v.ReportFocus = true // notifications, and a cursor that holds still on blur
 	m.lastView = &v
 	return v
 }
