@@ -7,13 +7,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
-	"larik/internal/agent"
 	"larik/internal/app"
 	"larik/internal/session"
 	"larik/internal/textutil"
@@ -326,63 +326,145 @@ func (m *model) sessionPickerView() string {
 	return m.st.modal.Width(max(m.width-2, 10)).Render(header + "\n" + p.filterLine(m.st, "filter by ID or title…") + "\n" + p.view(m.st, w) + "\n" + hint)
 }
 
-// worktreesCommand lists or removes worktrees kept by isolated subagents
-// and larik desktop's worktree sessions.
+// worktreesCommand lists the worktrees isolated subagents kept, or
+// removes some. It never removes the one this session works in, or one a
+// task is still working in. Without --force it removes only worktrees
+// with nothing to lose: no uncommitted changes and no commits HEAD lacks.
+// "all" removes every such one and says which it left.
 func (m *model) worktreesCommand(args []string, info, fail func(string) tea.Cmd) tea.Cmd {
-	repo := agent.GitRoot(m.agent.Cwd())
-	if repo == "" {
-		return info("not in a git repository")
-	}
 	ctx := context.Background()
-	if len(args) >= 2 && args[0] == "remove" {
-		var targets []string
-		if args[1] == "all" {
-			list, err := worktree.List(ctx, repo)
-			if err != nil {
-				return fail(err.Error())
-			}
-			for _, in := range list {
-				targets = append(targets, in.Branch)
-			}
-		} else {
-			targets = args[1:]
-		}
-		var done []string
-		for _, name := range targets {
-			w, err := worktree.Open(ctx, repo, name)
-			if err == nil {
-				err = w.Remove(ctx)
-			}
-			if err != nil {
-				return fail(name + ": " + err.Error())
-			}
-			done = append(done, w.Branch)
-		}
-		if len(done) == 0 {
-			return info("no worktrees to remove")
-		}
-		return info("removed " + strings.Join(done, ", ") + " (worktree and branch)")
+	cwd := m.agent.Cwd()
+	repo, err := worktree.Repo(ctx, cwd)
+	if err != nil {
+		return info("not in a git repository")
 	}
 	list, err := worktree.List(ctx, repo)
 	if err != nil {
 		return fail(err.Error())
 	}
-	if len(list) == 0 {
-		return info("no worktrees from isolated subagents or larik desktop")
+	here := func(in worktree.Info) bool { return pathWithin(cwd, in.Path) }
+	if len(args) == 0 {
+		if len(list) == 0 {
+			return info("no worktrees kept by isolated subagents")
+		}
+		var b strings.Builder
+		for _, in := range list {
+			state := fmt.Sprintf("%d commit(s) not in HEAD", in.Commits)
+			if in.Commits == 0 {
+				state = "merged or empty"
+			}
+			if in.Dirty {
+				state += ", uncommitted changes"
+			}
+			switch {
+			case here(in):
+				state += ", this session works here"
+			case in.InUse:
+				state += ", a task is working here"
+			}
+			fmt.Fprintf(&b, "%s  %s\n    %s\n", in.Branch, m.st.dim.Render(state), in.Path)
+		}
+		b.WriteString("merge with: git merge <branch> · remove with: /worktrees remove <branch|all> (--force to drop unmerged work)")
+		return info(b.String())
+	}
+	if args[0] != "remove" || len(args) < 2 {
+		return fail("usage: /worktrees [remove [--force] <branch…|all>]")
+	}
+	force := false
+	var names []string
+	for _, a := range args[1:] {
+		if a == "--force" || a == "-f" {
+			force = true
+		} else {
+			names = append(names, a)
+		}
+	}
+	if len(names) == 0 {
+		return fail("usage: /worktrees remove [--force] <branch…|all>")
+	}
+	// why says what removing in would lose, or "" when nothing.
+	why := func(in worktree.Info) string {
+		switch {
+		case here(in):
+			return "this session works in it"
+		case in.InUse:
+			return "a task is still working in it"
+		case force:
+			return ""
+		case in.Dirty && in.Commits > 0:
+			return fmt.Sprintf("it has uncommitted changes and %d commit(s) not in HEAD", in.Commits)
+		case in.Dirty:
+			return "it has uncommitted changes"
+		case in.Commits > 0:
+			return fmt.Sprintf("it has %d commit(s) not in HEAD", in.Commits)
+		}
+		return ""
+	}
+	var targets []worktree.Info
+	var skipped []string
+	if len(names) == 1 && names[0] == "all" {
+		if force {
+			return fail("/worktrees remove all doesn't take --force; name the branches whose work you mean to drop")
+		}
+		for _, in := range list {
+			if reason := why(in); reason != "" {
+				skipped = append(skipped, in.Branch+": "+reason)
+			} else {
+				targets = append(targets, in)
+			}
+		}
+	} else {
+		// Check every name first, so that a refusal removes nothing.
+		for _, name := range names {
+			i := slices.IndexFunc(list, func(in worktree.Info) bool { return in.Matches(name) })
+			if i < 0 {
+				return fail(fmt.Sprintf("no Larik worktree %q (see /worktrees)", name))
+			}
+			in := list[i]
+			if reason := why(in); reason != "" {
+				hint := ""
+				if !here(in) && !in.InUse {
+					hint = "; merge it first, or /worktrees remove --force " + in.Branch + " to drop that work"
+				}
+				return fail(fmt.Sprintf("kept %s: %s%s", in.Branch, reason, hint))
+			}
+			targets = append(targets, in)
+		}
+	}
+	var done []string
+	for _, in := range targets {
+		w, err := worktree.Open(ctx, repo, in.Path)
+		if err == nil {
+			err = w.Remove(ctx)
+		}
+		if err != nil {
+			return fail(in.Branch + ": " + err.Error())
+		}
+		done = append(done, in.Branch)
 	}
 	var b strings.Builder
-	for _, in := range list {
-		state := fmt.Sprintf("%d commit(s) not in HEAD", in.Commits)
-		if in.Commits == 0 {
-			state = "merged or empty"
-		}
-		if in.Dirty {
-			state += ", uncommitted changes"
-		}
-		fmt.Fprintf(&b, "%s  %s\n    %s\n", in.Branch, m.st.dim.Render(state), in.Path)
+	if len(done) == 0 {
+		b.WriteString("no worktrees removed")
+	} else {
+		b.WriteString("removed " + strings.Join(done, ", ") + " (worktree and branch)")
 	}
-	b.WriteString("merge with: git merge <branch> · remove with: /worktrees remove <branch|all>")
+	if len(skipped) > 0 {
+		b.WriteString("\nkept:\n  " + strings.Join(skipped, "\n  "))
+	}
 	return info(b.String())
+}
+
+// pathWithin reports whether dir is root or inside it, comparing the
+// folders with symlinks resolved, as git reports them.
+func pathWithin(dir, root string) bool {
+	resolve := func(p string) string {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r
+		}
+		return filepath.Clean(p)
+	}
+	rel, err := filepath.Rel(resolve(root), resolve(dir))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // exportSession writes the session's full history as Markdown to path,

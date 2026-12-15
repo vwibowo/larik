@@ -20,9 +20,16 @@ import (
 // testModel is a TUI model around an agent that is never run.
 func testModel(t *testing.T) *model {
 	t.Helper()
-	t.Setenv(status.TabEnv, "")
 	dir := t.TempDir()
-	sess, err := session.Create(filepath.Join(dir, "sessions"), session.Meta{Cwd: dir, Model: "m"})
+	return testModelAt(t, dir, dir)
+}
+
+// testModelAt is testModel working in dir, keeping its session,
+// checkpoints and config under state.
+func testModelAt(t *testing.T, dir, state string) *model {
+	t.Helper()
+	t.Setenv(status.TabEnv, "")
+	sess, err := session.Create(filepath.Join(state, "sessions"), session.Meta{Cwd: dir, Model: "m"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,9 +41,9 @@ func testModel(t *testing.T) *model {
 		Tools:       tools.Default(),
 		Perms:       permission.NewChecker(permission.ModeBuild, permission.Rules{}, dir),
 		Session:     sess,
-		Checkpoints: checkpoint.New(filepath.Join(dir, "ckpt"), dir),
+		Checkpoints: checkpoint.New(filepath.Join(state, "ckpt"), dir),
 	})
-	cfg := &config.Config{Cwd: dir, ConfigDir: filepath.Join(dir, "config"), Providers: map[string]config.ProviderConfig{}}
+	cfg := &config.Config{Cwd: dir, ConfigDir: filepath.Join(state, "config"), Providers: map[string]config.ProviderConfig{}}
 	return newModel(Options{Agent: a, Config: cfg})
 }
 

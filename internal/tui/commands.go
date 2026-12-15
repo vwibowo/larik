@@ -3,12 +3,14 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"larik/internal/agent"
 	"larik/internal/hooks"
 	"larik/internal/llm"
 	"larik/internal/mcp"
@@ -428,8 +430,7 @@ func (m *model) mcpCommand(args []string, info, fail func(string) tea.Cmd) tea.C
 	}
 	var b strings.Builder
 	for _, st := range statuses {
-		mark := map[mcp.State]string{mcp.StateConnected: "●", mcp.StateFailed: "✗", mcp.StateConnecting: "…", mcp.StateNeedsApproval: "?", mcp.StateDisabled: "○"}[st.State]
-		fmt.Fprintf(&b, "%s %s  [%s] %s", mark, st.Name, st.Transport, st.State)
+		fmt.Fprintf(&b, "%s %s  [%s] %s", mcpMark(st.State), st.Name, st.Transport, st.State)
 		if st.State == mcp.StateConnected {
 			fmt.Fprintf(&b, " · %s", textutil.Plural(len(st.Tools), "tool"))
 			if len(st.Prompts) > 0 {
@@ -457,6 +458,25 @@ func (m *model) mcpCommand(args []string, info, fail func(string) tea.Cmd) tea.C
 		}
 	}
 	return info(strings.TrimRight(b.String(), "\n"))
+}
+
+// mcpMark is the symbol /mcp shows before a server in state s.
+func mcpMark(s mcp.State) string {
+	switch s {
+	case mcp.StateConnected:
+		return "●"
+	case mcp.StateConnecting:
+		return "…"
+	case mcp.StateFailed:
+		return "✗"
+	case mcp.StateNeedsApproval:
+		return "?"
+	case mcp.StateNeedsAuth:
+		return "!"
+	case mcp.StateDisabled:
+		return "○"
+	}
+	return "·"
 }
 
 func (m *model) trustCommand(args []string, info, fail func(string) tea.Cmd) tea.Cmd {
@@ -593,9 +613,11 @@ func (m *model) lspCommand(info func(string) tea.Cmd) tea.Cmd {
 			state = "failed: " + strings.Join(st.Failed, "; ")
 		}
 		fmt.Fprintf(&b, "%-11s %s\n  %s · %s\n", st.Name, st.Command, st.Languages, state)
+		if st.LogPath != "" {
+			fmt.Fprintf(&b, "  log: %s\n", tildePath(st.LogPath))
+		}
 	}
-	b.WriteString("server logs: ~/.local/share/larik/logs/lsp-<name>.log")
-	return info(b.String())
+	return info(strings.TrimRight(b.String(), "\n"))
 }
 
 func (m *model) tasksCommand(args []string, info, fail func(string) tea.Cmd) tea.Cmd {
@@ -606,6 +628,25 @@ func (m *model) tasksCommand(args []string, info, fail func(string) tea.Cmd) tea
 		return info("stopped " + args[1])
 	}
 	tasks := m.agent.BackgroundTasks()
+	if len(args) >= 2 && (args[0] == "show" || args[0] == "read") {
+		i := slices.IndexFunc(tasks, func(t agent.BgTask) bool { return t.ID == args[1] })
+		if i < 0 {
+			return fail(fmt.Sprintf("no background task %q (see /tasks)", args[1]))
+		}
+		t := tasks[i]
+		head := fmt.Sprintf("%s %s · %s", t.ID, t.Status, t.Label)
+		if t.Finished.IsZero() {
+			return info(fmt.Sprintf("%s\nstill running (%s); its result shows here when it finishes · /tasks stop %s to cancel it", head, time.Since(t.Started).Round(time.Second), t.ID))
+		}
+		result := strings.TrimSpace(t.Result)
+		if result == "" {
+			result = "(no output)"
+		}
+		return info(fmt.Sprintf("%s · took %s\n%s", head, t.Finished.Sub(t.Started).Round(time.Second), result))
+	}
+	if len(args) > 0 {
+		return fail("usage: /tasks [show <id> | stop <id>]")
+	}
 	if len(tasks) == 0 {
 		return info("no background tasks (the model starts them with task(background: true))")
 	}
@@ -617,7 +658,8 @@ func (m *model) tasksCommand(args []string, info, fail func(string) tea.Cmd) tea
 		}
 		fmt.Fprintf(&b, "%-6s %-10s %6s  %s\n", t.ID, t.Status, elapsed.Round(time.Second), t.Label)
 	}
-	return info(strings.TrimRight(b.String(), "\n"))
+	b.WriteString("/tasks show <id> for a result · /tasks stop <id> to cancel")
+	return info(b.String())
 }
 
 // routingCommand handles "/routing role=provider/model …", "role=" to

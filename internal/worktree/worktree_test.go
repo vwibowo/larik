@@ -302,3 +302,27 @@ func TestMergeConflict(t *testing.T) {
 		t.Fatalf("an empty worktree: %+v %v", got, err)
 	}
 }
+
+func TestInUseFromCreateUntilFinish(t *testing.T) {
+	repo := newRepo(t)
+	ctx := context.Background()
+	w, err := Create(ctx, t.TempDir(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := List(ctx, repo)
+	if err != nil || len(list) != 1 || !list[0].InUse || !InUse(w.Path) {
+		t.Fatalf("while its task runs: %+v %v", list, err)
+	}
+	os.WriteFile(filepath.Join(w.Path, "b.txt"), []byte("new\n"), 0o644)
+	if _, err := w.Finish("larik: task"); err != nil {
+		t.Fatal(err)
+	}
+	list, err = List(ctx, repo)
+	if err != nil || len(list) != 1 || list[0].InUse || InUse(w.Path) {
+		t.Fatalf("kept after its task: %+v %v", list, err)
+	}
+	if !list[0].Matches(strings.TrimPrefix(w.Branch, BranchPrefix)) || !list[0].Matches(w.Branch) || !list[0].Matches(w.Path) || list[0].Matches("other") {
+		t.Errorf("Matches of %+v", list[0])
+	}
+}

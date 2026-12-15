@@ -50,6 +50,22 @@ func lock(repo string) func() {
 	return mu.Unlock
 }
 
+// active holds the paths of worktrees whose task is still running in this
+// process, from Create until Finish or Remove, so that a clean worktree
+// a task has just started in isn't taken for a leftover.
+var active sync.Map // path -> struct{}
+
+// InUse reports whether a task of this process is still working in the
+// worktree at path.
+func InUse(path string) bool {
+	used := false
+	active.Range(func(k, _ any) bool {
+		used = samePath(k.(string), path)
+		return !used
+	})
+	return used
+}
+
 // Dir is where worktrees of repo live under root (the data dir).
 func Dir(root, repo string) string {
 	slug := strings.NewReplacer("/", "-", "\\", "-", ":", "").Replace(strings.Trim(repo, "/"))
@@ -87,6 +103,7 @@ func CreateNamed(ctx context.Context, root, repo, name string) (*Worktree, error
 	if _, err := git(ctx, repo, "worktree", "add", "--quiet", "-b", w.Branch, w.Path, base); err != nil {
 		return nil, fmt.Errorf("creating worktree: %w", err)
 	}
+	active.Store(w.Path, struct{}{})
 	return w, nil
 }
 
@@ -109,6 +126,7 @@ func (w *Worktree) Finish(message string) (Outcome, error) {
 	// The task's own context may be cancelled; finishing must still run.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	defer active.Delete(w.Path) // kept or removed, its task is done
 	var out Outcome
 
 	committed, err := w.commitAll(ctx, message)
@@ -241,6 +259,7 @@ func (w *Worktree) mergeIn(ctx context.Context, into string) error {
 
 // Remove deletes the worktree and its branch.
 func (w *Worktree) Remove(ctx context.Context) error {
+	active.Delete(w.Path)
 	unlock := lock(w.Repo)
 	defer unlock()
 	if _, err := git(ctx, w.Repo, "worktree", "remove", "--force", w.Path); err != nil {
@@ -282,6 +301,13 @@ type Info struct {
 	Branch  string
 	Commits int // ahead of the repository's HEAD
 	Dirty   bool
+	InUse   bool // a task of this process is still working in it (see InUse)
+}
+
+// Matches reports whether name names the worktree: its branch, with or
+// without BranchPrefix, its folder's name, or its path.
+func (in Info) Matches(name string) bool {
+	return in.Branch == name || in.Branch == BranchPrefix+name || filepath.Base(in.Path) == name || samePath(in.Path, name)
 }
 
 // List returns Larik-created worktrees of repo.
@@ -300,6 +326,7 @@ func List(ctx context.Context, repo string) ([]Info, error) {
 			if st, err := git(ctx, cur.Path, "status", "--porcelain"); err == nil && st != "" {
 				cur.Dirty = true
 			}
+			cur.InUse = InUse(cur.Path)
 			list = append(list, cur)
 		}
 		cur = Info{}
@@ -325,7 +352,7 @@ func Open(ctx context.Context, repo, name string) (*Worktree, error) {
 		return nil, err
 	}
 	for _, in := range list {
-		if in.Branch == name || in.Branch == BranchPrefix+name || filepath.Base(in.Path) == name || samePath(in.Path, name) {
+		if in.Matches(name) {
 			return &Worktree{Name: strings.TrimPrefix(in.Branch, BranchPrefix), Path: in.Path, Branch: in.Branch, Repo: repo}, nil
 		}
 	}
