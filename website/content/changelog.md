@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.6.0
+
+<p class="release-meta"><time datetime="2026-12-16">December 16, 2026</time></p>
+
+### Added
+
+- In Larik Desktop, the empty pane can show your own launcher buttons: a terminal that runs a command, or a browser at a URL. Add them under Settings, Workspace, Launchers, or per project in `.larik/launchers.json`. Keys `1` to `9` open them, and nothing runs until you click or press a key.
+
+### Changed
+
+- In Larik Desktop, the title bar now runs the window's full width, and the sidebar is a card beside the panes instead of a full-height column. Its divider looks like the pane dividers, a short grip that shows on hover, and a double click on it restores the default width.
+- The Larik composer, `/config` fields and the setup wizard hold their cursor still while the terminal or pane is unfocused, instead of blinking in the background. The TUI now always asks the terminal for focus reports.
+
 ## v3.5.0
 
 <p class="release-meta"><time datetime="2026-12-15">December 15, 2026</time></p>
