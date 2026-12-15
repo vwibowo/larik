@@ -1,5 +1,11 @@
 # Go dependency audit — 2026-11-07
 
+## MyGo from upstream — 2026-12-15
+
+The `third_party/mygo` fork and its `replace` directive are gone: Larik requires `github.com/egoist/mygo` `v0.11.1`, the newest stable tag, straight from the module proxy. The `v1.0.0` betas rewrite the `ui` API and are not adopted. Of the fork's patches, Larik now does in its own code what it used: it scans for OSC 7501 status, OSC 133 A and RIS itself (`internal/desktop/rex/status_osc.go`, in the session and in `rex.Stream`), registers the macOS press-and-hold default with purego, binds Command+Left and Right in the terminal's `OnKey`, and uses `Split(...).SplitGap(0)` for the borderless sidebar divider. Patches with no upstream equivalent were dropped: on macOS, pages a site opens now open in their own window, as on Linux and Windows, rather than as tabs in the browser pane, and `window.close()` no longer closes a pane's tab; sidebar labels clip rather than end in an ellipsis; and the empty full-screen toolbar hides only when the menu bar hides.
+
+Every other module in `go.mod` and `website/go.mod` is at its newest version. `github.com/openai/openai-go/v3` is at `v3.111.0`: the HTTPS requirement that held it at `v3.68.0` is gone outside its `azure` package, and an authenticated request over plain HTTP to a LAN address succeeds.
+
 ## Upgrade follow-up — 2026-12-09
 
 Upgraded the Larik, website, and local MyGo modules with `go get -u ./...` and `go mod tidy`. The Larik module now changes 73 module requirements, including seven newly selected modules; the website changes one and MyGo changes five. The full test suites for Larik and MyGo pass, and the website builds.
@@ -14,8 +20,8 @@ Generated from `go list -m -u -json all` against the public Go module proxy. “
 
 - **Browser core:** standalone Chrome automation and its terminal viewer have been removed. Desktop browser tools use the native webview.
 - **TUI:** test Bubble Tea with its Charm dependencies together, including keyboard input, rendering, and browser panel behavior.
-- **Providers and data:** upgrade SDKs and database drivers in separate batches with their fake-server integration tests. Keep the OpenAI Go SDK at `v3.68.0` until a newer version passes the existing plain-HTTP LAN compatibility requirement documented in `go.mod`.
-- **MyGo:** `go.mod` names `v0.7.4`, but `replace` uses `third_party/mygo`. The Go module proxy reports a `v0.8.0` tag; compare the local OSC and notification-action patches in `third_party/mygo/README-LARIK.md` with that tag before updating the local copy.
+- **Providers and data:** upgrade SDKs and database drivers in separate batches with their fake-server integration tests. Check that the OpenAI Go SDK still sends authenticated requests over plain HTTP to LAN addresses.
+- **MyGo:** Larik uses upstream tags directly; see the 2026-12-15 note above for what it does around them.
 - **Transitive modules:** let direct upgrades select compatible versions; do not bulk-update all transitive modules independently.
 
 ## Direct modules

@@ -19,7 +19,6 @@ type State struct {
 
 type Tab struct {
 	View           *mygo.WebView
-	Popup          bool
 	ControlRefs    bool
 	URL            string
 	Address        string
@@ -46,7 +45,7 @@ func (b *State) PrepareView(wantFocus bool) bool {
 		b.Current = &Tab{}
 		b.Tabs = []*Tab{b.Current}
 	}
-	if wantFocus && (b.URL == "" && !b.Popup || b.View == nil) {
+	if wantFocus && (b.URL == "" || b.View == nil) {
 		b.AddrFocus = true
 	}
 	return b.AddrFocus || b.FindOpen && b.FindFocus

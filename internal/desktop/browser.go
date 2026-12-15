@@ -153,13 +153,6 @@ func (a *App) bindBrowserView(p *Pane, tab *browserTab, v *mygo.WebView) {
 		}
 		a.win.Invalidate()
 	})
-	page.OnClosedByPage(func() {
-		a.laterService(func() {
-			if p.browserState() != nil && slices.Contains(p.browserState().Tabs, tab) {
-				a.closeBrowserTab(p, tab)
-			}
-		})
-	})
 }
 
 func (a *App) closeBrowser(p *Pane) {
@@ -305,46 +298,6 @@ func (a *App) configureBrowserPage(p *Pane, tab *browserTab, page *mygo.Page) {
 		}
 		return &mygo.WindowOptions{Title: "Larik Browser", Width: max(req.Width, 680), Height: max(req.Height, 500), Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsEnabled}}
 	})
-	if runtime.GOOS == "darwin" && p != nil && tab != nil {
-		page.SetWebViewOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WebViewOpenOptions {
-			if req.URL != "" && !browserAllowed(req.URL) {
-				if req.UserInitiated {
-					_ = mygo.Shell.OpenExternal(req.URL)
-				}
-				return nil
-			}
-			if !req.UserInitiated {
-				origin := tab.URL
-				if origin == "" {
-					origin = "This site"
-				}
-				res, err := mygo.Dialog.Message(mygo.MessageOptions{
-					Parent: a.win, Title: "Open browser tab?",
-					Message: origin + " wants to open a new tab.",
-					Buttons: []string{"Don't Allow", "Allow"}, DefaultButton: 0, CancelButton: 0,
-				})
-				if err != nil || res.Button != 1 {
-					return nil
-				}
-			}
-			child := &browserTab{URL: req.URL, Address: req.URL, Zoom: tab.Zoom, DownloadFolder: tab.DownloadFolder, Popup: true}
-			return &mygo.WebViewOpenOptions{
-				WebView: mygo.WebViewOptions{Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsEnabled}},
-				Opened: func(v *mygo.WebView) {
-					if p.closed || p.browserState() == nil {
-						v.Destroy()
-						return
-					}
-					p.browserState().Tabs = append(p.browserState().Tabs, child)
-					p.browserState().SelectTab(len(p.browserState().Tabs) - 1)
-					a.bindBrowserView(p, child, v)
-					a.focusReq = p
-					a.changed()
-					a.win.Invalidate()
-				},
-			}
-		})
-	}
 }
 
 func permissionNames(ps []mygo.Permission) []string {

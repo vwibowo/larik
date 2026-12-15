@@ -142,7 +142,7 @@ func View(c *ui.Context, options ViewOptions) {
 		}
 		if b.View == nil {
 			ui.Text(c, b.ErrorText).Grow(1).Padding(20).TextColor(options.Colors.TextMuted)
-		} else if b.URL == "" && !b.Popup {
+		} else if b.URL == "" {
 			ui.Column(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "Browser").FontSize(18).FontWeight(650).TextColor(options.Colors.Text)
 				ui.Text(c, "Enter an address or search above").FontSize(12).TextColor(options.Colors.TextFaint)

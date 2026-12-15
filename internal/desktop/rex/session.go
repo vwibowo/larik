@@ -41,6 +41,7 @@ type session struct {
 	output     uint64
 	bells      atomic.Int64
 	status     statusBook
+	osc        statusOSC // only read's goroutine uses it
 	clients    map[*attached]struct{}
 	lastOutput time.Time
 	lastInput  time.Time
@@ -109,12 +110,7 @@ func newSession(id string, o CreateOptions) (*session, error) {
 	pr, pw := io.Pipe()
 	vt, err := terminal.New(terminal.Options{
 		Conn: discard{pr}, Scrollback: scrollback,
-		OnBell:   func() { s.bells.Add(1) },
-		OnStatus: func(payload string) { s.status.apply(payload, time.Now()) },
-		// The shell back at its prompt or a full reset ends what a
-		// program said it was doing.
-		OnPrompt: s.status.dropLive,
-		OnReset:  s.status.reset,
+		OnBell: func() { s.bells.Add(1) },
 	})
 	if err != nil {
 		p.hangup()
@@ -200,6 +196,7 @@ func (s *session) read() {
 		n, err := s.p.read(buf)
 		if n > 0 {
 			data := append([]byte(nil), buf[:n]...)
+			events := s.osc.scan(data)
 			s.mu.Lock()
 			s.vt.Feed(data)
 			s.output += uint64(n)
@@ -211,9 +208,29 @@ func (s *session) read() {
 				}
 			}
 			s.mu.Unlock()
+			s.applyOSC(events)
 		}
 		if err != nil {
 			return
+		}
+	}
+}
+
+// applyOSC records what the program said it is doing. The shell back at
+// its prompt or a full reset ends it. A query of what the session
+// understands ("?") goes unanswered: the windows' terminals answer
+// programs.
+func (s *session) applyOSC(events []oscEvent) {
+	for _, e := range events {
+		switch e.kind {
+		case 'S':
+			if e.payload != "?" {
+				s.status.apply(e.payload, time.Now())
+			}
+		case 'P':
+			s.status.dropLive()
+		case 'R':
+			s.status.reset()
 		}
 	}
 }

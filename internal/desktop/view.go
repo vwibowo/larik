@@ -45,7 +45,7 @@ func (a *App) view(c *ui.Context) {
 	}
 	if showSidebar {
 		width := min(prefs.SidebarWidth, sidebarWidthLimit(windowWidth))
-		split := ui.SplitBorderless(c, &width, k.iconMuted.Alpha(0.6), func() { a.sidebarView(c, k) }, mainContent).Fill()
+		split := ui.Split(c, &width, func() { a.sidebarView(c, k) }, mainContent).SplitGap(0).Fill()
 		if split.Changed() {
 			prefs.SidebarWidth = min(max(width, sidebarMinWidth), sidebarWidthLimit(windowWidth))
 			a.sidebarWidthDue = c.Now().Add(350 * time.Millisecond)

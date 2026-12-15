@@ -554,7 +554,7 @@ limitations under the License.
    See the License for the specific language governing permissions and
    limitations under the License.
 
-================ cloud.google.com/go/auth v0.24.5 ================
+================ cloud.google.com/go/auth v0.24.7 ================
 
 
                                  Apache License
@@ -1314,7 +1314,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-================ github.com/buger/jsonparser v1.6.1 ================
+================ github.com/buger/jsonparser v1.7.0 ================
 
 MIT License
 
@@ -1435,7 +1435,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-================ github.com/charmbracelet/x/ansi v0.12.0 ================
+================ github.com/charmbracelet/x/ansi v0.12.1 ================
 
 MIT License
 
@@ -1871,7 +1871,7 @@ SOFTWARE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
-================ github.com/egoist/mygo v0.7.4 ================
+================ github.com/egoist/mygo v0.11.1 ================
 
 MIT License
 
@@ -3717,7 +3717,7 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-================ github.com/mattn/go-runewidth v0.0.32 ================
+================ github.com/mattn/go-runewidth v0.0.33 ================
 
 The MIT License (MIT)
 
@@ -4046,7 +4046,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-================ github.com/ncruces/go-strftime v1.2.0 ================
+================ github.com/ncruces/go-strftime v1.2.1 ================
 
 MIT License
 
@@ -4070,7 +4070,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-================ github.com/openai/openai-go/v3 v3.68.0 ================
+================ github.com/openai/openai-go/v3 v3.111.0 ================
 
                                  Apache License
                            Version 2.0, January 2004
@@ -4852,7 +4852,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 """
 
-================ github.com/srwiley/oksvg v0.0.0-20261208180523-8676191e0c1f ================
+================ github.com/srwiley/oksvg v0.1.0 ================
 
 BSD 3-Clause License
 
@@ -6502,7 +6502,7 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-================ golang.org/x/crypto v0.60.0 ================
+================ golang.org/x/crypto v0.61.0 ================
 
 Copyright 2009 The Go Authors.
 
@@ -6532,7 +6532,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-================ golang.org/x/image v0.48.0 ================
+================ golang.org/x/image v0.49.0 ================
 
 Copyright 2009 The Go Authors.
 
@@ -6562,7 +6562,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-================ golang.org/x/net v0.64.0 ================
+================ golang.org/x/net v0.65.0 ================
 
 Copyright 2009 The Go Authors.
 
@@ -6682,7 +6682,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-================ golang.org/x/term v0.48.0 ================
+================ golang.org/x/term v0.49.0 ================
 
 Copyright 2009 The Go Authors.
 
@@ -6712,7 +6712,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-================ golang.org/x/text v0.44.0 ================
+================ golang.org/x/text v0.45.0 ================
 
 Copyright 2009 The Go Authors.
 
@@ -6772,7 +6772,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-================ google.golang.org/api v0.317.0 ================
+================ google.golang.org/api v0.319.0 ================
 
 Copyright (c) 2011 Google Inc. All rights reserved.
 
@@ -6802,7 +6802,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-================ google.golang.org/genai v1.81.0 ================
+================ google.golang.org/genai v1.82.0 ================
 
 
                                  Apache License
@@ -7037,7 +7037,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-================ google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb ================
+================ google.golang.org/genproto/googleapis/rpc v0.0.0-20261214173527-5f09e1c32006 ================
 
 
                                  Apache License
@@ -7242,7 +7242,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
-================ google.golang.org/grpc v1.85.1 ================
+================ google.golang.org/grpc v1.86.0 ================
 
 
                                  Apache License
@@ -7562,7 +7562,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-================ modernc.org/libc v1.83.0 ================
+================ modernc.org/libc v1.83.2 ================
 
 Copyright (c) 2017 The Libc Authors. All rights reserved.
 
@@ -7622,7 +7622,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-================ modernc.org/memory v1.13.1 ================
+================ modernc.org/memory v1.13.2 ================
 
 Copyright (c) 2017 The Memory Authors. All rights reserved.
 

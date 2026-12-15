@@ -327,8 +327,27 @@ func (a *App) attach(p *Pane, cols, rows int) {
 			a.post(fn)
 		}
 	}
+	stream := p.terminalState().Stream
+	stream.OnStatus = func(payload string) { update(func() { a.localStatusPayload(p, payload) }) }
+	stream.OnPrompt = func() { update(func() { a.localStatusEnd(p, false) }) }
+	stream.OnReset = func() { update(func() { a.localStatusEnd(p, true) }) }
+	var self *terminal.Terminal
 	term, err := terminal.New(terminal.Options{
-		Conn:             p.terminalState().Stream,
+		Conn: stream,
+		// Command+Left and Right move to the start and end of the line, as
+		// Control+A and E, which shell line editors bind even when they
+		// leave the terminal's Home and End unbound (macOS zsh does).
+		OnKey: func(mods ui.Modifiers, key ui.Key) bool {
+			if runtime.GOOS != "darwin" || mods != ui.Super || (key != ui.KeyLeft && key != ui.KeyRight) || self == nil {
+				return false
+			}
+			b := byte(0x01)
+			if key == ui.KeyRight {
+				b = 0x05
+			}
+			self.Send([]byte{b})
+			return true
+		},
 		Font:             font,
 		Theme:            light,
 		DarkTheme:        dark,
@@ -358,9 +377,6 @@ func (a *App) attach(p *Pane, cols, rows int) {
 			mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body}).Show()
 			update(func() { a.ring(p) })
 		},
-		OnStatus: func(payload string) { update(func() { a.localStatusPayload(p, payload) }) },
-		OnPrompt: func() { update(func() { a.localStatusEnd(p, false) }) },
-		OnReset:  func() { update(func() { a.localStatusEnd(p, true) }) },
 		OnExit: func(int) {
 			update(func() {
 				if p.closed || a.quitting || p.SID != sid {
@@ -384,6 +400,7 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		a.err = err.Error()
 		return
 	}
+	self = term
 	// Until a view shows it, the terminal has the session's size, so that
 	// attaching changes nothing in the session.
 	term.Resize(cols, rows)

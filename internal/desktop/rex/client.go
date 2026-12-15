@@ -205,6 +205,14 @@ type Stream struct {
 	// OnData, when set, is called with the size of what the session
 	// prints, from the reading goroutine.
 	OnData func(n int)
+	// OnStatus receives the payload of each OSC 7501 program status the
+	// session prints, and OnPrompt and OnReset are called for OSC 133 A
+	// (the shell back at its prompt) and RIS (ESC c), from the reading
+	// goroutine. The bytes still reach the terminal. With OnStatus set, a
+	// query of what is understood (OSC 7501 ?) is answered.
+	OnStatus          func(payload string)
+	OnPrompt, OnReset func()
+	osc               statusOSC // only the reading goroutine uses it
 }
 
 // Stream returns a stream of the session sid, which attaches lazily.
@@ -320,7 +328,31 @@ func (s *Stream) Read(p []byte) (int, error) {
 	if n > 0 && s.OnData != nil {
 		s.OnData(n)
 	}
+	if n > 0 && (s.OnStatus != nil || s.OnPrompt != nil || s.OnReset != nil) {
+		s.dispatchOSC(conn, s.osc.scan(p[:n]))
+	}
 	return n, err
+}
+
+// statusCapabilities answers OSC 7501 ?, what program status this
+// terminal understands.
+const statusCapabilities = "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\"
+
+func (s *Stream) dispatchOSC(conn net.Conn, events []oscEvent) {
+	for _, e := range events {
+		switch {
+		case e.kind == 'S' && s.OnStatus != nil:
+			if e.payload == "?" {
+				conn.Write([]byte(statusCapabilities))
+			} else {
+				s.OnStatus(e.payload)
+			}
+		case e.kind == 'P' && s.OnPrompt != nil:
+			s.OnPrompt()
+		case e.kind == 'R' && s.OnReset != nil:
+			s.OnReset()
+		}
+	}
 }
 
 func (s *Stream) Write(p []byte) (int, error) {
