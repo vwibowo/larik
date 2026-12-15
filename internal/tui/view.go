@@ -557,7 +557,11 @@ func (m *model) composerView() string {
 	if m.shellMode() {
 		box = box.BorderForeground(m.st.warn.GetForeground())
 	}
-	return box.Width(max(m.width, 7)).Render(m.input.View())
+	rendered := box.Width(max(m.width, 7)).Render(m.input.View())
+	if tag := m.approvalTag(); tag != "" && !m.shellMode() {
+		rendered = tagTopBorder(rendered, box.GetBorderTopForeground(), tag)
+	}
+	return rendered
 }
 
 // voiceView replaces the textarea without changing its value. The waveform is

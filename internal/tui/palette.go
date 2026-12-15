@@ -21,6 +21,7 @@ type command struct {
 var commands = []command{
 	{"/model", "[provider/model]", "pick a model from a list, or switch directly (e.g. /model openai/gpt-5.5)", "model and mode", "alt+p"},
 	{"/mode", "[mode]", "pick the permission mode: build, plan, chat, yolo", "model and mode", "shift+tab"},
+	{"/approval", "[strict|relaxed|model]", "show or set how much Build mode asks before running shell commands", "model and mode", ""},
 	{"/effort", "[level]", "show or set reasoning effort: low medium high xhigh max default", "model and mode", ""},
 	{"/sampling", "[temp=.. top_p=.. top_k=..|default|none]", "show or set this model's decoding parameters", "model and mode", ""},
 	{"/connect", "[provider]", "set up a provider: pick it, connect, choose a model, save", "model and mode", ""},

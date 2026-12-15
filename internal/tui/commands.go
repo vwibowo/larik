@@ -210,6 +210,9 @@ func (m *model) command(line string) tea.Cmd {
 		}
 		return m.setMode(md)
 
+	case "/approval":
+		return m.approvalCommand(arg)
+
 	case "/sampling":
 		return m.samplingCommand(arg)
 

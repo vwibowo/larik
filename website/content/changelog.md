@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `/approval` shows the shell approval level, what each level does and whether a project pins it, and `/approval strict|relaxed|model` sets and saves it.
+- The composer's top border shows the shell approval level in Build mode, such as `shell: relaxed`.
+
 ## v3.3.0
 
 <p class="release-meta"><time datetime="2026-12-15">December 15, 2026</time></p>

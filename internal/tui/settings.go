@@ -563,11 +563,7 @@ var settingSpecs = []settingSpec{
 	},
 	{
 		key: "shell_approval", title: "Shell approval", section: "security", kind: kindChoice,
-		choices: []settingChoice{
-			{value: "strict", label: "Strict", desc: "ask before any command Larik doesn't recognize"},
-			{value: "relaxed", label: "Relaxed", desc: "run project commands; ask about dangerous ones or when the model flags a risk"},
-			{value: "model", label: "Model", desc: "the model decides what to ask about; Larik keeps a small safety floor", warn: true},
-		},
+		choices: shellApprovalSettingChoices(),
 		get: func(m *model) string {
 			if v := m.opts.Config.ShellApproval; v != "" {
 				return v
