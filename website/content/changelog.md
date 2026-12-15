@@ -1,5 +1,27 @@
 # Changelog
 
+## v3.5.0
+
+<p class="release-meta"><time datetime="2026-12-15">December 15, 2026</time></p>
+
+### Added
+
+- The footer shows the session's tool add-ons, such as `tools lsp,mcp` or `tools none`, and the status-line JSON has a `tool_addons` field.
+- `default_tools` picks the add-ons new sessions start with (`raw_output`, `lsp`, `mcp`, `notebook`, `memory`, `web`, `skills`). It is personal-only, so a shared project file cannot set it, and `--tools` still overrides it. Resumed sessions keep their own add-ons.
+- `/config` has a toggle list for default add-ons: Enter or Space turns one on or off and saves at once. `/config default_tools` with no value opens it.
+- `/tasks show <id>` shows a background task's result, or says it is still running.
+- `/lsp` prints each language server's log path.
+
+### Changed
+
+- `/worktrees remove` never removes the session's own worktree or one a task is using, even with `--force`. Without `--force` it refuses worktrees with uncommitted or unmerged work, checks named worktrees before removing any, and `remove all` removes only safe ones and says what it kept. It also works from inside a worktree.
+- `/mcp` marks servers that need sign-in with `!`. `/db` and `/tasks` descriptions say what they do.
+- Larik now depends on upstream MyGo v0.11.1 instead of a patched fork, and every Go dependency is at its latest version.
+
+### Removed
+
+- In Larik Desktop, pages that open a popup no longer open it as a browser tab, and `window.close()` no longer closes a tab. Sidebar labels no longer ellipsize.
+
 ## v3.4.0
 
 <p class="release-meta"><time datetime="2026-12-15">December 15, 2026</time></p>
