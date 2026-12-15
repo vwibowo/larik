@@ -419,7 +419,7 @@ Headless mode denies requests that require a person and exits nonzero when appro
 
 Every session exposes four tools: `bash`, `task`, `context`, and `ask_user`. Use Bash for file reads, searches, edits, builds, tests, and research commands. `task` supervises parallel agents; `context` reports active-memory paths and requests compaction; `ask_user` presents a question.
 
-MCP, LSP, notebook editing, memory, web tool adapters, raw-output lookup, and skills are optional. Select them with `--tools lsp,mcp`, `/new lsp,mcp`, or `/fork lsp,mcp`. Disabled extensions contribute no model-facing schemas or indexes; MCP connections start when selected. The selection is saved with the session. Resume keeps it; a fork can select different extensions. Subagents are available by default and require no extension selection.
+MCP, LSP, notebook editing, memory, web tool adapters, raw-output lookup, and skills are optional. Select them with `--tools lsp,mcp`, `/new lsp,mcp`, or `/fork lsp,mcp`. To have them in every new session, set `default_tools` in personal settings (`"default_tools": ["lsp", "mcp"]`, or **Default tool add-ons** in `/config`); it applies when a session starts with none asked for, and `--tools none` still starts one with the core tools only. The footer shows the current session's add-ons. Disabled extensions contribute no model-facing schemas or indexes; MCP connections start when selected. The selection is saved with the session. Resume keeps it; a fork can select different extensions. Subagents are available by default and require no extension selection.
 
 ## Execution
 
@@ -594,6 +594,7 @@ Every editor reports a save the same way, because there are only two outcomes: `
 - `animations`: `on` (the default) runs the gradient along the spinner, sweeps a highlight across the activity label and eases the token count; `reduced` keeps the spinner turning and stills the rest; `off` stills everything (the elapsed time still updates). Nothing animates while Larik is idle.
 - `prompt_suggestions`: after each turn, suggest a next prompt in the empty input (default on); see [Composer](#composer). A shared `.larik/settings.json` can turn it off but not on, because it spends your tokens.
 - `debug` and `debug_retention_days`: see [Debug mode and traces](#debug-mode-and-traces). Honored only from personal settings.
+- `default_tools`: the tool add-ons (`raw_output`, `lsp`, `mcp`, `notebook`, `memory`, `web`, `skills`) a new session gets when `--tools` or `/new` names none; see [Session tools](#session-tools). Resumed sessions keep their own. Honored only from personal settings.
 - `telemetry`: see [OpenTelemetry export](#opentelemetry-export). Honored only from personal settings.
 - `editor_mode`: `normal` or `vim`. See [Vim mode](#vim-mode).
 - `status_line`, `sidebar`, and `keybindings`: native editors in `/config`; see [Status line](#status-line), [Custom sidebar](#custom-sidebar), and [Rebinding keys](#rebinding-keys).

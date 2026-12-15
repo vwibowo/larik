@@ -17,6 +17,7 @@ import (
 	"larik/internal/llm"
 	"larik/internal/permission"
 	"larik/internal/providers"
+	"larik/internal/tools"
 )
 
 // settingsPanel is the /config screen: a list of settings, and for the one
@@ -695,6 +696,33 @@ var settingSpecs = []settingSpec{
 				m.opts.Config.Mode = ""
 			}
 			m.agent.SetMode(md)
+		},
+	},
+	{
+		key: "default_tools", title: "Default tool add-ons", section: "defaults", kind: kindText,
+		placeholder: "e.g. lsp,mcp,memory,skills; empty starts sessions with the core tools only",
+		later:       "for new sessions; this one keeps its add-ons (/fork <add-ons> to change them)",
+		valid: func(v string) error {
+			_, err := tools.ParseAddonList(v)
+			return err
+		},
+		get: func(m *model) string { return strings.Join(m.opts.Config.DefaultTools, ",") },
+		store: func(v string) any {
+			addons, err := tools.ParseAddonList(v)
+			if err != nil || len(addons) == 0 {
+				return nil
+			}
+			return []string(addons)
+		},
+		set: func(m *model, v string) {
+			addons, err := tools.ParseAddonList(v)
+			if err != nil {
+				return
+			}
+			m.opts.Config.DefaultTools = addons
+			if len(addons) == 0 {
+				m.opts.Config.DefaultTools = nil
+			}
 		},
 	},
 	{

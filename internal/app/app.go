@@ -538,6 +538,11 @@ func (a *App) Open(o Options) (*Session, error) {
 		}
 	}
 	if sess == nil {
+		if addons == nil {
+			// None asked for: the personal default_tools. An explicit
+			// empty list (--tools none) stays empty.
+			addons = append(tools.Addons{}, a.Cfg.DefaultTools...)
+		}
 		meta := session.Meta{Cwd: a.Cwd, Provider: resolved.Provider.Name(), Model: resolved.Model, ToolAddons: addons}
 		if sess, err = session.Create(a.SessionDir, meta); err != nil {
 			return nil, err

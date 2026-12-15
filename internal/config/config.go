@@ -138,6 +138,12 @@ type Config struct {
 	// run arbitrary commands and are honored only from personal files.
 	StatusLine *StatusLine `json:"status_line,omitempty"`
 	Sidebar    *StatusLine `json:"sidebar,omitempty"`
+	// DefaultTools are the tool add-ons (lsp, mcp, memory, …) a new
+	// session gets when none are asked for (larik without --tools, /new
+	// without add-ons). A resumed session keeps its own. They decide what
+	// the model can reach in every project, so they are honored only from
+	// personal files.
+	DefaultTools []string `json:"default_tools,omitempty"`
 	// Keybindings rebind TUI actions: action name to one key or a list;
 	// an empty list unbinds. Honored only from personal files.
 	Keybindings map[string]KeyList `json:"keybindings,omitempty"`
@@ -575,6 +581,13 @@ func (c *Config) merge(path string, trusted bool) error {
 	}
 	if trusted && o.Debug != nil {
 		c.Debug = o.Debug
+	}
+	if trusted && o.DefaultTools != nil {
+		addons, err := tools.ParseAddons(o.DefaultTools)
+		if err != nil {
+			return fmt.Errorf("%s: default_tools: %w", path, err)
+		}
+		c.DefaultTools = addons
 	}
 	if trusted && o.Telemetry.OTLPEndpoint != "" {
 		if u, err := url.Parse(strings.TrimSpace(o.Telemetry.OTLPEndpoint)); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
