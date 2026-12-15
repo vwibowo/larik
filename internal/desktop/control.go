@@ -36,6 +36,12 @@ type controlRequest struct {
 	SQL     string `json:"sql,omitempty"`
 	Limit   int    `json:"limit,omitempty"`
 	Path    string `json:"path,omitempty"`
+	// Run is the program a new terminal pane starts; Until, Timeout (in
+	// seconds) and New say what `pane N wait` waits for.
+	Run     string `json:"run,omitempty"`
+	Until   string `json:"until,omitempty"`
+	Timeout int    `json:"timeout,omitempty"`
+	New     bool   `json:"new,omitempty"`
 }
 
 type controlResponse struct {
@@ -281,6 +287,9 @@ func (a *App) startControl(win *mygo.Window) func() {
 			case <-time.After(5 * time.Minute):
 				return controlResponse{Error: "Larik Desktop window is not responding"}
 			}
+		}
+		if request.Op == "terminal.wait" {
+			return a.handleControlWait(request, win)
 		}
 		switch controlLane(request.Op) {
 		case pane.ControlPage:

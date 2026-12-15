@@ -161,3 +161,31 @@ func TestParseShellApproval(t *testing.T) {
 		t.Errorf("bogus level %v, want strict", c.ShellApproval())
 	}
 }
+
+func TestDesktopControlInputIsJudgedLikeTypedCommands(t *testing.T) {
+	t.Setenv("VIRTUAL_ENV", "")
+	cases := map[string]struct{ strict, relaxed, model Decision }{
+		// A command line typed into a terminal pane: the same questions
+		// as typing it here.
+		"larik desktop control pane open terminal --run 'go test ./...'":                  {Ask, Allow, Allow},
+		"larik desktop control --agent a pane open terminal --run 'claude \"fix tests\"'": {Ask, Allow, Allow},
+		"larik desktop control pane open terminal --run='rm -rf build'":                   {Ask, Ask, Allow},
+		"larik desktop control pane open terminal --run 'git push --force'":               {Ask, Ask, Allow},
+		"larik desktop control pane 12 send --text 'sudo reboot' --enter":                 {Ask, Ask, Ask},
+		"larik desktop control pane 12 send --text 'git reset --hard' --enter":            {Ask, Ask, Allow},
+		"larik desktop control pane 12 send --text 'ls' --enter":                          {Ask, Allow, Allow},
+		"larik desktop control pane 12 send --text 'echo (' --enter":                      {Ask, Ask, Ask},
+		"larik desktop control pane open terminal --run \"$CMD\"":                         {Ask, Ask, Ask},
+		// Not a command line: browser input, and reads.
+		"larik desktop control pane 13 type --ref e2 --text 'rm -rf x' --enter": {Ask, Allow, Allow},
+		"larik desktop control workspace list":                                  {Ask, Allow, Allow},
+		"larik desktop control pane 12 wait --until blocked,done --timeout 60":  {Ask, Allow, Allow},
+	}
+	for cmd, w := range cases {
+		for level, d := range map[ShellApproval]Decision{ShellStrict: w.strict, ShellRelaxed: w.relaxed, ShellModel: w.model} {
+			if got, why := decideAt(t, level, ModeBuild, cmd); got != d {
+				t.Errorf("%s %q: got %v (%s), want %v", level, cmd, got, why, d)
+			}
+		}
+	}
+}

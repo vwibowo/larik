@@ -55,7 +55,7 @@ func paneInfo(p *Pane) controlledPane {
 		info.URL = p.browserState().URL
 	}
 	if r, ok := p.agentStatus(); ok {
-		info.Status = &controlledStatus{State: string(r.State), Kind: string(r.Kind), App: r.App, Title: r.Title, Msg: r.Msg}
+		info.Status = controlStatusOf(r)
 	}
 	info.Attention = p.attention || p.blocked()
 	return info
@@ -187,6 +187,8 @@ func (a *App) runControl(request controlRequest) controlResponse {
 		return controlResponse{Data: map[string]any{"closed": request.Pane}}
 	case "terminal.read", "terminal.send":
 		return a.controlTerminal(request)
+	case "terminal.status":
+		return a.controlStatus(request)
 	default:
 		return controlResponse{Error: "unknown Desktop control operation"}
 	}
@@ -201,6 +203,14 @@ func (a *App) controlOpen(request controlRequest) controlResponse {
 	}
 	if request.Kind == "browser" && !prefs.browserOn() {
 		return controlResponse{Error: "Browser is disabled in Desktop Settings"}
+	}
+	if request.Run != "" {
+		if request.Kind != "terminal" {
+			return controlResponse{Error: "--run is only for terminal panes"}
+		}
+		if err := validateRun(request.Run); err != nil {
+			return controlError(err)
+		}
 	}
 	dir := request.Dir
 	if dir == "" {
@@ -235,6 +245,8 @@ func (a *App) controlOpen(request controlRequest) controlResponse {
 	p.startDir, p.info.Dir = dir, dir
 	if request.Kind == "browser" {
 		a.startBrowserSaved(p, &savedBrowser{URL: browserURL(request.URL)})
+	} else if request.Run != "" {
+		a.startRun(p, request.Run)
 	} else {
 		a.startRegisteredPane(p, request.Kind)
 	}

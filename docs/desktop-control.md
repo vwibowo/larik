@@ -45,6 +45,35 @@ Terminal read returns at most 200 lines and 128 KiB. Send accepts at most 64 KiB
 
 On macOS, browser control commands act on the selected page tab of the requested Browser pane. Switching page tabs invalidates element refs from the previous tab.
 
+## Running and supervising other agents
+
+One agent can start another, or any long command, in its own visible pane and supervise it:
+
+```sh
+larik desktop control pane open terminal --run 'claude "fix the failing tests"' --dir .
+larik desktop control pane 13 wait --until blocked,done,exit --timeout 120
+larik desktop control pane 13 status
+larik desktop control pane 13 read --limit 80
+```
+
+`pane open terminal --run CMD` starts CMD (a shell command line, up to 8 KiB) in a new terminal pane and returns the pane. CMD runs in a subshell, so an `exit` or `cd` inside it cannot end the pane. It reports `working` when it starts and `done` or `error` (with `exit status N`) when it ends, as OSC 7501 records the session server keeps; the pane then stays open as your login shell, so its output can be read. On Windows there is no wrapper: the command is typed into the shell and reports nothing.
+
+`pane N status` returns the records programs in the pane report: `status` (the most urgent), `statuses` (all), `attention`, `program`, `shell` (true when the pane is a shell at its prompt) and `exited`. It follows the window, which follows the server within half a second.
+
+`pane N wait` blocks until a condition holds, polling the session server, so it works for a pane out of sight:
+
+| `--until` | Holds when |
+|---|---|
+| `blocked` | a program in the pane waits for the user: a permission, a question or a sign-in. `status.kind` and `status.msg` say which. |
+| `done` | a program reported `done` or `error`. This includes the result of `--run`. |
+| `exit` | the pane's session ended, or the pane was closed. `exitCode` says how. |
+
+The default is `blocked,done,exit`; several conditions are comma-separated, and `blocked` wins when more than one holds. `--timeout S` is at most 240 seconds (default 60), because a control connection lasts five minutes: wait again while `timedOut` is true. `--new` ignores a `done` or `error` result that was already there when the wait began, which matters in a pane that has run something before. The response has `matched` (empty on a timeout), `timedOut`, `exited`, `waitedMs`, `status` and `statuses`.
+
+Only a program that reports status can be `blocked`. Larik does; other agents do when they speak OSC 7501. Any program started with `--run` still gives `done` or `error` when it ends. Waiting for `blocked` or `done` needs a session server from this version: with an older one that is still running, quit Desktop with Quit and End All Sessions and start it again.
+
+`--run` and `send` type a command line into a shell, so they are as powerful as running that command yourself: keep your own permission checks on them. Larik's own permission rules judge the command line after `--run` or `--text` as if it were typed in its bash tool.
+
 ## Database and Files
 
 ```sh

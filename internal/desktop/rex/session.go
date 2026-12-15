@@ -26,6 +26,9 @@ type session struct {
 	id         string
 	shell      string
 	loginShell bool
+	// runWrapped tells that the session runs a program under the script of
+	// --run: its shell is at a prompt once the script has become it.
+	runWrapped bool
 	created    time.Time
 	p          *pty
 
@@ -97,7 +100,7 @@ func newSession(id string, o CreateOptions) (*session, error) {
 		return nil, err
 	}
 	s := &session{
-		id: id, shell: name, loginShell: len(o.Command) == 0, created: time.Now(), p: p,
+		id: id, shell: name, loginShell: len(o.Command) == 0, runWrapped: IsRunCommand(o.Command), created: time.Now(), p: p,
 		clients: map[*attached]struct{}{},
 		cols:    cols, rows: rows, done: make(chan struct{}),
 	}
@@ -361,11 +364,14 @@ func (s *session) info() SessionInfo {
 	if fg <= 0 {
 		fg = in.PID
 	}
+	p := inspect(fg)
 	in.Idle = fg == in.PID && s.loginShell
+	if _, wrapper := p.runWrapper(); fg == in.PID && s.runWrapped && !wrapper {
+		in.Idle = true // the script has become the user's shell
+	}
 	in.StatusTracked = true
 	// Working and blocked mean something only while their program runs.
 	in.Status = s.status.list(!in.Idle)
-	p := inspect(fg)
 	in.Program, in.Args, in.Dir = p.programName(), p.args, p.dir
 	if in.Program == "" {
 		in.Program = s.shell

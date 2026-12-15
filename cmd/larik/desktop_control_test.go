@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -18,5 +19,39 @@ func TestDesktopControlPaneIDCannotBeOverriddenByFlag(t *testing.T) {
 	err := runDesktopControl([]string{"pane", "7", "read", "--pane", "8"})
 	if err == nil || !strings.Contains(err.Error(), "flag provided but not defined: -pane") {
 		t.Fatalf("pane ID override was accepted: %v", err)
+	}
+}
+
+func TestDesktopControlRunAndWaitFlagsAreCheckedBeforeConnecting(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LARIK_DESKTOP_DIR", dir)
+	// Desktop's own terminals set this to their window's socket; a test
+	// must never reach a window the user has open.
+	t.Setenv("LARIK_DESKTOP_CONTROL", filepath.Join(dir, "none.sock"))
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"pane", "open", "browser", "--run", "ls"}, "--run only works with: pane open terminal"},
+		{[]string{"pane", "7", "send", "--run", "ls"}, "--run only works with: pane open terminal"},
+		{[]string{"pane", "7", "read", "--until", "done"}, "only work with: pane <id> wait"},
+		{[]string{"pane", "open", "terminal", "--timeout", "5"}, "only work with: pane <id> wait"},
+		{[]string{"pane", "7", "status", "--new"}, "only work with: pane <id> wait"},
+	} {
+		err := runDesktopControl(c.args)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v: got %v, want %q", c.args, err, c.want)
+		}
+	}
+	// Valid forms get past the checks and only then fail to find a window.
+	for _, args := range [][]string{
+		{"pane", "open", "terminal", "--run", "ls"},
+		{"pane", "7", "wait", "--until", "blocked", "--timeout", "5", "--new"},
+		{"pane", "7", "status"},
+	} {
+		err := runDesktopControl(args)
+		if err == nil || strings.Contains(err.Error(), "only work") || strings.Contains(err.Error(), "only works") {
+			t.Errorf("%v: valid flags rejected: %v", args, err)
+		}
 	}
 }

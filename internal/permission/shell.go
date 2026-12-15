@@ -255,6 +255,18 @@ func (c *Checker) decideShellDepth(command string, depth int) (Decision, string)
 			if len(inner) == 0 {
 				return true
 			}
+			if text, found := desktopControlInput(inner); found {
+				// `larik desktop control` types a command line into a
+				// terminal pane; it is judged as if typed here.
+				if text == dynamicArg {
+					ask("dynamic terminal input needs approval")
+				} else if _, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(text), ""); err != nil {
+					ask("terminal input Larik can't inspect needs approval")
+				} else {
+					nested(text)
+				}
+				return true
+			}
 			if script, ok := shellScriptArg(inner); ok {
 				if script == dynamicArg {
 					ask("dynamic shell script needs approval")
@@ -412,6 +424,47 @@ func shellScriptArg(args []string) (string, bool) {
 		if !strings.HasPrefix(arg, "--") && strings.Contains(arg, "c") {
 			if i+2 < len(args) {
 				return args[i+2], true
+			}
+			return "", false
+		}
+	}
+	return "", false
+}
+
+// desktopControlInput returns the command line that `larik desktop control`
+// would type into a terminal: --run of `pane open terminal`, --text of
+// `pane N send`. Browser input (`pane N type --text`) goes to a web page, not
+// a shell, and is not it.
+func desktopControlInput(a []string) (text string, found bool) {
+	if len(a) < 4 || filepath.Base(a[0]) != "larik" || a[1] != "desktop" || a[2] != "control" {
+		return "", false
+	}
+	var flag string
+	for _, arg := range a[3:] {
+		switch arg {
+		case "send":
+			flag = "text"
+		case "open":
+			if flag == "" {
+				flag = "run"
+			}
+		}
+	}
+	if flag == "" {
+		return "", false
+	}
+	args := a[3:]
+	for i := 0; i < len(args); i++ {
+		name := strings.TrimLeft(args[i], "-")
+		if len(name) == len(args[i]) || len(args[i])-len(name) > 2 {
+			continue
+		}
+		if value, ok := strings.CutPrefix(name, flag+"="); ok {
+			return value, true
+		}
+		if name == flag {
+			if i+1 < len(args) {
+				return args[i+1], true
 			}
 			return "", false
 		}

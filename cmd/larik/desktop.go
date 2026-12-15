@@ -201,11 +201,21 @@ func runDesktopControl(args []string) error {
 	fs.StringVar(&req.SQL, "sql", "", "read-only SQL query")
 	fs.IntVar(&req.Limit, "limit", 0, "row or terminal line limit")
 	fs.StringVar(&req.Path, "path", "", "path within the Files pane root")
+	fs.StringVar(&req.Run, "run", "", "terminal: command line to run in a new pane (open terminal --run)")
+	fs.StringVar(&req.Until, "until", "", "wait: comma-separated blocked, done, exit (default blocked,done,exit)")
+	fs.IntVar(&req.Timeout, "timeout", 0, "wait: seconds to wait, at most 240 (default 60)")
+	fs.BoolVar(&req.New, "new", false, "wait: only count a done or error result reported after the wait began")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if req.Run != "" && (op != "open" || req.Kind != "terminal") {
+		return fmt.Errorf("--run only works with: pane open terminal")
+	}
+	if op != "pane.wait" && (req.Until != "" || req.Timeout != 0 || req.New) {
+		return fmt.Errorf("--until, --timeout and --new only work with: pane <id> wait")
 	}
 	if op == "open" && req.Dir != "" {
 		abs, err := filepath.Abs(req.Dir)

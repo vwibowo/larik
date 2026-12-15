@@ -19,8 +19,32 @@ var interpreters = map[string]bool{
 	"ruby": true, "perl": true, "php": true, "sh": true, "bash": true,
 }
 
+// RunScriptMarker begins the script of a program started with `pane open
+// terminal --run`. The script is a shell that reports the program's start
+// and result and then becomes the user's shell, so the process in the
+// foreground is that shell, not the program: the marker lets the server
+// see through it.
+const RunScriptMarker = "# larik-run\n"
+
+// runWrapper reports whether the process is that script, and the name of
+// the program it runs, which is the script's last argument.
+func (p procInfo) runWrapper() (name string, ok bool) {
+	if len(p.args) >= 6 && p.args[1] == "-c" && strings.HasPrefix(p.args[2], RunScriptMarker) {
+		return p.args[5], true
+	}
+	return "", false
+}
+
+// IsRunCommand reports whether a session command is that script.
+func IsRunCommand(command []string) bool {
+	return len(command) >= 6 && command[1] == "-c" && strings.HasPrefix(command[2], RunScriptMarker)
+}
+
 // programName returns the name a process is best known by.
 func (p procInfo) programName() string {
+	if name, ok := p.runWrapper(); ok {
+		return name
+	}
 	name := strings.TrimPrefix(p.name, "-")
 	if len(p.args) > 0 {
 		base := strings.TrimPrefix(filepath.Base(p.args[0]), "-")
