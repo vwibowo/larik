@@ -24,7 +24,7 @@ import (
 	"larik/internal/tui"
 )
 
-var version = "3.2.0"
+var version = "3.3.0"
 
 func main() {
 	if err := run(); err != nil {

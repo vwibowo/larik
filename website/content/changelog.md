@@ -1,6 +1,30 @@
 # Changelog
 
-## Unreleased
+## v3.3.0
+
+<p class="release-meta"><time datetime="2026-12-15">December 15, 2026</time></p>
+
+### Added
+
+- Larik Desktop shows which agent needs you. A pane whose program waits for you gets an amber ring and a header dot saying what it waits for, such as "needs your permission to use bash". A pane that finishes, fails or rings out of sight gets an unread dot. Tabs and sidebar rows show dots and counts, and the Dock icon counts the panes that need you. This follows the OSC 7501 program status that Larik already reports, and a bell or an OSC 9/777 notification marks the pane too.
+- **Jump to Latest Unread** (⇧⌘U, Ctrl+Shift+U elsewhere) goes to the pane that most recently asked for you, preferring one that waits.
+- Settings › Agents › Notify when an agent needs you chooses when a system notification joins the marks: when Larik is in the background (default), whenever the pane is out of sight, or never.
+- One agent can start and supervise another through `larik desktop control`. `pane open terminal --run CMD` starts a command in its own pane and reports when it starts and how it ends; `pane N status` and `pane N wait --until blocked,done,exit` read and wait for what programs in the pane report; `workspace list` includes each pane's `status` and `attention`.
+- `--report-to PANE|self` on `pane open terminal --run` types one line into the supervising agent's input when the worker needs it or ends, so it does not have to poll. Desktop types only into a pane that reports its status, only while it is idle or has finished a turn, never at a permission prompt, and only fixed words and the pane number: nothing a worker wrote reaches the prompt.
+- `shell_approval` setting (Settings › Shell approval) and an `approval_reason` field on the bash tool, so the model can ask for approval itself when a command is risky.
+
+### Changed
+
+- Build mode no longer asks before every command it does not recognize. With the new default, `shell_approval: "relaxed"`, scripts and project commands such as `python3 x.py`, `bash run.sh` and `./tool` run without a prompt, while destructive or remote commands still ask: `rm -rf`, `git push` and `reset --hard`, publishing, global installs, `ssh`, `kill`, uploads, `gh` and cloud writes, database clients, privilege escalation, `curl … | sh`, credentials, and writes outside the project. Set `"shell_approval": "strict"` for the old behavior, or `"model"` to leave risk to the model above a small safety floor. Deny rules, Plan and Chat are unchanged, and a shared project file can only choose `strict`.
+- A command wrapped in `bash -c`, a here-document, or `larik desktop control … --run|--text` is judged by what it runs, and a skill's inline `` !`command` `` is always judged strictly.
+
+### Fixed
+
+- A data race between reading a session's foreground process and closing its terminal, which could fail tests and, rarely, act on a closed descriptor.
+
+## v3.2.0
+
+<p class="release-meta"><time datetime="2026-12-14">December 14, 2026</time></p>
 
 ### Added
 
