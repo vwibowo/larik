@@ -1113,6 +1113,7 @@ func (m *model) statusLine() string {
 		style, mark := m.st.effortStyle(e)
 		extra = append(extra, m.st.dim.Render("effort ")+style.Render(string(e)+" "+mark))
 	}
+	addons := m.addonsText()
 	var tail []string
 	// Cost stays out of the footer until it nears a session budget.
 	if m.budgetWarning() {
@@ -1126,7 +1127,7 @@ func (m *model) statusLine() string {
 	}
 
 	sep := m.st.dim.Render(" · ")
-	build := func(hint, withProvider bool) string {
+	build := func(hint, withProvider, withAddons bool) string {
 		left := modeChip
 		if len(customLines) > 0 {
 			left += " " + customLines[0]
@@ -1138,6 +1139,9 @@ func (m *model) statusLine() string {
 			parts[0] += provider
 		}
 		parts = append(parts, extra...)
+		if withAddons && addons != "" {
+			parts = append(parts, addons)
+		}
 		parts = append(parts, tail...)
 		right := strings.Join(parts, sep)
 		gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
@@ -1152,9 +1156,10 @@ func (m *model) statusLine() string {
 		}
 		return line
 	}
-	// Hints go first when the terminal is narrow, then the provider.
-	for _, v := range [][2]bool{{true, true}, {false, true}, {false, false}} {
-		if line := build(v[0], v[1]); line != "" {
+	// Hints go first when the terminal is narrow, then the provider, then
+	// the session's tool add-ons.
+	for _, v := range [][3]bool{{true, true, true}, {false, true, true}, {false, false, true}, {false, false, false}} {
+		if line := build(v[0], v[1], v[2]); line != "" {
 			return line
 		}
 	}
@@ -1164,6 +1169,21 @@ func (m *model) statusLine() string {
 		return modeChip + "\n" + ansi.Truncate(customLines[0], max(m.width, 1), "…") + "\n" + model + provider
 	}
 	return modeChip + "\n" + model + provider
+}
+
+// addonsText is the footer's note of the session's tool add-ons, as
+// "tools lsp,mcp", or "tools none" when the model has only the core tools:
+// what the model can reach is fixed for the session (see /new and /fork),
+// so it stays in view. It is empty when the caller manages the session.
+func (m *model) addonsText() string {
+	if m.sess == nil {
+		return ""
+	}
+	names := "none"
+	if len(m.sess.ToolAddons) > 0 {
+		names = strings.Join(m.sess.ToolAddons, ",")
+	}
+	return m.st.dim.Render("tools " + names)
 }
 
 // agentLine attributes a one-line message to the subagent it came from,

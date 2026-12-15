@@ -91,6 +91,9 @@ type statusInput struct {
 		Running         bool   `json:"turn_running"`
 		Activity        string `json:"activity"`
 		ActiveTool      string `json:"active_tool,omitempty"`
+		// ToolAddons are the session's optional tool groups (lsp, mcp,
+		// …); empty when the model has only the core tools.
+		ToolAddons []string `json:"tool_addons"`
 	} `json:"larik"`
 }
 
@@ -116,6 +119,10 @@ func (m *model) statusPayload() string {
 	in.Larik.BackgroundTasks = m.agent.RunningBackground()
 	in.Larik.Running = m.running
 	in.Larik.ActiveTool = m.calling
+	in.Larik.ToolAddons = []string{}
+	if m.sess != nil {
+		in.Larik.ToolAddons = append(in.Larik.ToolAddons, m.sess.ToolAddons...)
+	}
 	switch {
 	case m.calling != "":
 		in.Larik.Activity = "working"
