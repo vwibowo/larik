@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -51,6 +52,7 @@ const (
 	kindText
 	kindNumber // a whole number, within min and max
 	kindAction // opens another screen
+	kindSet    // any of the choices, as a comma-separated list; each toggles
 )
 
 type settingChoice struct {
@@ -699,29 +701,28 @@ var settingSpecs = []settingSpec{
 		},
 	},
 	{
-		key: "default_tools", title: "Default tool add-ons", section: "defaults", kind: kindText,
-		placeholder: "e.g. lsp,mcp,memory,skills; empty starts sessions with the core tools only",
-		later:       "for new sessions; this one keeps its add-ons (/fork <add-ons> to change them)",
-		valid: func(v string) error {
-			_, err := tools.ParseAddonList(v)
-			return err
+		key: "default_tools", title: "Default tool add-ons", section: "defaults", kind: kindSet,
+		choices: []settingChoice{
+			{value: tools.AddonLSP, label: "Language servers (lsp)", desc: "definitions, references, diagnostics and code actions"},
+			{value: tools.AddonMCP, label: "MCP servers (mcp)", desc: "the servers you configured, reached from bash"},
+			{value: tools.AddonMemory, label: "Memory (memory)", desc: "notes kept across sessions"},
+			{value: tools.AddonSkills, label: "Skills (skills)", desc: "skills and custom commands the model can run"},
+			{value: tools.AddonWeb, label: "Web (web)", desc: "fetch pages and search the web"},
+			{value: tools.AddonNotebook, label: "Notebooks (notebook)", desc: "edit Jupyter notebooks"},
+			{value: tools.AddonRawOutput, label: "Raw output (raw_output)", desc: "read command output the token saver shortened"},
 		},
-		get: func(m *model) string { return strings.Join(m.opts.Config.DefaultTools, ",") },
+		later: "for new sessions; this one keeps its add-ons (/fork <add-ons> to change them)",
+		get:   func(m *model) string { return strings.Join(m.opts.Config.DefaultTools, ",") },
 		store: func(v string) any {
-			addons, err := tools.ParseAddonList(v)
-			if err != nil || len(addons) == 0 {
+			if v == "" {
 				return nil
 			}
-			return []string(addons)
+			return strings.Split(v, ",")
 		},
 		set: func(m *model, v string) {
-			addons, err := tools.ParseAddonList(v)
-			if err != nil {
-				return
-			}
-			m.opts.Config.DefaultTools = addons
-			if len(addons) == 0 {
-				m.opts.Config.DefaultTools = nil
+			m.opts.Config.DefaultTools = nil
+			if v != "" {
+				m.opts.Config.DefaultTools = strings.Split(v, ",")
 			}
 		},
 	},
@@ -826,6 +827,52 @@ func (s settingSpec) label(v string) string {
 	return v
 }
 
+// checkSet normalizes a list of s's choices, comma-separated, to the
+// order of the choices without repeats; "" and "none" are the empty set.
+func (s settingSpec) checkSet(v string) (string, error) {
+	on := map[string]bool{}
+	if v != "none" {
+		for _, name := range strings.Split(v, ",") {
+			if name = strings.TrimSpace(name); name == "" {
+				continue
+			}
+			if !slices.ContainsFunc(s.choices, func(c settingChoice) bool { return c.value == name }) {
+				var names []string
+				for _, c := range s.choices {
+					names = append(names, c.value)
+				}
+				return "", fmt.Errorf("%s: unknown %q (choose from %s, or none)", s.key, name, strings.Join(names, ", "))
+			}
+			on[name] = true
+		}
+	}
+	var out []string
+	for _, c := range s.choices {
+		if on[c.value] {
+			out = append(out, c.value)
+		}
+	}
+	return strings.Join(out, ","), nil
+}
+
+// toggled is set with choice turned on if it was off, or off if it was on.
+func (s settingSpec) toggled(set, choice string) string {
+	var out []string
+	found := false
+	for _, v := range strings.Split(set, ",") {
+		if v == choice {
+			found = true
+		} else if v != "" {
+			out = append(out, v)
+		}
+	}
+	if !found {
+		out = append(out, choice)
+	}
+	v, _ := s.checkSet(strings.Join(out, ","))
+	return v
+}
+
 // check validates a value typed for s and normalizes it.
 func (s settingSpec) check(v string) (string, error) {
 	v = strings.TrimSpace(v)
@@ -875,6 +922,8 @@ func (s settingSpec) check(v string) (string, error) {
 		return strconv.Itoa(n), nil
 	case kindAction:
 		return "", fmt.Errorf("use %s to change the %s", s.cmd, s.key)
+	case kindSet:
+		return s.checkSet(v)
 	}
 	if s.valid != nil && v != "" {
 		if err := s.valid(v); err != nil {
@@ -930,6 +979,9 @@ func (m *model) saveSetting(key, raw string) (settingSpec, string, error) {
 	if spec.kind == kindText && v == "" {
 		shown = "not set"
 	}
+	if spec.kind == kindSet && v == "" {
+		shown = "none"
+	}
 	return spec, spec.title + " set to " + shown + " · saved to " + shortHome(file), nil
 }
 
@@ -941,6 +993,10 @@ func (m *model) configCommand(arg string) tea.Cmd {
 			switch spec.kind {
 			case kindAction:
 				return spec.open(m)
+			case kindChoice, kindSet:
+				// No value: show its values to pick from, rather than
+				// saving an empty one.
+				return m.openSettings(spec.key)
 			}
 		}
 	}
@@ -1043,6 +1099,11 @@ func (m *model) buildSettings() {
 				it.detail = "not set"
 			}
 			it.note = spec.cmd
+		case kindSet:
+			it.detail = v
+			if v == "" {
+				it.detail = "none"
+			}
 		default:
 			it.detail = spec.label(v)
 		}
@@ -1165,6 +1226,10 @@ func (m *model) editSetting(key string) tea.Cmd {
 		s.editing, s.input = key, &ti
 		return ti.Focus()
 	}
+	if spec.kind == kindSet {
+		s.editing, s.values = key, m.setPicker(spec, cur)
+		return nil
+	}
 	p := &picker{}
 	for _, c := range spec.choices {
 		it := pickItem{label: c.label, detail: c.desc, value: c.value, warn: c.warn}
@@ -1185,6 +1250,43 @@ func (m *model) editSetting(key string) tea.Cmd {
 	p.selectWhere(func(it pickItem) bool { return it.value == cur })
 	s.editing, s.values, s.themeWas = key, p, m.opts.Config.Theme
 	return nil
+}
+
+// setPicker lists a set setting's choices, marking those in cur.
+func (m *model) setPicker(spec settingSpec, cur string) *picker {
+	in := strings.Split(cur, ",")
+	p := &picker{}
+	for _, c := range spec.choices {
+		it := pickItem{label: c.label, detail: c.desc, value: c.value, note: "off"}
+		if slices.Contains(in, c.value) {
+			it.note, it.noteOK = "✓ on", true
+		}
+		p.items = append(p.items, it)
+	}
+	p.home()
+	return p
+}
+
+// toggleSetChoice turns the highlighted choice of a set setting on or
+// off and saves the set at once, keeping the list open on that choice.
+func (m *model) toggleSetChoice() tea.Cmd {
+	s := m.settings
+	spec, _ := settingByKey(s.editing)
+	it, ok := s.values.selected()
+	if !ok {
+		return nil
+	}
+	choice := it.value.(string)
+	_, msg, cmd, err := m.applySaved(spec.key, spec.toggled(spec.get(m), choice))
+	if err != nil {
+		s.status, s.failed = err.Error(), true
+	} else {
+		s.status, s.failed = msg, false
+	}
+	s.values = m.setPicker(spec, spec.get(m))
+	s.values.selectWhere(func(it pickItem) bool { return it.value == choice })
+	m.buildSettings()
+	return cmd
 }
 
 // finishEdit saves a value and goes back to the list.
@@ -1258,6 +1360,13 @@ func (m *model) handleSettingsKey(msg tea.KeyPressMsg) tea.Cmd {
 				m.previewTheme(s.themeWas)
 			}
 			s.editing, s.values = "", nil
+			return nil
+		}
+		if spec, _ := settingByKey(s.editing); spec.kind == kindSet {
+			if k == "enter" || k == "space" || k == " " {
+				return m.toggleSetChoice()
+			}
+			s.values.handleKey(msg)
 			return nil
 		}
 		if s.values.handleKey(msg) {
@@ -1357,6 +1466,9 @@ func (m *model) settingsView() string {
 		head = spread(m.st.accent.Render(spec.title), m.st.dim.Render("saved for every project"), w)
 		body = s.values.view(m.st, w)
 		hint = "↑/↓ + enter choose · esc back"
+		if spec.kind == kindSet {
+			hint = "↑/↓ move · enter or space turns one on or off (saved at once) · esc back"
+		}
 	default:
 		s.list.height = max(rows-5-boolRows(s.status != ""), 1)
 		head = spread(m.st.accent.Render("Settings"), m.st.dim.Render("/config"), w)

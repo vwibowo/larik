@@ -220,6 +220,15 @@ func (m *model) syncConfigPalette(query string) {
 			usage = strings.Join(values, "|")
 		case kindNumber:
 			usage = "number|default"
+		case kindSet:
+			values := make([]string, 0, len(spec.choices))
+			for _, choice := range spec.choices {
+				values = append(values, choice.value)
+			}
+			usage = "any of " + strings.Join(values, ",") + " | none"
+			if spec.get(m) == "" {
+				current = "none"
+			}
 		}
 		insert := "/config " + spec.key + "="
 		p.items = append(p.items, pickItem{
