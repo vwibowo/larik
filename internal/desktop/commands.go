@@ -530,6 +530,13 @@ func (a *App) shortcuts(c *ui.Context) {
 				a.later(c, func() { a.startRegisteredPane(p, kind) })
 			}
 		}
+		launchers, _, _ := launchersFor(p.startDir)
+		for i, key := range launcherKeys {
+			if i < len(launchers) && c.Shortcut(0, key) {
+				l := launchers[i]
+				a.later(c, func() { a.openLauncher(p, l) })
+			}
+		}
 	}
 	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.instance != nil {
 		if binding, ok := paneBindings[t.Focus.instance.Kind()]; ok && binding.keys != nil {

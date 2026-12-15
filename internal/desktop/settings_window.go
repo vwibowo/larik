@@ -31,7 +31,7 @@ func buildSettingsEntries() []settingsEntry {
 	entries := []settingsEntry{
 		{"App", "General", "window blur translucent transparent background sidebar opacity", 0, (*App).windowSettings},
 		{"Themes", "General", "appearance theme system light dark ghostty color palette", 1, (*App).appearanceSettings},
-		{"Workspace", "Workspace", "tab placement after current end split equalize", 3, (*App).workspaceSettings},
+		{"Workspace", "Workspace", "tab placement after current end split equalize launcher launchers button script run command url empty new pane custom project", 3, (*App).workspaceSettings},
 		{"Agents", "Agents", "agents skills codex claude install integration grant access", 7, (*App).agentSettings},
 		{"Keyboard Shortcuts", "Keyboard & Advanced", "keyboard shortcut keys commands reset customize binding", 8, (*App).shortcutSettings},
 	}
@@ -406,6 +406,7 @@ func (a *App) workspaceSettings(c *ui.Context) {
 			}
 		})
 	})
+	a.launcherSettings(c)
 }
 
 func (a *App) browserSettings(c *ui.Context) {

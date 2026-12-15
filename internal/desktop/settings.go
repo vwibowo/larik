@@ -42,6 +42,8 @@ type settings struct {
 	DatabasePageSize    int               `json:"databasePageSize"`
 	DatabaseShowBrowser bool              `json:"databaseShowBrowser"`
 	Shortcuts           map[string]string `json:"shortcuts,omitempty"`
+	// Launchers are the user's own buttons of the empty pane.
+	Launchers []launcher `json:"launchers,omitempty"`
 }
 
 const defaultFontSize = 11.6

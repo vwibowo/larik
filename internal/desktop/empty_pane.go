@@ -1,7 +1,9 @@
 package desktop
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -36,9 +38,15 @@ func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 							if choice.Kind == "browser" && !prefs.browserOn() {
 								continue
 							}
-							a.paneChoice(c, k, t, p, i, choice.Kind, choice.Name, choice.Detail, choice.Glyph, choice.Shortcut, choice.Default)
+							kind := choice.Kind
+							a.paneChoice(c.Key(i), k, t, p, choice.Name, choice.Detail, choice.Glyph, choice.Shortcut, choice.Default,
+								func() { a.startRegisteredPane(p, kind) })
 						}
 					})
+					launchers, root, launchErr := launchersFor(p.startDir)
+					if len(launchers) > 0 || launchErr != nil {
+						a.launcherChoices(c, k, t, p, launchers, root, launchErr)
+					}
 					var hints []string
 					for _, plugin := range panePlugins.All() {
 						if plugin.Kind == "browser" && !prefs.browserOn() {
@@ -50,6 +58,12 @@ func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 						}
 						hints = append(hints, label)
 					}
+					if n := min(len(launchers), 9); n > 0 {
+						hints = append(hints, fmt.Sprintf("1–%d for launchers", n))
+						if n == 1 {
+							hints[len(hints)-1] = "1 for the launcher"
+						}
+					}
 					hint := strings.Join(hints, " · ")
 					ui.Text(c, hint).FontSize(11).TextColor(k.textFaint).
 						TextAlign(ui.Center).FillWidth().Margin(6, 0, 0, 0)
@@ -59,13 +73,39 @@ func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 	})
 }
 
-func (a *App) paneChoice(c *ui.Context, k *colors, t *Tab, p *Pane, i int, kind, name, detail, glyph, shortcut string, isDefault bool) {
+// launcherChoices lists the user's launchers under the built-in choices:
+// the global ones, then the project's under its folder's name.
+func (a *App) launcherChoices(c *ui.Context, k *colors, t *Tab, p *Pane, launchers []paneLauncher, root string, err error) {
+	ui.Column(c.Key("launchers")).Gap(4).Children(func() {
+		heading := func(s string) {
+			ui.Text(c, s).FontSize(11).FontWeight(600).TextColor(k.textFaint).Padding(8, 10, 2, 10)
+		}
+		heading("Launchers")
+		project := false
+		for i, l := range launchers {
+			if l.project && !project {
+				project = true
+				heading(filepath.Base(root))
+			}
+			l := l
+			a.paneChoice(c.Key(fmt.Sprintf("launcher-%d", i)), k, t, p, l.Name, l.detail(), l.glyph(), launcherKey(i), false,
+				func() { a.openLauncher(p, l) })
+		}
+		if err != nil {
+			ui.Text(c, err.Error()).FontSize(11).TextColor(k.textFaint).MaxLines(2).Ellipsis("…").Padding(2, 10)
+		}
+	})
+}
+
+// paneChoice is a row of the empty pane: a built-in pane or a launcher,
+// which open opens.
+func (a *App) paneChoice(c *ui.Context, k *colors, t *Tab, p *Pane, name, detail, glyph, shortcut string, isDefault bool, open func()) {
 	available := true
 	label := name + " coming soon"
 	if available {
 		label = "Open " + name
 	}
-	row := ui.ButtonBase(c.Key(i)).Height(52).FillWidth().MinWidth(0).Padding(6, 10).
+	row := ui.ButtonBase(c).Height(52).FillWidth().MinWidth(0).Padding(6, 10).
 		Gap(11).Radius(9).AlignItems(ui.Center).Role(ui.RoleButton).
 		Label(label).Disabled(!available)
 	if available {
@@ -96,7 +136,7 @@ func (a *App) paneChoice(c *ui.Context, k *colors, t *Tab, p *Pane, i int, kind,
 	})
 	if available && row.Clicked() {
 		t.setFocus(p)
-		a.later(c, func() { a.startRegisteredPane(p, kind) })
+		a.later(c, open)
 	}
 }
 
