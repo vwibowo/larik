@@ -152,6 +152,7 @@ type App struct {
 	paletteOpen      bool
 	paletteQuery     string
 	paletteSel       int
+	paletteMode      string
 	hostOpen         bool
 	renaming         *Tab
 	renameText       string

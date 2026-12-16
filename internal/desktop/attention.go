@@ -323,19 +323,7 @@ func (a *App) latestUnread() (*Tab, *Pane) {
 
 // jumpToLatestUnread goes to the pane that most recently asked for the user.
 func (a *App) jumpToLatestUnread() {
-	t, p := a.latestUnread()
-	if p == nil {
-		return
+	if t, p := a.latestUnread(); p != nil {
+		a.goToPane(t, p)
 	}
-	i := slices.Index(a.tabs, t)
-	if i < 0 {
-		return
-	}
-	if t.Zoom != nil && t.Zoom != p {
-		t.Zoom = nil
-	}
-	a.selectTab(i)
-	t.setFocus(p)
-	a.focusReq = p
-	a.changed()
 }

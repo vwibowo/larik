@@ -130,6 +130,7 @@ var (
 	cmdEqualize     = command{Title: "Equalize Panes", Accel: "CmdOrCtrl+Ctrl+=", Keys: "⌃⌘=", Run: func(a *App) { a.equalize() }}
 	cmdNextTab      = command{Title: "Next Tab", Accel: "CmdOrCtrl+Shift+]", Keys: "⇧⌘]", Other: shortcut{ui.Ctrl, ui.KeyPageDown}, Run: func(a *App) { a.cycleTab(1) }}
 	cmdLatestUnread = command{Title: "Jump to Latest Unread", Accel: "CmdOrCtrl+Shift+U", Keys: "⇧⌘U", Other: ctrlShift(ui.KeyU), Run: func(a *App) { a.jumpToLatestUnread() }}
+	cmdActivity     = command{Title: "Activity…", Accel: "CmdOrCtrl+Shift+A", Keys: "⇧⌘A", Other: ctrlShift(ui.KeyA), Run: func(a *App) { a.openActivity() }}
 	cmdPrevTab      = command{Title: "Previous Tab", Accel: "CmdOrCtrl+Shift+[", Keys: "⇧⌘[", Other: shortcut{ui.Ctrl, ui.KeyPageUp}, Run: func(a *App) { a.cycleTab(-1) }}
 	cmdRenameTab    = command{Title: "Rename Tab…", Accel: "CmdOrCtrl+Shift+R", Keys: "⇧⌘R", Other: ctrlShift(ui.KeyR), Run: func(a *App) {
 		if p := a.focusedBrowser(); p != nil && p.browserState().View != nil {
@@ -204,7 +205,7 @@ var (
 // paletteCommands are those the command palette lists, before the tabs.
 var paletteCommands = []*command{
 	&cmdNewTab, &cmdSplitRight, &cmdSplitDown, &cmdZoom, &cmdEqualize, &cmdClosePane, &cmdCloseTab,
-	&cmdNextTab, &cmdPrevTab, &cmdLatestUnread, &cmdRenameTab,
+	&cmdNextTab, &cmdPrevTab, &cmdLatestUnread, &cmdActivity, &cmdRenameTab,
 	&cmdFocusLeft, &cmdFocusRight, &cmdFocusUp, &cmdFocusDown,
 	&cmdGrowLeft, &cmdGrowRight, &cmdGrowUp, &cmdGrowDown,
 	&cmdBigger, &cmdSmaller, &cmdActualSize, &cmdLight, &cmdDark, &cmdSystem,
@@ -285,7 +286,7 @@ func (a *App) menu() *mygo.Menu {
 	if runtime.GOOS == "darwin" {
 		backAccel, forwardAccel, devToolsAccel = "Cmd+[", "Cmd+]", "Cmd+Alt+I"
 	}
-	tabItems := []*mygo.MenuItem{item(&cmdNextTab), item(&cmdPrevTab), item(&cmdLatestUnread), mygo.Separator()}
+	tabItems := []*mygo.MenuItem{item(&cmdNextTab), item(&cmdPrevTab), item(&cmdLatestUnread), item(&cmdActivity), mygo.Separator()}
 	for i := 1; i <= 9; i++ {
 		i := i
 		accel := fmt.Sprintf("CmdOrCtrl+%d", i)
@@ -510,8 +511,14 @@ func (a *App) quitAndEnd() {
 	}()
 }
 
+// The modes of the command palette.
+const (
+	paletteCommandsMode = ""
+	paletteActivity     = "activity"
+)
+
 func (a *App) openPalette() {
-	a.paletteOpen, a.paletteQuery, a.paletteSel = true, "", 0
+	a.paletteOpen, a.paletteQuery, a.paletteSel, a.paletteMode = true, "", 0, paletteCommandsMode
 	a.focusReq = nil // the palette takes the focus
 }
 
@@ -585,10 +592,11 @@ func (a *App) shortcuts(c *ui.Context) {
 }
 
 // paletteItem is a row of the command palette: a command, or a pane to
-// go to.
+// go to. section, when set, is a heading shown above the row.
 type paletteItem struct {
 	title, detail, keys string
 	glyph               string
+	section             string
 	run                 func()
 }
 
@@ -644,6 +652,15 @@ func (a *App) palette(c *ui.Context, k *colors) {
 		return
 	}
 	items := a.paletteItems()
+	placeholder := "Type a command, or the name of a pane…"
+	empty := "No matches"
+	if a.paletteMode == paletteActivity {
+		items = a.activityItems(c.Now())
+		placeholder, empty = "Filter activity…", "Nothing running"
+		if a.paletteQuery != "" {
+			empty = "No matches"
+		}
+	}
 	a.paletteSel = min(max(a.paletteSel, 0), max(len(items)-1, 0))
 	was := a.paletteOpen
 	// reveal scrolls the selection into view in the frame the keys or the
@@ -655,7 +672,7 @@ func (a *App) palette(c *ui.Context, k *colors) {
 			Shadow(0, 24, 60, -8, ui.RGBA(0, 0, 0, 0.28)).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.06)).Clip()
 		ui.Row(c).Padding(12, 16).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.panelBorder).Children(func() {
 			ui.Icon(c, icon("search")).Size(17, 17).TextColor(k.textFaint)
-			in := ui.TextInputBase(c, &a.paletteQuery).Grow(1).FontSize(15).Placeholder("Type a command, or the name of a pane…").AutoFocus()
+			in := ui.TextInputBase(c, &a.paletteQuery).Grow(1).FontSize(15).Placeholder(placeholder).AutoFocus()
 			if in.Changed() {
 				a.paletteSel, reveal = 0, true
 			}
@@ -670,12 +687,21 @@ func (a *App) palette(c *ui.Context, k *colors) {
 				items[a.paletteSel].run()
 			}
 		})
-		listH := float32(min(max(len(items), 1)*34+12, 384))
+		sections := 0
+		for _, it := range items {
+			if it.section != "" {
+				sections++
+			}
+		}
+		listH := float32(min(max(len(items), 1)*34+sections*26+12, 384))
 		ui.Scroll(c).Height(listH).Padding(6).Children(func() {
 			if len(items) == 0 {
-				ui.Text(c, "No matches").FontSize(13).TextColor(k.textFaint).Padding(14)
+				ui.Text(c, empty).FontSize(13).TextColor(k.textFaint).Padding(14)
 			}
 			for i, it := range items {
+				if it.section != "" {
+					ui.Text(c.Key("section-"+it.section), it.section).FontSize(11.5).FontWeight(600).TextColor(k.textFaint).Padding(8, 10, 4, 10).Height(26)
+				}
 				row := ui.Row(c.Key(i)).Height(34).Padding(0, 10).Gap(10).Radius(8).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 				if i == a.paletteSel {
 					row.Background(k.panelSel)
