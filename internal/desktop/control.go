@@ -47,6 +47,9 @@ type controlRequest struct {
 	Until    string `json:"until,omitempty"`
 	Timeout  int    `json:"timeout,omitempty"`
 	New      bool   `json:"new,omitempty"`
+	// Since is the seq of the last event an events request saw; a
+	// negative one asks only for what happens from now.
+	Since int64 `json:"since,omitempty"`
 }
 
 type controlResponse struct {
@@ -295,6 +298,26 @@ func (a *App) startControl(win *mygo.Window) func() {
 		}
 		if request.Op == "terminal.wait" {
 			return a.handleControlWait(request, win)
+		}
+		if request.Op == "events" {
+			// The grant is checked on the window's thread; the wait is not.
+			done := make(chan controlResponse, 1)
+			win.Update(func() {
+				token, err := a.authorizeControl(request)
+				done <- controlResponse{Token: token, Error: controlError(err).Error}
+			})
+			var auth controlResponse
+			select {
+			case auth = <-done:
+			case <-time.After(5 * time.Minute):
+				return controlResponse{Error: "Larik Desktop window is not responding"}
+			}
+			if auth.Error != "" {
+				return auth
+			}
+			response := a.controlEvents(request)
+			response.Token = auth.Token
+			return response
 		}
 		switch controlLane(request.Op) {
 		case pane.ControlPage:

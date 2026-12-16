@@ -165,7 +165,11 @@ type App struct {
 	title        string
 	// closed are the panes and tabs Undo Close can bring back, the
 	// latest last.
-	closed           []*closedItem
+	closed []*closedItem
+	// events is the log `control events` follows, and closeReasons why
+	// panes closed since it last looked.
+	events           eventLog
+	closeReasons     map[int]closeReason
 	browserMenu      []browserMenuEntry
 	newTabMenu       *mygo.MenuItem
 	closePaneMenu    *mygo.MenuItem
@@ -534,6 +538,7 @@ func (a *App) closePane(p *Pane, why closeReason) {
 		return
 	}
 	kept := why == closeUser && a.keepClosedPane(p)
+	a.noteClose(p, why)
 	p.closed = true
 	if p.instance != nil {
 		p.instance.Close()
@@ -611,6 +616,7 @@ func (a *App) removeTab(t *Tab) {
 func (a *App) closeTab(t *Tab, why closeReason) {
 	kept := why == closeUser && a.keepClosedTab(t)
 	for _, p := range t.panes() {
+		a.noteClose(p, why)
 		p.closed = true
 		if p.instance != nil {
 			p.instance.Close()
@@ -1244,6 +1250,7 @@ func (a *App) apply(byID map[string]rex.SessionInfo) {
 	}
 	a.flushReports()
 	a.syncBadge()
+	a.syncEvents()
 	if a.saveDue && time.Since(a.lastSave) > time.Second {
 		a.save()
 	}

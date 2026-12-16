@@ -160,6 +160,8 @@ func runDesktopControl(args []string) error {
 			return fmt.Errorf("workspace needs list, focus, or close")
 		}
 		op, args = args[1], args[2:]
+	case "events":
+		op, args = "events", args[1:]
 	case "pane":
 		if len(args) < 3 {
 			return fmt.Errorf("pane needs open <kind> or <id> <action>")
@@ -189,6 +191,12 @@ func runDesktopControl(args []string) error {
 	fs.IntVar(&req.Tab, "tab", 0, "tab ID for open")
 	if op == "focus" || op == "close" {
 		fs.IntVar(&req.Pane, "pane", 0, "pane ID")
+	}
+	once := false
+	if op == "events" {
+		fs.IntVar(&req.Pane, "pane", 0, "events: only those of this pane ID")
+		fs.Int64Var(&req.Since, "since", -1, "events: the seq of the last event seen (default: from now)")
+		fs.BoolVar(&once, "once", false, "events: print one batch and exit instead of following")
 	}
 	fs.StringVar(&req.Dir, "dir", "", "directory for open")
 	fs.StringVar(&req.URL, "url", "", "browser URL")
@@ -228,7 +236,7 @@ func runDesktopControl(args []string) error {
 			return fmt.Errorf("--report-to needs a pane ID or self")
 		}
 	}
-	if op != "pane.wait" && (req.Until != "" || req.Timeout != 0 || req.New) {
+	if op != "pane.wait" && (req.Until != "" || req.New) || op != "pane.wait" && op != "events" && req.Timeout != 0 {
 		return fmt.Errorf("--until, --timeout and --new only work with: pane <id> wait")
 	}
 	if op == "open" && req.Dir != "" {
@@ -251,6 +259,9 @@ func runDesktopControl(args []string) error {
 		}
 		req.Token = grant.Token
 	}
+	if op == "events" {
+		return followDesktopEvents(req, once)
+	}
 	response, err := desktop.Control(req)
 	if err != nil {
 		return err
@@ -260,4 +271,36 @@ func runDesktopControl(args []string) error {
 		data = map[string]bool{"ok": true}
 	}
 	return json.NewEncoder(os.Stdout).Encode(data)
+}
+
+// followDesktopEvents prints Desktop's events, one JSON object a line, as
+// they come; with once, the first batch only.
+func followDesktopEvents(req desktop.ControlRequest, once bool) error {
+	out := json.NewEncoder(os.Stdout)
+	for {
+		response, err := desktop.Control(req)
+		if err != nil {
+			return err
+		}
+		var batch struct {
+			Events []json.RawMessage `json:"events"`
+			Next   int64             `json:"next"`
+		}
+		b, err := json.Marshal(response.Data)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(b, &batch); err != nil {
+			return err
+		}
+		for _, e := range batch.Events {
+			if err := out.Encode(e); err != nil {
+				return err
+			}
+		}
+		if once && (len(batch.Events) > 0 || req.Timeout > 0) {
+			return nil
+		}
+		req.Since = batch.Next
+	}
 }

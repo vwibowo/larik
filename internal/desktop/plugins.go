@@ -46,7 +46,7 @@ func ControlOpenKindKnown(kind string) bool {
 // ControlHelp keeps CLI documentation aligned with the registered plugins.
 func ControlHelp() string {
 	var b strings.Builder
-	b.WriteString("Usage: larik desktop control [--agent name] workspace list|focus|close | pane open <kind> | pane <id> <action> | access revoke\n")
+	b.WriteString("Usage: larik desktop control [--agent name] workspace list|focus|close | pane open <kind> | pane <id> <action> | events | access revoke\n")
 	b.WriteString("Pane kinds: empty")
 	for _, plugin := range panePlugins.All() {
 		b.WriteString(" ")
@@ -61,6 +61,9 @@ func ControlHelp() string {
 	b.WriteString("                                   with --report-to, a line is typed into that pane's agent when CMD needs it or ends\n")
 	b.WriteString("  pane <id> status                 what programs in the pane report (blocked, working, done, error)\n")
 	b.WriteString("  pane <id> wait [--until blocked,done,exit] [--timeout S] [--new]   wait for it to need you, finish or exit\n")
+	b.WriteString("Events:\n")
+	b.WriteString("  events [--pane <id>] [--since SEQ] [--once] [--timeout S]   follow what changes, one JSON object a line:\n")
+	b.WriteString("                                   pane.opened, pane.closed, pane.kind, pane.status, pane.program, pane.attention, focus, gap\n")
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
