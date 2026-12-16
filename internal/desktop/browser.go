@@ -155,33 +155,25 @@ func (a *App) bindBrowserView(p *Pane, tab *browserTab, v *mygo.WebView) {
 	})
 }
 
-func (a *App) closeBrowser(p *Pane) {
-	if p.browserState() == nil {
-		return
+// reopenBrowserPage reopens the page tab closed last in the focused
+// Browser pane, where Browser panes have page tabs (macOS), and reports
+// whether there was one.
+func (a *App) reopenBrowserPage() bool {
+	if runtime.GOOS != "darwin" {
+		return false
 	}
-	a.closedBrowser = p.browserSnapshot()
-}
-
-func (a *App) reopenBrowser() {
-	if runtime.GOOS == "darwin" {
-		if p := a.focusedBrowser(); p != nil && len(p.browserState().Closed) > 0 {
-			b := p.browserState()
-			last := len(b.Closed) - 1
-			state := b.Closed[last]
-			b.Closed = b.Closed[:last]
-			a.addBrowserTab(p, state, true)
-			a.focusReq = p
-			a.changed()
-			return
-		}
+	p := a.focusedBrowser()
+	if p == nil || len(p.browserState().Closed) == 0 {
+		return false
 	}
-	if a.closedBrowser == nil {
-		return
-	}
-	s := *a.closedBrowser
-	a.closedBrowser = nil
-	t := a.newTab(a.currentDir())
-	a.startBrowserSaved(t.Focus, &s)
+	b := p.browserState()
+	last := len(b.Closed) - 1
+	state := b.Closed[last]
+	b.Closed = b.Closed[:last]
+	a.addBrowserTab(p, state, true)
+	a.focusReq = p
+	a.changed()
+	return true
 }
 
 func (a *App) closeBrowserTab(p *Pane, tab *browserTab) {
@@ -194,7 +186,7 @@ func (a *App) closeBrowserTab(p *Pane, tab *browserTab) {
 		return
 	}
 	if len(b.Tabs) == 1 {
-		a.closePane(p)
+		a.closePane(p, closeUser)
 		return
 	}
 	b.Closed = append(b.Closed, tab.Snapshot())
@@ -361,9 +353,9 @@ func (a *App) browserShortcuts(c *ui.Context) {
 		Bigger:              prefs.Shortcuts[cmdBigger.Title] == "",
 		Smaller:             prefs.Shortcuts[cmdSmaller.Title] == "",
 		ActualSize:          prefs.Shortcuts[cmdActualSize.Title] == "",
-		Reopen:              a.reopenBrowser,
+		Reopen:              a.reopenClosed,
 		OpenTab:             a.newBrowserTab,
-		ClosePane:           func() { a.closePane(p) },
+		ClosePane:           func() { a.closePane(p, closeUser) },
 		Zoom:                a.browserZoom,
 		Later:               func(fn func()) { a.later(c, fn) },
 	})

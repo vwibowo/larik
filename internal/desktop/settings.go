@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
@@ -16,18 +17,21 @@ import (
 
 // Pane defaults are copied into new panes and saved with the layout.
 type settings struct {
-	Appearance          string            `json:"appearance,omitempty"`
-	LightTerminalTheme  string            `json:"lightTerminalTheme,omitempty"`
-	DarkTerminalTheme   string            `json:"darkTerminalTheme,omitempty"`
-	FontSize            float32           `json:"fontSize,omitempty"` // legacy key; now the terminal default
-	CopyOnSelect        bool              `json:"copyOnSelect,omitempty"`
-	ScrollSpeed         float32           `json:"scrollSpeed,omitempty"`
-	ResumeAgents        *bool             `json:"resumeAgents,omitempty"`
-	AgentNotify         string            `json:"agentNotify,omitempty"` // "", "always" or "off"
-	WindowBlur          bool              `json:"windowBlur"`
-	DesktopOpacity      float64           `json:"desktopOpacity"`
-	NewTabPlacement     string            `json:"newTabPlacement,omitempty"`
-	EqualizeOnSplit     bool              `json:"equalizeOnSplit,omitempty"`
+	Appearance         string  `json:"appearance,omitempty"`
+	LightTerminalTheme string  `json:"lightTerminalTheme,omitempty"`
+	DarkTerminalTheme  string  `json:"darkTerminalTheme,omitempty"`
+	FontSize           float32 `json:"fontSize,omitempty"` // legacy key; now the terminal default
+	CopyOnSelect       bool    `json:"copyOnSelect,omitempty"`
+	ScrollSpeed        float32 `json:"scrollSpeed,omitempty"`
+	ResumeAgents       *bool   `json:"resumeAgents,omitempty"`
+	AgentNotify        string  `json:"agentNotify,omitempty"` // "", "always" or "off"
+	WindowBlur         bool    `json:"windowBlur"`
+	DesktopOpacity     float64 `json:"desktopOpacity"`
+	NewTabPlacement    string  `json:"newTabPlacement,omitempty"`
+	EqualizeOnSplit    bool    `json:"equalizeOnSplit,omitempty"`
+	// UndoCloseSeconds is how long a closed terminal can come back with
+	// Reopen Closed Pane; 0 ends it at once.
+	UndoCloseSeconds    int               `json:"undoClose"`
 	SidebarHidden       bool              `json:"sidebarHidden,omitempty"`
 	SidebarWidth        float32           `json:"sidebarWidth,omitempty"`
 	BrowserZoom         float64           `json:"browserZoom"`
@@ -53,7 +57,7 @@ var prefs = defaultSettings()
 func defaultSettings() settings {
 	resume, browser := true, true
 	return settings{FontSize: defaultFontSize, WindowBlur: true, DesktopOpacity: 1, SidebarWidth: defaultSidebarWidth, BrowserZoom: 1,
-		DatabasePageSize: 100, DatabaseShowBrowser: true, ScrollSpeed: 1, ResumeAgents: &resume,
+		DatabasePageSize: 100, DatabaseShowBrowser: true, ScrollSpeed: 1, ResumeAgents: &resume, UndoCloseSeconds: defaultUndoClose,
 		BrowserEnabled: &browser, SearchEngine: "duckduckgo", NewTabPlacement: "after-current"}
 }
 
@@ -112,6 +116,14 @@ func decodeSettings(b []byte) (settings, error) {
 	case agentNotifyInactive, agentNotifyAlways, agentNotifyOff:
 	default:
 		p.AgentNotify = agentNotifyInactive
+	}
+	if !slices.ContainsFunc(undoCloseChoices, func(c struct {
+		label   string
+		seconds int
+	}) bool {
+		return c.seconds == p.UndoCloseSeconds
+	}) {
+		p.UndoCloseSeconds = defaultUndoClose
 	}
 	if p.NewTabPlacement != "after-current" && p.NewTabPlacement != "end" {
 		p.NewTabPlacement = "after-current"

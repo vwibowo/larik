@@ -183,7 +183,7 @@ func (a *App) runControl(request controlRequest) controlResponse {
 		if err != nil {
 			return controlError(err)
 		}
-		a.closePane(p)
+		a.closePane(p, closeControl)
 		return controlResponse{Data: map[string]any{"closed": request.Pane}}
 	case "terminal.read", "terminal.send":
 		return a.controlTerminal(request)

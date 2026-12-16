@@ -116,6 +116,7 @@ func (a *App) open() {
 			a.sidebarWidthDue = time.Time{}
 		}
 		a.quitting = true
+		a.endAllClosed()
 		a.detachPanes()
 		a.client.Close()
 		a.win = nil

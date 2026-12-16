@@ -405,6 +405,25 @@ func (a *App) workspaceSettings(c *ui.Context) {
 				a.savePreferences()
 			}
 		})
+		settingsDivider(c)
+		settingsRow(c, "Undo Close", "How long a closed pane or tab can come back with Reopen Closed Pane, its terminals still running.", func() {
+			var labels []string
+			choice := ""
+			for _, o := range undoCloseChoices {
+				labels = append(labels, o.label)
+				if o.seconds == prefs.UndoCloseSeconds {
+					choice = o.label
+				}
+			}
+			if ui.Select(c.Key("undo-close"), &choice, labels).Width(140).Changed() {
+				for _, o := range undoCloseChoices {
+					if o.label == choice {
+						prefs.UndoCloseSeconds = o.seconds
+					}
+				}
+				a.savePreferences()
+			}
+		})
 	})
 	a.launcherSettings(c)
 }

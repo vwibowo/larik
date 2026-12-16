@@ -26,9 +26,8 @@ type command struct {
 }
 
 type browserMenuEntry struct {
-	item   *mygo.MenuItem
-	accel  string
-	reopen bool
+	item  *mygo.MenuItem
+	accel string
 }
 
 func (a *App) browserMenuItem(label, accel string, run func(*mygo.Page)) *mygo.MenuItem {
@@ -40,12 +39,6 @@ func (a *App) browserMenuItem(label, accel string, run func(*mygo.Page)) *mygo.M
 		})
 	}}
 	a.browserMenu = append(a.browserMenu, browserMenuEntry{item: it, accel: accel})
-	return it
-}
-
-func (a *App) reopenBrowserMenuItem() *mygo.MenuItem {
-	it := &mygo.MenuItem{Label: "Reopen Closed Browser", Disabled: true, Click: func(*mygo.MenuItem, *mygo.Window) { a.do(a.reopenBrowser) }}
-	a.browserMenu = append(a.browserMenu, browserMenuEntry{item: it, accel: "CmdOrCtrl+Shift+T", reopen: true})
 	return it
 }
 
@@ -88,19 +81,6 @@ func (a *App) updateBrowserMenu() {
 	}
 	for _, entry := range a.browserMenu {
 		enabled := on
-		if entry.reopen {
-			enabled = a.closedBrowser != nil
-		}
-		if entry.reopen && runtime.GOOS == "darwin" {
-			if p := a.focusedBrowser(); p != nil && len(p.browserState().Closed) > 0 {
-				enabled = true
-				if entry.item.Label != "Reopen Closed Browser Tab" {
-					entry.item.SetLabel("Reopen Closed Browser Tab")
-				}
-			} else if entry.item.Label != "Reopen Closed Browser" {
-				entry.item.SetLabel("Reopen Closed Browser")
-			}
-		}
 		if entry.item.Disabled == enabled {
 			entry.item.SetEnabled(enabled)
 		}
@@ -122,10 +102,13 @@ var (
 			a.newTab(a.currentDir())
 		}
 	}}
-	cmdSplitRight   = command{Title: "Split Right", Accel: "CmdOrCtrl+D", Keys: "⌘D", Other: ctrlShift(ui.KeyD), Run: func(a *App) { a.split(false) }}
-	cmdSplitDown    = command{Title: "Split Down", Accel: "CmdOrCtrl+Shift+D", Keys: "⇧⌘D", Other: ctrlShift(ui.KeyE), Run: func(a *App) { a.split(true) }}
-	cmdClosePane    = command{Title: "Close Pane", Accel: "CmdOrCtrl+W", Keys: "⌘W", Other: ctrlShift(ui.KeyW), Run: func(a *App) { a.closeFocused() }}
-	cmdCloseTab     = command{Title: "Close Tab", Accel: "CmdOrCtrl+Shift+W", Keys: "⇧⌘W", Run: func(a *App) { a.closeActiveTab() }}
+	cmdSplitRight = command{Title: "Split Right", Accel: "CmdOrCtrl+D", Keys: "⌘D", Other: ctrlShift(ui.KeyD), Run: func(a *App) { a.split(false) }}
+	cmdSplitDown  = command{Title: "Split Down", Accel: "CmdOrCtrl+Shift+D", Keys: "⇧⌘D", Other: ctrlShift(ui.KeyE), Run: func(a *App) { a.split(true) }}
+	cmdClosePane  = command{Title: "Close Pane", Accel: "CmdOrCtrl+W", Keys: "⌘W", Other: ctrlShift(ui.KeyW), Run: func(a *App) { a.closeFocused() }}
+	cmdCloseTab   = command{Title: "Close Tab", Accel: "CmdOrCtrl+Shift+W", Keys: "⇧⌘W", Run: func(a *App) { a.closeActiveTab() }}
+	// Reopen Closed has no default shortcut elsewhere than on macOS, where
+	// Control-Shift-T is New Tab's; Browser panes take it there.
+	cmdReopenClosed = command{Title: "Reopen Closed Pane", Accel: "CmdOrCtrl+Shift+T", Keys: "⇧⌘T", Run: func(a *App) { a.reopenClosed() }}
 	cmdZoom         = command{Title: "Zoom Pane", Accel: "CmdOrCtrl+Shift+Enter", Keys: "⇧⌘↩", Other: ctrlShift(ui.KeyEnter), Run: func(a *App) { a.toggleZoom() }}
 	cmdEqualize     = command{Title: "Equalize Panes", Accel: "CmdOrCtrl+Ctrl+=", Keys: "⌃⌘=", Run: func(a *App) { a.equalize() }}
 	cmdNextTab      = command{Title: "Next Tab", Accel: "CmdOrCtrl+Shift+]", Keys: "⇧⌘]", Other: shortcut{ui.Ctrl, ui.KeyPageDown}, Run: func(a *App) { a.cycleTab(1) }}
@@ -204,7 +187,7 @@ var (
 
 // paletteCommands are those the command palette lists, before the tabs.
 var paletteCommands = []*command{
-	&cmdNewTab, &cmdSplitRight, &cmdSplitDown, &cmdZoom, &cmdEqualize, &cmdClosePane, &cmdCloseTab,
+	&cmdNewTab, &cmdSplitRight, &cmdSplitDown, &cmdZoom, &cmdEqualize, &cmdClosePane, &cmdCloseTab, &cmdReopenClosed,
 	&cmdNextTab, &cmdPrevTab, &cmdLatestUnread, &cmdActivity, &cmdRenameTab,
 	&cmdFocusLeft, &cmdFocusRight, &cmdFocusUp, &cmdFocusDown,
 	&cmdGrowLeft, &cmdGrowRight, &cmdGrowUp, &cmdGrowDown,
@@ -330,6 +313,7 @@ func (a *App) menu() *mygo.Menu {
 			mygo.Separator(),
 			a.closePaneMenu,
 			item(&cmdCloseTab),
+			item(&cmdReopenClosed),
 			mygo.Separator(),
 			item(&cmdRestart),
 			item(&cmdEndAll),
@@ -382,7 +366,6 @@ func (a *App) menu() *mygo.Menu {
 					p.browserState().FindOpen, p.browserState().FindFocus = true, true
 				}
 			}),
-			a.reopenBrowserMenuItem(),
 			mygo.Separator(),
 			a.browserMenuItem("Back", backAccel, func(p *mygo.Page) { p.GoBack() }),
 			a.browserMenuItem("Forward", forwardAccel, func(p *mygo.Page) { p.GoForward() }),
@@ -425,13 +408,13 @@ func (a *App) closeFocused() {
 			a.closeBrowserTab(t.Focus, b.Current)
 			return
 		}
-		a.closePane(t.Focus)
+		a.closePane(t.Focus, closeUser)
 	}
 }
 
 func (a *App) closeActiveTab() {
 	if t := a.tab(); t != nil {
-		a.closeTab(t)
+		a.closeTab(t, closeUser)
 	}
 }
 

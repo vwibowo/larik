@@ -87,7 +87,7 @@ func TestBrowserTabsCloseAndReopen(t *testing.T) {
 	if len(p.browserState().Tabs) != 1 || len(p.browserState().Closed) != 1 || p.browserState().Selected != 0 {
 		t.Fatalf("after close: %+v", p.browserState())
 	}
-	a.reopenBrowser()
+	a.reopenClosed()
 	if len(p.browserState().Tabs) != 2 || len(p.browserState().Closed) != 0 || p.browserState().URL != "https://second.example/" {
 		t.Fatalf("after reopen: %+v", p.browserSnapshot())
 	}

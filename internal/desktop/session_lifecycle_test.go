@@ -63,7 +63,7 @@ func TestQuitDetachesButClosePaneEndsSession(t *testing.T) {
 		t.Fatalf("quit ended the terminal session: %+v, %v", sessions, err)
 	}
 	closing, closed := newPane()
-	closing.closePane(closed)
+	closing.closePane(closed, closeExit)
 	deadline = time.Now().Add(3 * time.Second)
 	for {
 		sessions, err := client.List()

@@ -149,22 +149,24 @@ type App struct {
 	focusReq *Pane
 
 	// The command palette, the host's popover and the tab being renamed.
-	paletteOpen      bool
-	paletteQuery     string
-	paletteSel       int
-	paletteMode      string
-	hostOpen         bool
-	renaming         *Tab
-	renameText       string
-	renameFocus      bool
-	saveDue          bool
-	lastSave         time.Time
-	quitting         bool
-	focusedWin       bool
-	badge            int // panes counted on the Dock icon
-	lastSnapshot     string
-	title            string
-	closedBrowser    *savedBrowser
+	paletteOpen  bool
+	paletteQuery string
+	paletteSel   int
+	paletteMode  string
+	hostOpen     bool
+	renaming     *Tab
+	renameText   string
+	renameFocus  bool
+	saveDue      bool
+	lastSave     time.Time
+	quitting     bool
+	focusedWin   bool
+	badge        int // panes counted on the Dock icon
+	lastSnapshot string
+	title        string
+	// closed are the panes and tabs Undo Close can bring back, the
+	// latest last.
+	closed           []*closedItem
 	browserMenu      []browserMenuEntry
 	newTabMenu       *mygo.MenuItem
 	closePaneMenu    *mygo.MenuItem
@@ -392,7 +394,7 @@ func (a *App) attach(p *Pane, cols, rows int) {
 					a.startTerminal(p, cols, rows)
 					return
 				}
-				a.closePane(p)
+				a.closePane(p, closeExit)
 			})
 		},
 	})
@@ -526,17 +528,18 @@ func (a *App) movePane(source, target *Pane, place paneDropPlace) bool {
 	return true
 }
 
-// closePane closes a pane and ends its session.
-func (a *App) closePane(p *Pane) {
+// closePane closes a pane and ends its session, or, when the user closes
+// it, keeps it for Undo Close.
+func (a *App) closePane(p *Pane, why closeReason) {
 	if p.closed {
 		return
 	}
+	kept := why == closeUser && a.keepClosedPane(p)
 	p.closed = true
-	a.closeBrowser(p)
 	if p.instance != nil {
 		p.instance.Close()
 	}
-	if sid := p.SID; sid != "" {
+	if sid := p.SID; sid != "" && !kept {
 		c := a.client
 		go c.Kill(sid)
 	}
@@ -604,15 +607,16 @@ func (a *App) removeTab(t *Tab) {
 	a.changed()
 }
 
-// closeTab closes a tab and ends the sessions of its panes.
-func (a *App) closeTab(t *Tab) {
+// closeTab closes a tab and ends the sessions of its panes, or, when the
+// user closes it, keeps it for Undo Close.
+func (a *App) closeTab(t *Tab, why closeReason) {
+	kept := why == closeUser && a.keepClosedTab(t)
 	for _, p := range t.panes() {
 		p.closed = true
-		a.closeBrowser(p)
 		if p.instance != nil {
 			p.instance.Close()
 		}
-		if p.SID != "" {
+		if p.SID != "" && !kept {
 			go a.client.Kill(p.SID)
 		}
 	}
@@ -924,30 +928,41 @@ type savedNode struct {
 
 func (a *App) snapshot() savedLayout {
 	l := savedLayout{SchemaVersion: 2, Active: a.active}
-	var save func(n *Node) *savedNode
-	save = func(n *Node) *savedNode {
-		if p := n.Pane; p != nil {
-			s := &savedNode{PaneID: p.ID, SID: p.SID, Dir: p.info.Dir}
-			if p.empty {
-				s.Kind = "empty"
-			} else if p.unavailableKind != "" {
-				s.Kind, s.Data = p.unavailableKind, p.unavailableData
-			} else if p.instance != nil {
-				s.Kind, s.Data = p.instance.Kind(), p.instance.Save()
-			}
-			if s.Dir == "" {
-				s.Dir = p.startDir
-			}
-			return s
-		}
-		return &savedNode{Vertical: n.Vertical, Ratio: n.Ratio, A: save(n.A), B: save(n.B)}
-	}
 	for _, t := range a.tabs {
-		st := savedTab{ID: t.ID, Name: t.Name, Root: save(t.Root), Zoom: t.Zoom != nil}
-		st.Focus = max(slices.Index(t.panes(), t.Focus), 0)
-		l.Tabs = append(l.Tabs, st)
+		l.Tabs = append(l.Tabs, a.saveTab(t))
 	}
 	return l
+}
+
+// saveTab is a tab as the layout keeps it.
+func (a *App) saveTab(t *Tab) savedTab {
+	st := savedTab{ID: t.ID, Name: t.Name, Root: a.saveTree(t.Root), Zoom: t.Zoom != nil}
+	st.Focus = max(slices.Index(t.panes(), t.Focus), 0)
+	return st
+}
+
+// saveTree is a node and what is under it, as the layout keeps them.
+func (a *App) saveTree(n *Node) *savedNode {
+	if p := n.Pane; p != nil {
+		return a.saveLeaf(p)
+	}
+	return &savedNode{Vertical: n.Vertical, Ratio: n.Ratio, A: a.saveTree(n.A), B: a.saveTree(n.B)}
+}
+
+// saveLeaf is a pane as the layout keeps it.
+func (a *App) saveLeaf(p *Pane) *savedNode {
+	s := &savedNode{PaneID: p.ID, SID: p.SID, Dir: p.info.Dir}
+	if p.empty {
+		s.Kind = "empty"
+	} else if p.unavailableKind != "" {
+		s.Kind, s.Data = p.unavailableKind, p.unavailableData
+	} else if p.instance != nil {
+		s.Kind, s.Data = p.instance.Kind(), p.instance.Save()
+	}
+	if s.Dir == "" {
+		s.Dir = p.startDir
+	}
+	return s
 }
 
 // changed notes that the layout changed, to save it soon.
@@ -1022,77 +1037,37 @@ func (a *App) restore() bool {
 	used := map[string]bool{}
 	var resumeAgents map[string]agentResume
 	loadedResumeAgents := false
-	var load func(s *savedNode, t *Tab, parent *Node) *Node
-	load = func(s *savedNode, t *Tab, parent *Node) *Node {
-		n := &Node{ID: a.id(), Parent: parent}
-		if s.A == nil || s.B == nil {
-			var p *Pane
-			terminalState := terminalplugin.Saved{FontSize: s.FontSize, Cols: s.Cols, Rows: s.Rows}
-			if s.Kind == "terminal" && len(s.Data) > 0 {
-				_ = json.Unmarshal(s.Data, &terminalState)
+	leaf := func(s *savedNode) *Pane {
+		p, gone, terminalState := a.loadLeaf(s, live, used)
+		if gone {
+			if !loadedResumeAgents && prefs.resumeAgentsOn() {
+				resumeAgents = resumableAgentSessions(config.DataDir())
+				loadedResumeAgents = true
 			}
-			if s.Kind == "empty" || s.Kind != "" && s.Kind != "terminal" {
-				dir := s.Dir
-				if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-					dir, _ = os.UserHomeDir()
-				}
-				p = a.newEmptyPane(dir)
-				if binding, ok := paneBindings[s.Kind]; ok && binding.restore != nil {
-					binding.restore(a, p, s)
-				} else if s.Kind != "empty" {
-					p.empty, p.unavailableKind, p.unavailableData = false, s.Kind, s.Data
-				}
-			} else if in, ok := live[s.SID]; ok && !used[s.SID] {
-				used[s.SID] = true
-				p = &Pane{ID: a.id(), SID: s.SID, info: in, startDir: s.Dir, instance: &terminalplugin.State{FontSize: terminalState.FontSize}}
-				a.attach(p, in.Cols, in.Rows)
-			} else {
-				dir := s.Dir
-				if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-					dir, _ = os.UserHomeDir()
-				}
-				p = a.newEmptyPane(dir)
-				if !loadedResumeAgents && prefs.resumeAgentsOn() {
-					resumeAgents = resumableAgentSessions(config.DataDir())
-					loadedResumeAgents = true
-				}
-				agent, ok := resumeAgents[s.SID]
-				agentExe, _ := os.Executable()
-				if ok && agentExe != "" {
-					if st, err := os.Stat(agent.Dir); err == nil && st.IsDir() {
-						p.startDir = agent.Dir
-						a.startTerminalCommand(p, terminalState.Cols, terminalState.Rows, []string{agentExe, "-resume", agent.ID})
-					} else {
-						a.startTerminal(p, terminalState.Cols, terminalState.Rows)
-					}
+			agent, ok := resumeAgents[s.SID]
+			agentExe, _ := os.Executable()
+			if ok && agentExe != "" {
+				if st, err := os.Stat(agent.Dir); err == nil && st.IsDir() {
+					p.startDir = agent.Dir
+					a.startTerminalCommand(p, terminalState.Cols, terminalState.Rows, []string{agentExe, "-resume", agent.ID})
 				} else {
 					a.startTerminal(p, terminalState.Cols, terminalState.Rows)
 				}
-				if terminalState.FontSize >= 6 && terminalState.FontSize <= 40 {
-					p.terminalState().FontSize = terminalState.FontSize
-					font := termFont
-					font.Size = p.terminalFontSize()
-					if p.terminal() != nil {
-						p.terminal().SetFont(font)
-					}
-				}
-				p.restored = true
+			} else {
+				a.startTerminal(p, terminalState.Cols, terminalState.Rows)
 			}
-			p.ID = restoreID(s.PaneID)
-			p.Tab, p.Node = t, n
-			n.Pane = p
-			return n
+			a.applySavedFont(p, terminalState)
+			p.restored = true
 		}
-		n.Vertical, n.Ratio = s.Vertical, min(max(s.Ratio, 0.05), 0.95)
-		n.A, n.B = load(s.A, t, n), load(s.B, t, n)
-		return n
+		p.ID = restoreID(s.PaneID)
+		return p
 	}
 	for _, st := range l.Tabs {
 		if st.Root == nil {
 			continue
 		}
 		t := &Tab{ID: restoreID(st.ID), Name: st.Name}
-		t.Root = load(st.Root, t, nil)
+		t.Root = a.loadTree(st.Root, t, nil, leaf)
 		ps := t.panes()
 		for _, p := range ps {
 			t.setFocus(p)
@@ -1123,6 +1098,68 @@ func (a *App) restore() bool {
 	a.active = min(max(l.Active, 0), len(a.tabs)-1)
 	a.focusReq = a.tab().Focus
 	return true
+}
+
+// loadTree makes the nodes of a saved tree, and its panes with leaf.
+func (a *App) loadTree(s *savedNode, t *Tab, parent *Node, leaf func(*savedNode) *Pane) *Node {
+	n := &Node{ID: a.id(), Parent: parent}
+	if s.A == nil || s.B == nil {
+		p := leaf(s)
+		p.Tab, p.Node = t, n
+		n.Pane = p
+		return n
+	}
+	n.Vertical, n.Ratio = s.Vertical, min(max(s.Ratio, 0.05), 0.95)
+	n.A, n.B = a.loadTree(s.A, t, n, leaf), a.loadTree(s.B, t, n, leaf)
+	return n
+}
+
+// loadLeaf makes the pane of a saved leaf: an empty pane, a pane of a
+// plugin, or a terminal attached to its session in live. A terminal whose
+// session is gone comes back empty, in its directory or the home folder,
+// with gone set, for the caller to start; its saved size and font come
+// with it.
+func (a *App) loadLeaf(s *savedNode, live map[string]rex.SessionInfo, used map[string]bool) (p *Pane, gone bool, terminalState terminalplugin.Saved) {
+	terminalState = terminalplugin.Saved{FontSize: s.FontSize, Cols: s.Cols, Rows: s.Rows}
+	if s.Kind == "terminal" && len(s.Data) > 0 {
+		_ = json.Unmarshal(s.Data, &terminalState)
+	}
+	existingDir := func() string {
+		if st, err := os.Stat(s.Dir); err == nil && st.IsDir() {
+			return s.Dir
+		}
+		home, _ := os.UserHomeDir()
+		return home
+	}
+	if s.Kind == "empty" || s.Kind != "" && s.Kind != "terminal" {
+		p = a.newEmptyPane(existingDir())
+		if binding, ok := paneBindings[s.Kind]; ok && binding.restore != nil {
+			binding.restore(a, p, s)
+		} else if s.Kind != "empty" {
+			p.empty, p.unavailableKind, p.unavailableData = false, s.Kind, s.Data
+		}
+		return p, false, terminalState
+	}
+	if in, ok := live[s.SID]; ok && !used[s.SID] {
+		used[s.SID] = true
+		p = &Pane{ID: a.id(), SID: s.SID, info: in, startDir: s.Dir, instance: &terminalplugin.State{FontSize: terminalState.FontSize}}
+		a.attach(p, in.Cols, in.Rows)
+		return p, false, terminalState
+	}
+	return a.newEmptyPane(existingDir()), true, terminalState
+}
+
+// applySavedFont gives a restarted terminal the text size it was saved with.
+func (a *App) applySavedFont(p *Pane, terminalState terminalplugin.Saved) {
+	if terminalState.FontSize < 6 || terminalState.FontSize > 40 || p.terminalState() == nil {
+		return
+	}
+	p.terminalState().FontSize = terminalState.FontSize
+	font := termFont
+	font.Size = p.terminalFontSize()
+	if p.terminal() != nil {
+		p.terminal().SetFont(font)
+	}
 }
 
 func sortedInfos(m map[string]rex.SessionInfo) []rex.SessionInfo {

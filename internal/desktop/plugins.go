@@ -26,7 +26,12 @@ type desktopPluginBinding struct {
 	keys    func(*App, *ui.Context)
 }
 
-var paneBindings = mustPaneBindings()
+// paneBindings is set in init: the bindings' functions reach back to
+// code that uses them, as restoring a pane, which a variable's
+// initializer may not.
+var paneBindings map[string]desktopPluginBinding
+
+func init() { paneBindings = mustPaneBindings() }
 
 // ControlActionKnown lets the CLI reject unknown actions using the same
 // catalog the running Desktop host uses.

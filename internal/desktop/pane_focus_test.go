@@ -127,7 +127,7 @@ func TestFilesInstanceClosesWithPane(t *testing.T) {
 	if f == nil || p.instance.Kind() != "files" {
 		t.Fatal("Files pane has no plugin instance")
 	}
-	a.closePane(p)
+	a.closePane(p, closeExit)
 	select {
 	case <-f.Ctx.Done():
 	default:
