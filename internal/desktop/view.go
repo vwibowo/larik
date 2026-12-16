@@ -135,7 +135,9 @@ func (a *App) titleBar(c *ui.Context, k *colors, sidebarShown bool, windowWidth 
 	ui.Row(c).Height(titleH).Padding(0, max(bar.Right, 10), 0, left).Gap(14).AlignItems(ui.Center).DragWindow().Children(func() {
 		a.sidebarToggle(c, k, sidebarShown, windowWidth)
 		a.hostChip(c, k)
-		a.tabStrip(c, k)
+		if !a.tabStripHidden() {
+			a.tabStrip(c, k)
+		}
 		// The title bar between the tabs and the buttons, which drags the
 		// window, and a double click on which zooms it.
 		ui.Spacer(c).MinWidth(titleFree - 14)
@@ -552,3 +554,7 @@ func (a *App) errorBanner(c *ui.Context, k *colors) {
 		})
 	})
 }
+
+// tabStripHidden tells that the title bar leaves out the tabs: the window
+// has one, and Settings › Workspace hides a lone tab.
+func (a *App) tabStripHidden() bool { return prefs.HideSingleTab && len(a.tabs) == 1 }

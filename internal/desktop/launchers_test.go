@@ -202,3 +202,71 @@ func TestLauncherSettings(t *testing.T) {
 		t.Fatalf("remove: %+v", prefs.Launchers)
 	}
 }
+
+func TestPaletteListsLaunchers(t *testing.T) {
+	sidebarTestPrefs(t)
+	proj := launcherProject(t, `{"launchers":[{"name":"App","url":"http://localhost:3000"}]}`)
+	prefs.Launchers = []launcher{{Name: "Hello", Run: "echo hi"}}
+	runs, urls := stubLaunches(t)
+
+	a := &App{}
+	a.newTab(proj)
+	titles := func() []string {
+		var out []string
+		for _, it := range a.paletteItems() {
+			if strings.HasPrefix(it.title, "Launch: ") {
+				out = append(out, it.title+" = "+it.detail)
+			}
+		}
+		return out
+	}
+	if got := titles(); len(got) != 2 || got[0] != "Launch: Hello = echo hi" || got[1] != "Launch: App = http://localhost:3000" {
+		t.Fatalf("launcher rows = %q", got)
+	}
+	a.paletteQuery = "localhost"
+	if got := titles(); len(got) != 1 {
+		t.Fatalf("filtered = %q", got)
+	}
+	a.paletteQuery = ""
+
+	run := func(title string) {
+		t.Helper()
+		for _, it := range a.paletteItems() {
+			if it.title == title {
+				it.run()
+				return
+			}
+		}
+		t.Fatalf("no row %q", title)
+	}
+	// The focused pane is empty: the launcher runs in it.
+	run("Launch: Hello")
+	if len(*runs) != 1 || len(a.tab().panes()) != 1 {
+		t.Fatalf("runs=%v panes=%d", *runs, len(a.tab().panes()))
+	}
+	// Now it is not: a new pane opens beside it.
+	run("Launch: App")
+	if len(*urls) != 1 || len(a.tab().panes()) != 2 || a.tab().Focus == a.tab().panes()[0] {
+		t.Fatalf("urls=%v panes=%d", *urls, len(a.tab().panes()))
+	}
+}
+
+func TestTabStripHidesWithOneTab(t *testing.T) {
+	sidebarTestPrefs(t)
+	a := &App{}
+	a.newTab(t.TempDir())
+	tt := ui.NewTester(a.view, 1100, 800)
+	if _, ok := tt.Find("Tabs"); !ok {
+		t.Fatal("tab strip missing by default")
+	}
+	prefs.HideSingleTab = true
+	tt.Frame()
+	if _, ok := tt.Find("Tabs"); ok {
+		t.Fatal("tab strip shown with one tab")
+	}
+	a.newTab(t.TempDir())
+	tt.Frame()
+	if _, ok := tt.Find("Tabs"); !ok {
+		t.Fatal("tab strip hidden with two tabs")
+	}
+}

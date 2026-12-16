@@ -236,6 +236,21 @@ func (a *App) openLauncher(p *Pane, l paneLauncher) {
 	launchRun(a, p, l.Run)
 }
 
+// openLauncherFromPalette runs a launcher from the command palette: in the
+// focused pane when it is empty, else in a new pane split beside it.
+func (a *App) openLauncherFromPalette(l paneLauncher) {
+	t := a.tab()
+	if t == nil {
+		t = a.newTab(l.dir)
+	}
+	if t.Focus == nil || !t.Focus.empty {
+		a.split(false)
+	}
+	if p := t.Focus; p != nil && p.empty {
+		a.openLauncher(p, l)
+	}
+}
+
 // launcherKeys open the first nine launchers of an empty pane.
 var launcherKeys = []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}
 

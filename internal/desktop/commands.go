@@ -612,6 +612,16 @@ func (a *App) paletteItems() []paletteItem {
 		cmd := cmd
 		items = append(items, paletteItem{title: cmd.Title, keys: effectiveKeys(cmd), glyph: "command", run: func() { cmd.Run(a) }})
 	}
+	// The launchers of the empty pane, global and the project's, run in
+	// the focused pane when it is empty or in a new one beside it.
+	launchers, _, _ := launchersFor(a.currentDir())
+	for _, l := range launchers {
+		if !match("launch " + l.Name + " " + l.detail()) {
+			continue
+		}
+		l := l
+		items = append(items, paletteItem{title: "Launch: " + l.Name, detail: l.detail(), glyph: l.glyph(), run: func() { a.openLauncherFromPalette(l) }})
+	}
 	return items
 }
 

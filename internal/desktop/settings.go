@@ -31,7 +31,9 @@ type settings struct {
 	EqualizeOnSplit    bool    `json:"equalizeOnSplit,omitempty"`
 	// UndoCloseSeconds is how long a closed terminal can come back with
 	// Reopen Closed Pane; 0 ends it at once.
-	UndoCloseSeconds    int               `json:"undoClose"`
+	UndoCloseSeconds int `json:"undoClose"`
+	// HideSingleTab hides the tab strip while the window has one tab.
+	HideSingleTab       bool              `json:"hideSingleTab,omitempty"`
 	SidebarHidden       bool              `json:"sidebarHidden,omitempty"`
 	SidebarWidth        float32           `json:"sidebarWidth,omitempty"`
 	BrowserZoom         float64           `json:"browserZoom"`

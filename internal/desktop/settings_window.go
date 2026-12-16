@@ -406,6 +406,12 @@ func (a *App) workspaceSettings(c *ui.Context) {
 			}
 		})
 		settingsDivider(c)
+		settingsRow(c, "Hide the tab bar with one tab", "Show tabs in the title bar only when the window has more than one.", func() {
+			if ui.Switch(c.Key("hide-single-tab"), &prefs.HideSingleTab).Changed() {
+				a.savePreferences()
+			}
+		})
+		settingsDivider(c)
 		settingsRow(c, "Undo Close", "How long a closed pane or tab can come back with Reopen Closed Pane, its terminals still running.", func() {
 			var labels []string
 			choice := ""
