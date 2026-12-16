@@ -270,3 +270,19 @@ func TestTabStripHidesWithOneTab(t *testing.T) {
 		t.Fatal("tab strip hidden with two tabs")
 	}
 }
+
+// An empty pane's glyph is the Larik mark, which only programIcon draws;
+// the palette and the Activity view list empty panes too.
+func TestPaletteDrawsEmptyPanes(t *testing.T) {
+	sidebarTestPrefs(t)
+	a := &App{}
+	a.newTab(t.TempDir())
+	tt := ui.NewTester(a.view, 1100, 800)
+	a.openPalette()
+	tt.Frame()
+	if _, ok := tt.Find("New Pane"); !ok {
+		t.Fatal("the empty pane is not listed")
+	}
+	a.openActivity()
+	tt.Frame()
+}

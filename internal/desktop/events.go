@@ -196,8 +196,6 @@ func (a *App) syncEvents() {
 			l.add(controlEvent{Type: "pane.closed", Tab: was.tab, Pane: id, Kind: was.kind, Reason: reason.String()})
 		}
 	}
-	// Every close before this look has its event now.
-	clear(a.closeReasons)
 	if focus != lastFocus && focus != 0 {
 		tab := 0
 		if t := a.tab(); t != nil {
@@ -207,8 +205,17 @@ func (a *App) syncEvents() {
 	}
 }
 
-// noteClose remembers why a pane closes, for its pane.closed event.
+// noteClose remembers why a pane closes, for its pane.closed event. A
+// pane that opened since the log last looked is logged first, so one that
+// opens and closes between two looks still has both events.
 func (a *App) noteClose(p *Pane, why closeReason) {
+	a.events.mu.Lock()
+	_, seen := a.events.last[p.ID]
+	looked := a.events.last != nil
+	a.events.mu.Unlock()
+	if looked && !seen {
+		a.syncEvents()
+	}
 	if a.closeReasons == nil {
 		a.closeReasons = map[int]closeReason{}
 	}

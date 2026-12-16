@@ -108,3 +108,27 @@ func TestSyncEventsLogsWhatChanged(t *testing.T) {
 		t.Error("close reasons kept after they were logged")
 	}
 }
+
+// A pane that opens and closes between two looks still has both events.
+func TestSyncEventsKeepsQuickPanes(t *testing.T) {
+	old := prefs
+	t.Cleanup(func() { prefs = old })
+	prefs = defaultSettings()
+	a := &App{focusedWin: true}
+	a.newTab(t.TempDir())
+	a.syncEvents()
+	a.split(true)
+	quick := a.tab().Focus
+	a.closePane(quick, closeUser)
+	a.syncEvents()
+	events, _, _ := a.events.after(0, quick.ID)
+	var types []string
+	for _, e := range events {
+		if e.Type != "focus" {
+			types = append(types, e.Type+"/"+e.Reason)
+		}
+	}
+	if len(types) != 2 || types[0] != "pane.opened/" || types[1] != "pane.closed/user" {
+		t.Fatalf("events of the quick pane = %v", types)
+	}
+}
