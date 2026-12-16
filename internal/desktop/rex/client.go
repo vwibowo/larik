@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -166,6 +167,23 @@ func (c *Client) Create(o CreateOptions) (s SessionInfo, err error) {
 }
 
 func (c *Client) Kill(sid string) error { return c.call(Request{Op: "kill", SID: sid}, nil) }
+
+// TakeResume returns how to start again the program of a session a
+// server before this one had, from its OSC 7577 record, and makes the
+// server forget it. A server that predates the records says it has none.
+func (c *Client) TakeResume(sid string) (ResumeRecord, bool, error) {
+	var rec *ResumeRecord
+	if err := c.call(Request{Op: "takeResume", SID: sid}, &rec); err != nil {
+		if strings.Contains(err.Error(), "unknown op") {
+			return ResumeRecord{}, false, nil
+		}
+		return ResumeRecord{}, false, err
+	}
+	if rec == nil || len(rec.Argv) == 0 {
+		return ResumeRecord{}, false, nil
+	}
+	return *rec, true, nil
+}
 
 func (c *Client) Resize(sid string, cols, rows int) error {
 	return c.call(Request{Op: "resize", SID: sid, Cols: cols, Rows: rows}, nil)

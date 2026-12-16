@@ -16,7 +16,6 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
-	"larik/internal/config"
 	"larik/internal/desktop/pane"
 	terminalplugin "larik/internal/desktop/plugins/terminal"
 	"larik/internal/desktop/rex"
@@ -909,21 +908,23 @@ type savedTab struct {
 }
 
 type savedNode struct {
-	PaneID   int             `json:"paneId,omitempty"`
-	Kind     string          `json:"kind,omitempty"`
-	Data     json.RawMessage `json:"data,omitempty"`
-	SID      string          `json:"sid,omitempty"`
-	Dir      string          `json:"dir,omitempty"`
-	FontSize float32         `json:"fontSize,omitempty"`
-	Browser  *savedBrowser   `json:"browser,omitempty"`
-	Files    *savedFiles     `json:"files,omitempty"`
-	Database *savedDatabase  `json:"database,omitempty"`
-	Cols     int             `json:"cols,omitempty"`
-	Rows     int             `json:"rows,omitempty"`
-	Vertical bool            `json:"vertical,omitempty"`
-	Ratio    float32         `json:"ratio,omitempty"`
-	A        *savedNode      `json:"a,omitempty"`
-	B        *savedNode      `json:"b,omitempty"`
+	PaneID int             `json:"paneId,omitempty"`
+	Kind   string          `json:"kind,omitempty"`
+	Data   json.RawMessage `json:"data,omitempty"`
+	SID    string          `json:"sid,omitempty"`
+	Dir    string          `json:"dir,omitempty"`
+	// Agent is the agent of knownResumes the terminal ran when saved.
+	Agent    string         `json:"agent,omitempty"`
+	FontSize float32        `json:"fontSize,omitempty"`
+	Browser  *savedBrowser  `json:"browser,omitempty"`
+	Files    *savedFiles    `json:"files,omitempty"`
+	Database *savedDatabase `json:"database,omitempty"`
+	Cols     int            `json:"cols,omitempty"`
+	Rows     int            `json:"rows,omitempty"`
+	Vertical bool           `json:"vertical,omitempty"`
+	Ratio    float32        `json:"ratio,omitempty"`
+	A        *savedNode     `json:"a,omitempty"`
+	B        *savedNode     `json:"b,omitempty"`
 }
 
 func (a *App) snapshot() savedLayout {
@@ -951,7 +952,7 @@ func (a *App) saveTree(n *Node) *savedNode {
 
 // saveLeaf is a pane as the layout keeps it.
 func (a *App) saveLeaf(p *Pane) *savedNode {
-	s := &savedNode{PaneID: p.ID, SID: p.SID, Dir: p.info.Dir}
+	s := &savedNode{PaneID: p.ID, SID: p.SID, Dir: p.info.Dir, Agent: paneAgent(p)}
 	if p.empty {
 		s.Kind = "empty"
 	} else if p.unavailableKind != "" {
@@ -1035,26 +1036,22 @@ func (a *App) restore() bool {
 		}
 	}
 	used := map[string]bool{}
-	var resumeAgents map[string]agentResume
-	loadedResumeAgents := false
+	var resume *resumer
 	leaf := func(s *savedNode) *Pane {
 		p, gone, terminalState := a.loadLeaf(s, live, used)
 		if gone {
-			if !loadedResumeAgents && prefs.resumeAgentsOn() {
-				resumeAgents = resumableAgentSessions(config.DataDir())
-				loadedResumeAgents = true
+			if resume == nil {
+				resume = a.newResumer()
 			}
-			agent, ok := resumeAgents[s.SID]
-			agentExe, _ := os.Executable()
-			if ok && agentExe != "" {
-				if st, err := os.Stat(agent.Dir); err == nil && st.IsDir() {
-					p.startDir = agent.Dir
-					a.startTerminalCommand(p, terminalState.Cols, terminalState.Rows, []string{agentExe, "-resume", agent.ID})
-				} else {
-					a.startTerminal(p, terminalState.Cols, terminalState.Rows)
-				}
-			} else {
-				a.startTerminal(p, terminalState.Cols, terminalState.Rows)
+			cols, rows := terminalState.Cols, terminalState.Rows
+			switch act := resume.plan(s, p.startDir); act.kind {
+			case resumeLarik:
+				p.startDir = act.dir
+				a.startTerminalCommand(p, cols, rows, act.argv)
+			case resumeProgram:
+				a.startResume(p, act.argv, act.dir, cols, rows)
+			default:
+				a.startTerminal(p, cols, rows)
 			}
 			a.applySavedFont(p, terminalState)
 			p.restored = true
@@ -1238,7 +1235,9 @@ func (a *App) apply(byID map[string]rex.SessionInfo) {
 					n.Show()
 				}
 			}
-			if was.Dir != in.Dir {
+			// The layout keeps which agent runs, to start it again after a
+			// restart.
+			if was.Dir != in.Dir || was.Program != in.Program || was.Idle != in.Idle {
 				a.changed()
 			}
 		}

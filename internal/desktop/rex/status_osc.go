@@ -3,7 +3,7 @@ package rex
 import "strings"
 
 // statusOSC watches what a session prints for OSC 7501 program status,
-// OSC 133 A (the shell back at its prompt) and RIS (ESC c, a full reset),
+// OSC 7577 resume reports, OSC 133 A (the shell back at its prompt) and RIS (ESC c, a full reset),
 // without changing what the emulator gets. OSC strings can span reads and
 // end in BEL or ST (ESC backslash).
 type statusOSC struct {
@@ -12,7 +12,7 @@ type statusOSC struct {
 }
 
 type oscEvent struct {
-	kind    byte // S: status, P: shell prompt, R: full reset
+	kind    byte // S: status, K: resume (OSC 7577), P: shell prompt, R: full reset
 	payload string
 }
 
@@ -76,6 +76,9 @@ func (s *statusOSC) finish() (oscEvent, bool) {
 	s.buf = s.buf[:0]
 	if payload, ok := strings.CutPrefix(v, "7501;"); ok {
 		return oscEvent{kind: 'S', payload: payload}, true
+	}
+	if payload, ok := strings.CutPrefix(v, "7577;"); ok {
+		return oscEvent{kind: 'K', payload: payload}, true
 	}
 	if v == "133;A" {
 		return oscEvent{kind: 'P'}, true

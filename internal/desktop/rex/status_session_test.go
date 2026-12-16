@@ -28,7 +28,7 @@ func waitStatus(t *testing.T, s *session, ok func(SessionInfo) bool) SessionInfo
 func TestSessionReportsProgramStatus(t *testing.T) {
 	script := `printf '\033]7501;id=t:app=test:state=blocked:kind=question\007'; sleep 0.4; ` +
 		`printf '\033]7501;id=t:state=done\007'; sleep 30`
-	s, err := newSession("status-test", CreateOptions{Command: []string{"sh", "-c", script}, Dir: t.TempDir()})
+	s, err := newSession("status-test", CreateOptions{Command: []string{"sh", "-c", script}, Dir: t.TempDir()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestSessionReportsProgramStatus(t *testing.T) {
 }
 
 func TestSessionDropsLiveStatusWhenTheProgramEnds(t *testing.T) {
-	s, err := newSession("status-exit", CreateOptions{Command: []string{"sh", "-c", `printf '\033]7501;id=t:state=working\007'; sleep 0.3`}, Dir: t.TempDir()})
+	s, err := newSession("status-exit", CreateOptions{Command: []string{"sh", "-c", `printf '\033]7501;id=t:state=working\007'; sleep 0.3`}, Dir: t.TempDir()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

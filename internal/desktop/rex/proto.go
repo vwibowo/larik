@@ -73,9 +73,14 @@ type SessionInfo struct {
 	// built before it, which keeps running across rebuilds, says neither.
 	Status        []ProgramStatus `json:"status,omitempty"`
 	StatusTracked bool            `json:"statusTracked,omitempty"`
-	Attached      int             `json:"attached"`
-	Cols          int             `json:"cols"`
-	Rows          int             `json:"rows"`
+	// Resumable tells that a program in the session left an OSC 7577
+	// record of how to start it again, and ResumeTracked that this server
+	// keeps them.
+	Resumable     bool `json:"resumable,omitempty"`
+	ResumeTracked bool `json:"resumeTracked,omitempty"`
+	Attached      int  `json:"attached"`
+	Cols          int  `json:"cols"`
+	Rows          int  `json:"rows"`
 }
 
 // Hello is the server's answer to "hello".

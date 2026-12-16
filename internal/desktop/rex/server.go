@@ -35,6 +35,7 @@ type Server struct {
 	idleFrom time.Time
 	quit     chan struct{}
 	quitOnce sync.Once
+	resume   *resumeStore
 }
 
 // idleTimeout is how long a server with no sessions and no app waits
@@ -70,12 +71,14 @@ func Serve() error {
 	if b, err := os.ReadFile(filepath.Join(dir, "layout.json")); err == nil && json.Valid(b) {
 		s.layout = b
 	}
+	s.resume = loadResumeStore(dir)
 	s.exe, s.exeTime = Executable()
 	go func() {
 		s.host = hostInfo()
 		close(s.hostDone)
 	}()
 	go s.watchIdle()
+	go s.watchResume()
 	go func() {
 		<-s.quit
 		ln.Close()
@@ -124,6 +127,20 @@ func (s *Server) watchIdle() {
 			log.Print("larik desktop: idle, exiting")
 			s.shutdown()
 			return
+		}
+	}
+}
+
+// watchResume drops the OSC 7577 records of programs that ended.
+func (s *Server) watchResume() {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.quit:
+			return
+		case now := <-t.C:
+			s.resume.prune(now)
 		}
 	}
 }
@@ -243,7 +260,7 @@ func (s *Server) do(req Request) (any, error) {
 			o = *req.Create
 		}
 		id := newID()
-		ss, err := newSession(id, o)
+		ss, err := newSession(id, o, s.resume)
 		if err != nil {
 			return nil, err
 		}
@@ -253,6 +270,8 @@ func (s *Server) do(req Request) (any, error) {
 		s.mu.Unlock()
 		return ss.info(), nil
 	case "kill":
+		// The user closed the pane: what it ran is not to start again.
+		s.resume.forget(req.SID)
 		ss, err := s.session(req.SID)
 		if err != nil {
 			return nil, nil // already gone
@@ -298,8 +317,15 @@ func (s *Server) do(req Request) (any, error) {
 		s.layout = l
 		s.mu.Unlock()
 		return nil, nil
+	case "takeResume":
+		rec, ok := s.resume.take(req.SID)
+		if !ok {
+			return nil, nil
+		}
+		return rec, nil
 	case "shutdown":
 		log.Print("larik desktop: session server shutdown requested")
+		s.resume.forgetAll()
 		go func() {
 			time.Sleep(50 * time.Millisecond)
 			s.shutdown()

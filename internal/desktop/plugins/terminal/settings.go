@@ -49,7 +49,7 @@ func Settings(c *ui.Context, options SettingsOptions) {
 			ui.Text(c, fmt.Sprintf("%.1f×", *options.ScrollSpeed)).FontSize(12)
 		})
 		options.Chrome.Divider()
-		options.Chrome.Row("Resume agent conversations after restart", "Recover interrupted Larik conversations after a computer restart. Live sessions remain attached after a normal Quit.", func() {
+		options.Chrome.Row("Resume agents after a restart", "After a computer restart, start interrupted Larik conversations, Claude Code and Codex again, and programs that say how (OSC 7577). Live sessions remain attached after a normal Quit.", func() {
 			v := options.ResumeAgents
 			if ui.Switch(c.Key("resume-agents"), &v).Changed() {
 				options.SetResumeAgents(v)

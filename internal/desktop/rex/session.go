@@ -36,11 +36,14 @@ type session struct {
 	// vt is the session's screen, kept by the terminal emulator of the
 	// app's terminals without a view: a window attaching gets a snapshot
 	// of it at its size, as the session shows it now.
-	vt         *terminal.Terminal
-	vtIn       *io.PipeWriter
-	output     uint64
-	bells      atomic.Int64
-	status     statusBook
+	vt     *terminal.Terminal
+	vtIn   *io.PipeWriter
+	output uint64
+	bells  atomic.Int64
+	status statusBook
+	// token signs the session's OSC 7577 reports, which resume keeps.
+	token      string
+	resume     *resumeStore
 	osc        statusOSC // only read's goroutine uses it
 	clients    map[*attached]struct{}
 	lastOutput time.Time
@@ -82,7 +85,7 @@ func (a *attached) writer() {
 	}
 }
 
-func newSession(id string, o CreateOptions) (*session, error) {
+func newSession(id string, o CreateOptions, resume *resumeStore) (*session, error) {
 	path, argv, name, err := shellCommand(o.Command)
 	if err != nil {
 		return nil, err
@@ -95,7 +98,8 @@ func newSession(id string, o CreateOptions) (*session, error) {
 	if dir == "" {
 		dir, _ = os.UserHomeDir()
 	}
-	env := sessionEnv(id, o.Env)
+	token := newResumeToken()
+	env := sessionEnv(id, o.Env, token)
 	p, err := startPTY(path, argv, dir, env, cols, rows)
 	if err != nil {
 		return nil, err
@@ -104,6 +108,7 @@ func newSession(id string, o CreateOptions) (*session, error) {
 		id: id, shell: name, loginShell: len(o.Command) == 0, runWrapped: IsRunCommand(o.Command), created: time.Now(), p: p,
 		clients: map[*attached]struct{}{},
 		cols:    cols, rows: rows, done: make(chan struct{}),
+		token: token, resume: resume,
 	}
 	// The emulator's Conn reads nothing, and what it would answer programs
 	// is dropped: the windows' terminals answer them.
@@ -150,8 +155,9 @@ func newSession(id string, o CreateOptions) (*session, error) {
 
 // sessionEnv returns the environment of a session's shell. When the window
 // supplies its environment, use it so a launchd-owned server still gives new
-// panes the same login environment as the window.
-func sessionEnv(id string, extra []string) []string {
+// panes the same login environment as the window. token is the session's
+// OSC 7577 token; one the window itself inherited is not passed on.
+func sessionEnv(id string, extra []string, token string) []string {
 	secretVars := databaseEnvNames()
 	var env []string
 	hasLang := false
@@ -169,7 +175,7 @@ func sessionEnv(id string, extra []string) []string {
 			k == "COLUMNS", k == "LINES", k == "SHLVL", k == "OLDPWD", k == "PWD", k == "_",
 			strings.HasPrefix(k, "ITERM_"), strings.HasPrefix(k, "GHOSTTY_"), strings.HasPrefix(k, "KITTY_"),
 			strings.HasPrefix(k, "VSCODE_"), strings.HasPrefix(k, "WEZTERM_"), strings.HasPrefix(k, "ALACRITTY_"),
-			strings.HasPrefix(k, "LARIK_DESKTOP_"), strings.HasPrefix(k, "MYGO_"):
+			strings.HasPrefix(k, "LARIK_DESKTOP_"), strings.HasPrefix(k, "MYGO_"), k == ResumeTokenEnv:
 			continue
 		case k == "LANG" || k == "LC_ALL" || k == "LC_CTYPE":
 			hasLang = true
@@ -184,6 +190,9 @@ func sessionEnv(id string, extra []string) []string {
 		"LARIK_DESKTOP_SESSION="+id,
 		"LARIK_DESKTOP_CONTROL="+ControlPath(),
 	)
+	if token != "" {
+		env = append(env, ResumeTokenEnv+"="+token)
+	}
 	if !hasLang {
 		env = append(env, "LANG=en_US.UTF-8")
 	}
@@ -226,6 +235,10 @@ func (s *session) applyOSC(events []oscEvent) {
 		case 'S':
 			if e.payload != "?" {
 				s.status.apply(e.payload, time.Now())
+			}
+		case 'K':
+			if s.resume != nil {
+				s.resume.report(s.id, s.token, e.payload, time.Now())
 			}
 		case 'P':
 			s.status.dropLive()
@@ -372,7 +385,8 @@ func (s *session) info() SessionInfo {
 	}
 	s.mu.Unlock()
 	in.PID = s.p.pid()
-	in.StatusTracked = true
+	in.StatusTracked, in.ResumeTracked = true, true
+	in.Resumable = s.resume != nil && s.resume.has(s.id)
 	if in.Exited {
 		in.Status = s.status.list(false)
 		return in

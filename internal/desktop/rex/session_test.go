@@ -20,7 +20,7 @@ func TestSessionEnvExcludesDatabaseCredentials(t *testing.T) {
 	for _, name := range []string{"TEST_DB_URL_SECRET", "TEST_DB_DSN_SECRET", "TEST_DB_PASSWORD_SECRET", "TEST_DB_V2_SECRET"} {
 		t.Setenv(name, "hidden")
 	}
-	env := sessionEnv("test", []string{"TEST_DB_PASSWORD_SECRET=extra", "SAFE_VARIABLE=visible", "TERM=wrong", "LARIK_DESKTOP_SESSION=wrong"})
+	env := sessionEnv("test", []string{"TEST_DB_PASSWORD_SECRET=extra", "SAFE_VARIABLE=visible", "TERM=wrong", "LARIK_DESKTOP_SESSION=wrong"}, "")
 	joined := strings.Join(env, "\n")
 	for _, name := range []string{"TEST_DB_URL_SECRET=", "TEST_DB_DSN_SECRET=", "TEST_DB_PASSWORD_SECRET=", "TEST_DB_V2_SECRET="} {
 		if strings.Contains(joined, name) {
