@@ -99,6 +99,32 @@ Reports are held in the window: they are lost when Desktop quits, and only panes
 
 `--run` and `send` type a command line into a shell, so they are as powerful as running that command yourself: keep your own permission checks on them. Larik's own permission rules judge the command line after `--run` or `--text` as if it were typed in its bash tool.
 
+## Events
+
+`events` streams what changes in Desktop's panes, one JSON object per line, until you stop it. Use it to react without polling `workspace list` or `wait`:
+
+```sh
+larik desktop control events                 # from now on, until interrupted
+larik desktop control events --pane 13       # only pane 13's events
+larik desktop control events --since 42      # the events after seq 42, then follow
+larik desktop control events --once          # the next batch, then exit
+```
+
+Each event has `seq`, `time`, and `type`, and, where they apply, `tab`, `pane`, `kind` (the pane kind), `status` (as in `workspace list`), `program`, `attention`, and `reason`. The types are:
+
+| Type | When |
+| --- | --- |
+| `pane.opened` | A pane appeared. |
+| `pane.kind` | An empty pane became a terminal, browser, Files, or Database pane. |
+| `pane.status` | The status the pane's programs report changed. `idle` means none is reported any more. |
+| `pane.program` | The program in the foreground of a terminal changed. It is empty when the shell is back at its prompt. |
+| `pane.attention` | The pane started or stopped needing the user. |
+| `pane.closed` | A pane closed. `reason` is `user`, `exit` (its program ended), or `control`. |
+| `focus` | Another pane came to the front. |
+| `gap` | Events after `--since` were dropped before you asked. Read `workspace list` to catch up. |
+
+Desktop keeps the last 1024 events. `seq` numbers start again when Desktop restarts. Each request waits up to 30 seconds for an event (`--timeout`, at most 60), and the CLI asks again right away, so `events` without `--once` runs until it is interrupted. Desktop finds changes when it hears from the session server, about twice a second, so an event can arrive up to half a second after the change. `events` needs the same grant as the other commands.
+
 ## Database and Files
 
 ```sh
