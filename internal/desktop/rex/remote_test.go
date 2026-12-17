@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -91,7 +93,14 @@ func TestTunnelArgsIncludeLoopbackBrowserProxy(t *testing.T) {
 const fakeSSH = `#!/bin/sh
 case " $* " in
 *" -N "*)
-  while [ $# -gt 0 ]; do [ "$1" = "-L" ] && fw=$2; shift; done
+  while [ $# -gt 0 ]; do [ "$1" = "-L" ] && fw=$2; [ "$1" = "-D" ] && dyn=$2; shift; done
+  if [ -n "$REX_FAKE_TAKEN" ] && [ -n "$dyn" ] && [ ! -e "$REX_FAKE_TAKEN" ]; then
+    echo "${dyn#127.0.0.1:}" > "$REX_FAKE_TAKEN"
+    echo "bind [127.0.0.1]:${dyn#127.0.0.1:}: Address already in use" >&2
+    echo "channel_setup_fwd_listener_tcpip: cannot listen to port: ${dyn#127.0.0.1:}" >&2
+    echo "Could not request local forwarding." >&2
+    exit 255
+  fi
   exec env REX_TEST_HELPER=relay REX_FW="$fw" "$REX_TESTBIN" ;;
 *)
   if [ -n "$REX_FAKE_MISSING" ]; then echo "sh: 1: exec: larik: not found" >&2; exit 127; fi
@@ -227,5 +236,36 @@ func TestParseEnsure(t *testing.T) {
 	}
 	if _, ok := parseEnsure([]byte("{}\n")); ok {
 		t.Fatal("a line with no socket was taken")
+	}
+}
+
+// TestConnectRemoteRetriesATakenProxyPort: when another program takes the
+// SOCKS port before ssh binds it, the connection tries once more with
+// another port instead of failing.
+func TestConnectRemoteRetriesATakenProxyPort(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the browser proxy forward is macOS only")
+	}
+	useFakeSSH(t)
+	t.Setenv("LARIK_DESKTOP_DIR", filepath.Join(t.TempDir(), "here"))
+	t.Setenv("REX_REMOTE_DIR", filepath.Join(t.TempDir(), "there"))
+	taken := filepath.Join(t.TempDir(), "taken")
+	t.Setenv("REX_FAKE_TAKEN", taken)
+
+	c, tun, err := ConnectRemote(context.Background(), "me@box", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tun.Close()
+	defer c.Shutdown()
+	first, err := os.ReadFile(taken)
+	if err != nil {
+		t.Fatal("the first ssh did not fail on its proxy port")
+	}
+	if _, err := c.Hello(); err != nil {
+		t.Fatalf("hello after retry: %v", err)
+	}
+	if tun.ProxyPort == 0 || strings.TrimSpace(string(first)) == strconv.Itoa(tun.ProxyPort) {
+		t.Fatalf("proxy port %d after the taken %s", tun.ProxyPort, first)
 	}
 }

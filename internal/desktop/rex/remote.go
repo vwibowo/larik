@@ -188,6 +188,38 @@ func ConnectRemote(ctx context.Context, target, larik string) (*Client, *Tunnel,
 		return nil, nil, err
 	}
 	os.Remove(local)
+	t, err := openTunnel(ctx, target, local, info)
+	if errors.Is(err, errProxyPortTaken) {
+		// Another program took the SOCKS port between its pick and
+		// ssh's bind: once more with another port.
+		t, err = openTunnel(ctx, target, local, info)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	dial := func() (net.Conn, error) { return net.Dial("unix", local) }
+	c, err := ConnectWith(dial)
+	if err != nil {
+		t.Close()
+		return nil, nil, err
+	}
+	go func() {
+		select {
+		case <-t.done:
+			c.Close()
+		case <-c.Closed():
+		}
+	}()
+	return c, t, nil
+}
+
+// errProxyPortTaken: ssh could not bind the SOCKS port chosen for it.
+var errProxyPortTaken = errors.New("the remote browser proxy port was taken")
+
+// openTunnel starts ssh forwarding target's session server socket to
+// local, and, on macOS, a SOCKS forward for Browser panes; it returns once
+// the socket answers.
+func openTunnel(ctx context.Context, target, local string, info EnsureInfo) (*Tunnel, error) {
 	t := &Tunnel{Target: target, Local: local, Info: info, stderr: &lockedBuffer{}, done: make(chan struct{})}
 	// On macOS, Browser panes reach target through ssh's SOCKS forward on
 	// sshProxy, behind a front of Larik's own that maps loopback aliases.
@@ -196,13 +228,13 @@ func ConnectRemote(ctx context.Context, target, larik string) (*Client, *Tunnel,
 	if runtime.GOOS == "darwin" {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
-			return nil, nil, fmt.Errorf("allocate remote browser proxy: %w", err)
+			return nil, fmt.Errorf("allocate remote browser proxy: %w", err)
 		}
 		sshProxy = listener.Addr().(*net.TCPAddr).Port
 		listener.Close()
 		front, err = startSOCKSFront(net.JoinHostPort("127.0.0.1", strconv.Itoa(sshProxy)))
 		if err != nil {
-			return nil, nil, fmt.Errorf("start remote browser proxy: %w", err)
+			return nil, fmt.Errorf("start remote browser proxy: %w", err)
 		}
 		t.ProxyPort = front.Port()
 	}
@@ -212,7 +244,7 @@ func ConnectRemote(ctx context.Context, target, larik string) (*Client, *Tunnel,
 		if front != nil {
 			front.Close()
 		}
-		return nil, nil, err
+		return nil, err
 	}
 	go func() {
 		t.cmd.Wait()
@@ -231,34 +263,25 @@ func ConnectRemote(ctx context.Context, target, larik string) (*Client, *Tunnel,
 		}
 		select {
 		case <-t.done:
+			if sshProxy != 0 && strings.Contains(t.Err(), "cannot listen to port: "+strconv.Itoa(sshProxy)) {
+				return nil, errProxyPortTaken
+			}
 			msg := lastLine(t.Err())
 			if msg == "" {
 				msg = "ssh exited"
 			}
-			return nil, nil, fmt.Errorf("forwarding the session server of %s: %s", target, msg)
+			return nil, fmt.Errorf("forwarding the session server of %s: %s", target, msg)
 		case <-ctx.Done():
 			t.Close()
-			return nil, nil, ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(40 * time.Millisecond):
 		}
 		if time.Now().After(deadline) {
 			t.Close()
-			return nil, nil, fmt.Errorf("forwarding the session server of %s: timed out", target)
+			return nil, fmt.Errorf("forwarding the session server of %s: timed out", target)
 		}
 	}
-	c, err := ConnectWith(dial)
-	if err != nil {
-		t.Close()
-		return nil, nil, err
-	}
-	go func() {
-		select {
-		case <-t.done:
-			c.Close()
-		case <-c.Closed():
-		}
-	}()
-	return c, t, nil
+	return t, nil
 }
 
 func lastLine(s string) string {
