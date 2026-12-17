@@ -9,6 +9,12 @@ import (
 
 // colors are the app's own, in light and dark windows.
 type colors struct {
+	// themed is set for the colors of a theme other than Larik's, which are
+	// opaque: window is the window's face around the panes, and accent
+	// colors links, drop targets and selections.
+	themed         bool
+	window, accent ui.Color
+
 	card, cardBorder, focusBorder ui.Color
 	shadow, shadowFocused         ui.Color
 
@@ -24,6 +30,8 @@ type colors struct {
 }
 
 var lightColors = colors{
+	accent: ui.Hex("#0a84ff"),
+
 	card:          ui.RGBA(255, 255, 255, 0.66),
 	cardBorder:    ui.RGBA(255, 255, 255, 0.72),
 	focusBorder:   ui.RGBA(0, 0, 0, 0.3),
@@ -54,6 +62,8 @@ var lightColors = colors{
 }
 
 var darkColors = colors{
+	accent: ui.Hex("#0a84ff"),
+
 	card:          ui.RGBA(20, 20, 24, 0.5),
 	cardBorder:    ui.RGBA(255, 255, 255, 0.05),
 	focusBorder:   ui.RGBA(255, 255, 255, 0.2),
@@ -84,6 +94,13 @@ var darkColors = colors{
 }
 
 func colorsOf(c *ui.Context) *colors {
+	if t := activeTheme(); !t.isLarik() {
+		// The frame has the theme's MyGo theme once the window's view set it.
+		if b, ok := themeByUI.Load(c.Theme()); ok {
+			return b.(*themeBuilt).colors
+		}
+		return t.built(c.Theme().Dark).colors
+	}
 	if c.Theme().Dark {
 		return &darkColors
 	}
@@ -137,17 +154,9 @@ var darkTerm = &terminal.Theme{
 	},
 }
 
+// selectedTerminalThemes returns the terminals' colors in light and dark
+// windows: the chosen theme's.
 func selectedTerminalThemes() (*terminal.Theme, *terminal.Theme) {
-	light, dark := lightTerm, darkTerm
-	if prefs.LightTerminalTheme != "" {
-		if theme, err := terminal.GhosttyTheme(prefs.LightTerminalTheme); err == nil {
-			light = theme
-		}
-	}
-	if prefs.DarkTerminalTheme != "" {
-		if theme, err := terminal.GhosttyTheme(prefs.DarkTerminalTheme); err == nil {
-			dark = theme
-		}
-	}
-	return light, dark
+	t := activeTheme()
+	return t.preview(false), t.preview(true)
 }

@@ -70,7 +70,7 @@ func TestSettingsNavigationAndLayout(t *testing.T) {
 	if err := tt.Click("Themes"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("Light themes") {
+	if !tt.HasText("Dracula") {
 		t.Fatal("theme gallery was not shown")
 	}
 	if dir := os.Getenv("LARIK_SETTINGS_SCREENSHOT_DIR"); dir != "" {
@@ -210,21 +210,6 @@ func TestBrowserDownloadChoices(t *testing.T) {
 	defer releaseDownloadPath(path)
 	if err != nil || canceled || called || path != filepath.Join(folder, "report.txt") {
 		t.Fatalf("folder download: %q %v %v", path, canceled, err)
-	}
-}
-
-func TestTerminalThemeSelection(t *testing.T) {
-	old := prefs
-	t.Cleanup(func() { prefs = old })
-	prefs = defaultSettings()
-	prefs.LightTerminalTheme, prefs.DarkTerminalTheme = "3024 Day", "3024 Night"
-	light, dark := selectedTerminalThemes()
-	if light == lightTerm || dark == darkTerm || light.Background == dark.Background {
-		t.Fatal("selected Ghostty themes were not applied")
-	}
-	decoded, err := decodeSettings([]byte(`{"lightTerminalTheme":"missing-theme","darkTerminalTheme":"3024 Night"}`))
-	if err != nil || decoded.LightTerminalTheme != "" || decoded.DarkTerminalTheme != "3024 Night" {
-		t.Fatalf("theme validation: %+v, %v", decoded, err)
 	}
 }
 

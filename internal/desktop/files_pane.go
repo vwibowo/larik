@@ -328,7 +328,7 @@ func (a *App) filesView(c *ui.Context, p *Pane, opacity float32) {
 			CanBrowse: a.win != nil, Bulk: true,
 			Menu: func(m *ui.Menu, path string, dir, root bool) { a.filesMenu(m, p, path, dir, root) },
 			DropTarget: func(item ui.Element, path string, opacity float32) {
-				a.filesDropTarget(item, p, path, opacity)
+				a.filesDropTarget(item, p, path, opacity, colorsOf(c).accent)
 			},
 			SmallButton: func(key string, graphic *ui.SVG, tip string, fn func()) {
 				a.filesButton(c, key, graphic, tip, false, fn)

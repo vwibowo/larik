@@ -20,11 +20,14 @@ const (
 func (a *App) view(c *ui.Context) {
 	a.services = c.Services()
 	a.runPosted()
+	applyDesktopTheme(c)
 	k := colorsOf(c)
 	a.focusedWin = a.win == nil || a.win.IsFocused()
 	a.sidebarFocused = false
 	background := ui.Transparent
-	if !c.Vibrancy() {
+	if k.themed {
+		background = k.window
+	} else if !c.Vibrancy() {
 		background = ui.DarkTheme().Background
 		if !c.Theme().Dark {
 			background = ui.Hex("#f5f5f7")
@@ -318,7 +321,9 @@ func (a *App) node(c *ui.Context, k *colors, t *Tab, n *Node) ui.Element {
 func styleCard(c *ui.Context, k *colors, card ui.Element, border ui.Color) float32 {
 	fill := k.card
 	opacity := float32(fill.A) / 255
-	if c.Vibrancy() {
+	if k.themed {
+		// A theme's cards are its own opaque face, light or dark.
+	} else if c.Vibrancy() {
 		fill = ui.Transparent
 	} else if !c.Theme().Dark {
 		fill, opacity = ui.Hex("#ffffff"), 1
@@ -343,7 +348,7 @@ func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 	if dragged, over := ui.DragOver[*Pane](card); over && dragged != p && dragged.Tab == t && t.Zoom == nil {
 		place := paneDropAt(x, y, card.Bounds().W, card.Bounds().H)
 		card.DrawOver(func(painter *ui.Painter, r ui.Rect) {
-			drawPaneDropTargets(painter, r, place, c.Theme().Dark)
+			drawPaneDropTargets(painter, r, place, c.Theme().Dark, k)
 		})
 	}
 	if dragged, dropped := ui.Drop[*Pane](card); dropped {

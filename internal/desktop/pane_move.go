@@ -34,11 +34,14 @@ func paneDropAt(x, y, width, height float32) paneDropPlace {
 	}
 }
 
-func drawPaneDropTargets(p *ui.Painter, r ui.Rect, selected paneDropPlace, dark bool) {
+func drawPaneDropTargets(p *ui.Painter, r ui.Rect, selected paneDropPlace, dark bool, k *colors) {
 	w, h := r.W, r.H
 	fill, border := ui.Hex("#eaf4ff"), ui.Hex("#64a9f4")
 	if dark {
 		fill, border = ui.Hex("#dbeeff"), ui.Hex("#a8d2ff")
+	}
+	if k.themed {
+		fill, border = k.accent, k.accent
 	}
 	zones := [...]struct {
 		place paneDropPlace

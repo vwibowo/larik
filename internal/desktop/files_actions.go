@@ -513,9 +513,9 @@ func (a *App) dragFilesEntry(c *ui.Context, item ui.Element, p *Pane, entry file
 	item.Drag(filesDrag{source: p, paths: p.filesState().DragPaths(entry.Path), copying: c.Modifiers()&ui.Alt != 0})
 }
 
-func (a *App) filesDropTarget(item ui.Element, p *Pane, dest string, opacity float32) {
+func (a *App) filesDropTarget(item ui.Element, p *Pane, dest string, opacity float32, accent ui.Color) {
 	if _, over := ui.DragOver[filesDrag](item); over {
-		item.Background(ui.Hex("#0a84ff").Alpha(opacity))
+		item.Background(accent.Alpha(opacity))
 	}
 	if drag, ok := ui.Drop[filesDrag](item); ok {
 		a.startFilesTransfer(drag.source, p, drag.paths, dest, drag.copying)

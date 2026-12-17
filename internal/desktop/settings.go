@@ -17,18 +17,19 @@ import (
 
 // Pane defaults are copied into new panes and saved with the layout.
 type settings struct {
-	Appearance         string  `json:"appearance,omitempty"`
-	LightTerminalTheme string  `json:"lightTerminalTheme,omitempty"`
-	DarkTerminalTheme  string  `json:"darkTerminalTheme,omitempty"`
-	FontSize           float32 `json:"fontSize,omitempty"` // legacy key; now the terminal default
-	CopyOnSelect       bool    `json:"copyOnSelect,omitempty"`
-	ScrollSpeed        float32 `json:"scrollSpeed,omitempty"`
-	ResumeAgents       *bool   `json:"resumeAgents,omitempty"`
-	AgentNotify        string  `json:"agentNotify,omitempty"` // "", "always" or "off"
-	WindowBlur         bool    `json:"windowBlur"`
-	DesktopOpacity     float64 `json:"desktopOpacity"`
-	NewTabPlacement    string  `json:"newTabPlacement,omitempty"`
-	EqualizeOnSplit    bool    `json:"equalizeOnSplit,omitempty"`
+	Appearance string `json:"appearance,omitempty"`
+	// Theme is the id of the theme that colors the window and its panes; ""
+	// is Larik's own.
+	Theme           string  `json:"theme,omitempty"`
+	FontSize        float32 `json:"fontSize,omitempty"` // legacy key; now the terminal default
+	CopyOnSelect    bool    `json:"copyOnSelect,omitempty"`
+	ScrollSpeed     float32 `json:"scrollSpeed,omitempty"`
+	ResumeAgents    *bool   `json:"resumeAgents,omitempty"`
+	AgentNotify     string  `json:"agentNotify,omitempty"` // "", "always" or "off"
+	WindowBlur      bool    `json:"windowBlur"`
+	DesktopOpacity  float64 `json:"desktopOpacity"`
+	NewTabPlacement string  `json:"newTabPlacement,omitempty"`
+	EqualizeOnSplit bool    `json:"equalizeOnSplit,omitempty"`
 	// UndoCloseSeconds is how long a closed terminal can come back with
 	// Reopen Closed Pane; 0 ends it at once.
 	UndoCloseSeconds int `json:"undoClose"`
@@ -135,12 +136,8 @@ func decodeSettings(b []byte) (settings, error) {
 	default:
 		p.SearchEngine = "duckduckgo"
 	}
-	for _, theme := range []*string{&p.LightTerminalTheme, &p.DarkTerminalTheme} {
-		if *theme != "" {
-			if _, err := terminal.GhosttyTheme(*theme); err != nil {
-				*theme = ""
-			}
-		}
+	if p.Theme == larikThemeID || themeByID(p.Theme).id != p.Theme {
+		p.Theme = ""
 	}
 	if p.SidebarWidth < sidebarMinWidth || p.SidebarWidth > sidebarMaxWidth {
 		p.SidebarWidth = defaultSidebarWidth
@@ -229,6 +226,23 @@ func (a *App) setAppearance(v string) {
 	a.savePreferences()
 }
 
+// setTheme chooses the theme that colors the windows and the terminals.
+func (a *App) setTheme(id string) {
+	if id == larikThemeID {
+		id = ""
+	}
+	prefs.Theme = id
+	if a.win != nil {
+		a.win.SetVibrancy(desktopWindowVibrancy())
+	}
+	if a.settingsWin != nil {
+		a.settingsWin.SetVibrancy(windowVibrancy())
+		a.settingsWin.Invalidate()
+	}
+	a.applyTerminalSettings()
+	a.savePreferences()
+}
+
 func (a *App) setWindowBlur(on bool) {
 	prefs.WindowBlur = on
 	if a.win != nil {
@@ -253,6 +267,9 @@ func (a *App) setDesktopOpacity(opacity float64) {
 }
 
 func windowVibrancy() mygo.Vibrancy {
+	if !activeTheme().isLarik() {
+		return mygo.VibrancyNone // a theme's face is opaque
+	}
 	if prefs.WindowBlur && runtime.GOOS != "linux" {
 		return mygo.VibrancyUnderWindow
 	}
@@ -260,7 +277,7 @@ func windowVibrancy() mygo.Vibrancy {
 }
 
 func desktopWindowVibrancy() mygo.Vibrancy {
-	if !prefs.WindowBlur {
+	if !prefs.WindowBlur || !activeTheme().isLarik() {
 		return mygo.VibrancyNone
 	}
 	switch runtime.GOOS {

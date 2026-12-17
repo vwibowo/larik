@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
 	"larik/internal/desktop/pane"
@@ -57,12 +56,6 @@ func buildSettingsEntries() []settingsEntry {
 	return entries
 }
 
-type themeChoice struct {
-	name  string
-	theme *terminal.Theme
-	dark  bool
-}
-
 func (a *App) openSettings() {
 	if a.settingsAgentName == "" {
 		a.settingsAgentName = "other-agent"
@@ -106,13 +99,17 @@ func (a *App) keepMainVibrant(settingsFocused bool) {
 }
 
 func (a *App) settingsView(c *ui.Context) {
+	applyDesktopTheme(c)
 	t := c.Theme()
+	themed := !activeTheme().isLarik()
 	glass := windowVibrancy() != mygo.VibrancyNone
 	background, sidebar := ui.Hex("#f5f5f7"), ui.Hex("#e9e9ee")
 	if t.Dark {
 		background, sidebar = ui.Hex("#1c1c1e"), ui.Hex("#252529")
 	}
-	if glass {
+	if themed {
+		background, sidebar = t.Background, t.Surface
+	} else if glass {
 		if t.Dark {
 			background = ui.RGBA(28, 28, 30, 195)
 			sidebar = ui.RGBA(38, 38, 40, 185)
@@ -154,7 +151,9 @@ func (a *App) settingsView(c *ui.Context) {
 					row := ui.Box(c.Key("settings-section-"+entry.title)).FillWidth().Padding(7, 10).
 						Radius(6).Focusable().Role(ui.RoleButton).Label(entry.title)
 					if i == a.settingsSection {
-						if t.Dark {
+						if themed {
+							row.Background(t.Accent.Alpha(0.24))
+						} else if t.Dark {
 							row.Background(ui.Hex("#20568e"))
 						} else {
 							row.Background(ui.Hex("#c7dcf7"))
@@ -164,7 +163,7 @@ func (a *App) settingsView(c *ui.Context) {
 					}
 					row.Children(func() {
 						color := t.Text
-						if i == a.settingsSection && t.Dark {
+						if i == a.settingsSection && t.Dark && !themed {
 							color = ui.Hex("#ffffff")
 						}
 						ui.Text(c, entry.title).FontSize(13).FontWeight(550).TextColor(color)
@@ -222,7 +221,9 @@ func settingsGroup(c *ui.Context, title string, content func()) {
 	if c.Theme().Dark {
 		card = ui.Hex("#2c2c2e")
 	}
-	if windowVibrancy() != mygo.VibrancyNone {
+	if !activeTheme().isLarik() {
+		card = c.Theme().Surface
+	} else if windowVibrancy() != mygo.VibrancyNone {
 		if c.Theme().Dark {
 			card = ui.RGBA(36, 36, 39, 210)
 		} else {
@@ -292,91 +293,59 @@ func (a *App) appearanceSettings(c *ui.Context) {
 			}
 		})
 	})
-	settingsGroup(c, "Terminal themes", func() {
-		settingsRow(c, "Search themes", "Bundled Ghostty themes and themes installed in your Ghostty folder.", func() {
+	settingsGroup(c, "Theme", func() {
+		settingsRow(c, "Search themes", "A theme colors the window, its panes, and the terminals. Each has a light and a dark kind that Appearance picks between.", func() {
 			ui.SearchField(c.Key("theme-search"), &a.settingsThemeSearch).Width(210).Placeholder("Search themes")
 		})
 		settingsDivider(c)
-		a.themeGallery(c, false)
-		settingsDivider(c)
-		a.themeGallery(c, true)
+		a.themeGallery(c)
 	})
 }
 
-func (a *App) themeGallery(c *ui.Context, dark bool) {
-	if a.settingsThemes == nil {
-		for _, name := range terminal.GhosttyThemes() {
-			th, err := terminal.GhosttyTheme(name)
-			if err != nil {
-				continue
-			}
-			isDark := 299*int(th.Background.R)+587*int(th.Background.G)+114*int(th.Background.B) < 128000
-			a.settingsThemes = append(a.settingsThemes, themeChoice{name, th, isDark})
-		}
-		if a.settingsThemes == nil {
-			a.settingsThemes = []themeChoice{}
-		}
-	}
-	label, selected := "Light themes", &prefs.LightTerminalTheme
-	if dark {
-		label, selected = "Dark themes", &prefs.DarkTerminalTheme
-	}
+// themeGallery lists the themes as cards that show each as it looks now:
+// its panes' face, its text, its accent and the colors of its terminals.
+func (a *App) themeGallery(c *ui.Context) {
+	dark := c.Theme().Dark
+	chosen := activeTheme().id
 	ui.Column(c).Padding(12, 16).Gap(9).Children(func() {
-		ui.Text(c, label).FontSize(12).Bold()
-		shown, available := 0, 0
-		limit := a.settingsThemeLimit
-		if limit == 0 {
-			limit = 24
-		}
+		shown := 0
 		ui.Grid(c).Columns(3).Gap(8).FillWidth().Children(func() {
-			choices := append([]themeChoice{{name: "Larik default", theme: lightTerm}}, a.settingsThemes...)
-			if dark {
-				choices[0].theme = darkTerm
-				choices[0].dark = true
-			}
-			for _, choice := range choices {
-				name, theme := choice.name, choice.theme
-				if a.settingsThemeSearch != "" && !strings.Contains(strings.ToLower(name), strings.ToLower(a.settingsThemeSearch)) {
-					continue
-				}
-				if name != "Larik default" && choice.dark != dark {
-					continue
-				}
-				available++
-				if shown >= limit {
+			for _, th := range desktopThemes() {
+				if a.settingsThemeSearch != "" && !strings.Contains(strings.ToLower(th.name), strings.ToLower(a.settingsThemeSearch)) {
 					continue
 				}
 				shown++
-				value := name
-				if value == "Larik default" {
-					value = ""
+				id, name := th.id, th.name
+				look := th.preview(dark)
+				accent := look.Palette[4]
+				if !th.isLarik() {
+					accent = th.variant(dark).primary
 				}
-				card := ui.Column(c.Key(label + name)).Padding(8).Gap(5).Radius(7).Background(theme.Background).BorderWidth(1).BorderColor(c.Theme().Border).Focusable().Role(ui.RoleButton).Label(name)
-				if *selected == value {
-					card.BorderWidth(2).BorderColor(ui.Hex("#0a84ff"))
+				card := ui.Column(c.Key("theme-" + id)).Padding(9).Gap(6).Radius(8).Background(look.Background).
+					BorderWidth(1).BorderColor(c.Theme().Border).Focusable().Role(ui.RoleButton).Label(name)
+				if chosen == id {
+					card.BorderWidth(2).BorderColor(c.Theme().Accent)
 				}
 				card.Children(func() {
-					ui.Text(c, name).FontSize(11).TextColor(theme.Foreground).SingleLine().Ellipsis("…")
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Box(c).Size(8, 8).Radius(4).Background(accent).Shrink(0)
+						ui.Text(c, name).FontSize(11.5).FontWeight(600).TextColor(look.Foreground).SingleLine().Ellipsis("…").MinWidth(0)
+					})
 					for row := 0; row < 2; row++ {
 						ui.Row(c).Gap(2).Children(func() {
-							for _, color := range theme.Palette[row*8 : row*8+8] {
+							for _, color := range look.Palette[row*8 : row*8+8] {
 								ui.Box(c).Size(8, 8).Radius(2).Background(color)
 							}
 						})
 					}
 				})
 				if card.Clicked() {
-					*selected = value
-					a.applyTerminalSettings()
-					a.savePreferences()
+					a.setTheme(id)
 				}
 			}
 		})
 		if shown == 0 {
 			settingsHint(c, "No matching themes")
-		}
-		if available > shown && ui.Button(c.Key("more-"+label), fmt.Sprintf("Show more (%d remaining)", available-shown)).Clicked() {
-			a.settingsThemeLimit = limit + 24
 		}
 	})
 }

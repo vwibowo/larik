@@ -123,8 +123,6 @@ type App struct {
 	settingsSection        int
 	settingsSearch         string
 	settingsThemeSearch    string
-	settingsThemeLimit     int
-	settingsThemes         []themeChoice
 	settingsShortcutSearch string
 	settingsRecording      string
 	menuCommands           map[*command][]*mygo.MenuItem

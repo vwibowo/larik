@@ -27,7 +27,7 @@ func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 						change := ui.ButtonBase(c).Padding(0, 3).Role(ui.RoleButton).
 							Label("Change folder").Cursor(ui.CursorPointer).Shrink(0)
 						change.Children(func() {
-							ui.Text(c, "Change…").FontSize(11.5).TextColor(ui.Hex("#0a84ff"))
+							ui.Text(c, "Change…").FontSize(11.5).TextColor(k.accent)
 						})
 						if change.Clicked() {
 							a.chooseEmptyDir(p)
@@ -120,7 +120,7 @@ func (a *App) paneChoice(c *ui.Context, k *colors, t *Tab, p *Pane, name, detail
 		}
 	}
 	row.Children(func() {
-		ui.Icon(c, icon(glyph)).Size(17, 17).TextColor(ui.Hex("#0a84ff")).Shrink(0)
+		ui.Icon(c, icon(glyph)).Size(17, 17).TextColor(k.accent).Shrink(0)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 			ui.Text(c, name).FontSize(12.5).FontWeight(650).TextColor(k.text).
 				SingleLine().Ellipsis("…")
