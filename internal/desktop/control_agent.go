@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -230,7 +231,7 @@ func (a *App) controlOpen(request controlRequest) controlResponse {
 	if dir == "" {
 		dir = a.currentDir()
 	}
-	dir, err := a.controlDirectory(dir)
+	dir, err := a.controlDirectory(dir, request.Base)
 	if err != nil {
 		return controlError(err)
 	}
@@ -273,15 +274,24 @@ func (a *App) controlOpen(request controlRequest) controlResponse {
 	return controlResponse{Data: paneInfo(p)}
 }
 
-// controlDirectory checks the folder of a pane an agent opens. While the
-// window shows another machine the folder is on that machine, whose disk
-// this process cannot see: it need only be an absolute path there.
-func (a *App) controlDirectory(dir string) (string, error) {
+// controlDirectory checks the folder of a pane an agent opens. A relative
+// folder is relative to base, where the control command ran, on this
+// computer. While the window shows another machine the folder is on that
+// machine, whose disk this process cannot see: a relative one is relative
+// to the focused pane's folder there, and neither is checked.
+func (a *App) controlDirectory(dir, base string) (string, error) {
 	if !a.isRemote() {
+		if base != "" && !filepath.IsAbs(dir) {
+			dir = filepath.Join(base, dir)
+		}
 		return existingDirectory(dir)
 	}
 	if !path.IsAbs(dir) {
-		return "", fmt.Errorf("the folder %q is not an absolute path on %s", dir, a.currentMachine().Name)
+		from := a.currentDir()
+		if !path.IsAbs(from) {
+			return "", fmt.Errorf("the folder %q is not an absolute path on %s", dir, a.currentMachine().Name)
+		}
+		dir = path.Join(from, dir)
 	}
 	return path.Clean(dir), nil
 }

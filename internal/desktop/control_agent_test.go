@@ -170,7 +170,31 @@ func TestControlOpenOnRemoteMachineUsesItsFolders(t *testing.T) {
 			t.Fatalf("open %s on box: folder %q, %v", kind, p.startDir, err)
 		}
 	}
-	if resp := a.controlOpen(controlRequest{Op: "open", Kind: "empty", Dir: "relative/dir"}); resp.Error == "" {
-		t.Fatal("a relative folder on box was accepted")
+	// A relative folder is relative to the focused pane's folder on box,
+	// not to where the command ran on this computer.
+	resp := a.controlOpen(controlRequest{Op: "open", Kind: "empty", Dir: "sub/../app", Base: t.TempDir()})
+	if resp.Error != "" {
+		t.Fatal(resp.Error)
+	}
+	if p, _ := a.controlPane(resp.Data.(controlledPane).ID); p == nil || p.startDir != "/home/nobody-larik-test/project/app" {
+		t.Fatalf("relative folder on box: %+v", resp.Data)
+	}
+}
+
+func TestControlOpenRelativeFolderHere(t *testing.T) {
+	t.Setenv("LARIK_DESKTOP_DIR", t.TempDir())
+	prefs = defaultSettings()
+	base := t.TempDir()
+	if err := os.Mkdir(filepath.Join(base, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{}
+	resp := a.controlOpen(controlRequest{Op: "open", Kind: "empty", Dir: "app", Base: base})
+	if resp.Error != "" {
+		t.Fatal(resp.Error)
+	}
+	want, _ := filepath.EvalSymlinks(filepath.Join(base, "app"))
+	if p, _ := a.controlPane(resp.Data.(controlledPane).ID); p == nil || p.startDir != want {
+		t.Fatalf("relative folder here: %+v, want %s", resp.Data, want)
 	}
 }

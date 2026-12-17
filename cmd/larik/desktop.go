@@ -253,12 +253,14 @@ func runDesktopControl(args []string) error {
 	if op != "pane.wait" && (req.Until != "" || req.New) || op != "pane.wait" && op != "events" && req.Timeout != 0 {
 		return fmt.Errorf("--until, --timeout and --new only work with: pane <id> wait")
 	}
-	if op == "open" && req.Dir != "" {
-		abs, err := filepath.Abs(req.Dir)
+	if op == "open" && req.Dir != "" && !filepath.IsAbs(req.Dir) {
+		// The window resolves it: here against this folder, on another
+		// machine against the folder of its focused pane.
+		wd, err := os.Getwd()
 		if err != nil {
 			return err
 		}
-		req.Dir = abs
+		req.Base = wd
 	}
 	if token == "" {
 		grant, err := desktop.Control(desktop.ControlRequest{Op: "access.request", Agent: agent})

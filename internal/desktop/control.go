@@ -19,8 +19,12 @@ import (
 )
 
 type controlRequest struct {
-	Op      string `json:"op"`
-	Dir     string `json:"dir,omitempty"`
+	Op  string `json:"op"`
+	Dir string `json:"dir,omitempty"`
+	// Base is the folder, on this computer, the control command ran in:
+	// a relative Dir is relative to it when the window shows this
+	// computer, and to the focused pane's folder when it shows another.
+	Base    string `json:"base,omitempty"`
 	Agent   string `json:"agent,omitempty"`
 	Token   string `json:"token,omitempty"`
 	Kind    string `json:"kind,omitempty"`
