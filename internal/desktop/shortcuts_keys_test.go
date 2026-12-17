@@ -212,3 +212,17 @@ func TestCommandShortcutsAreUnique(t *testing.T) {
 		}
 	}
 }
+
+func TestShortcutCaptureKeepsTerminalControlKeysOnMac(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("Control is the primary modifier elsewhere")
+	}
+	for _, mods := range []ui.Modifiers{ui.Ctrl, ui.Ctrl | ui.Shift} {
+		if acc, err := capturedShortcut(mods, ui.KeyC); err == nil {
+			t.Errorf("capture %v+C = %q, want an error", mods, acc)
+		}
+	}
+	if acc, err := capturedShortcut(ui.Ctrl|ui.Alt, ui.KeyC); err != nil || acc != "Ctrl+Alt+C" {
+		t.Errorf("capture Ctrl+Alt+C = %q, %v", acc, err)
+	}
+}

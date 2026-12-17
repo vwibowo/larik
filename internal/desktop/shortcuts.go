@@ -40,6 +40,12 @@ func capturedShortcut(mods ui.Modifiers, key ui.Key) (string, error) {
 	if mods & ^(ui.Ctrl|ui.Super|ui.Shift|ui.Alt) != 0 {
 		return "", fmt.Errorf("Unsupported modifier combination")
 	}
+	// On macOS, Control with a key is a terminal control character
+	// (Control+C, Control+D, Control+R): a shortcut there would take it
+	// from the shell. Command or Option must come with it.
+	if runtime.GOOS == "darwin" && mods&^ui.Shift == ui.Ctrl {
+		return "", fmt.Errorf("Control alone is used by terminal programs; add Command or Option")
+	}
 	k := shortcutKey(key)
 	if k == "" {
 		return "", fmt.Errorf("Choose a letter, number, function, arrow, or supported punctuation key")
@@ -212,7 +218,7 @@ func presetAccel(cmd *command) string {
 	if prefs.KeyboardPreset == "mac" {
 		return macPresetAccels[cmd]
 	}
-	if prefs.KeyboardPreset == "linux" && runtime.GOOS == "darwin" {
+	if (prefs.KeyboardPreset == "linux" || prefs.KeyboardPreset == "windows") && runtime.GOOS == "darwin" {
 		if cmd.Other != (shortcut{}) {
 			return cmd.Other.String()
 		}
