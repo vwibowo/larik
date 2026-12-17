@@ -254,7 +254,7 @@ func (a *App) machineRow(c *ui.Context, k *colors, m machine) {
 	} else if h := a.hosts[m.ID]; h != nil && h.state == connReady {
 		glyph = hostGlyph(h.hello.Host, true)
 	}
-	removed := false
+	handled := false
 	row.Children(func() {
 		ui.Icon(c, icon(glyph)).Size(17, 17).TextColor(k.textMuted).Margin(1, 0, 0, 0)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
@@ -281,8 +281,12 @@ func (a *App) machineRow(c *ui.Context, k *colors, m machine) {
 				sub = "Connecting…"
 			case state == connReady:
 				sub = m.Target + " · connected"
+			case state == connDisconnecting:
+				sub = "Disconnecting…"
+			case state == connDisconnected:
+				sub = "Disconnected"
 			}
-			if m.Target == m.Name && state != connConnecting && state != connReady {
+			if m.Target == m.Name && (state == connNone || state == connFailed || state == connLost) {
 				sub = "ssh"
 				if m.Manual {
 					sub = "ssh · added"
@@ -295,18 +299,36 @@ func (a *App) machineRow(c *ui.Context, k *colors, m machine) {
 		})
 		if current {
 			ui.Icon(c, icon("check")).Size(14, 14).TextColor(k.accent).Margin(2, 0, 0, 0)
-		} else if m.remote() && hovered {
+		} else if m.remote() && hovered && state != connDisconnecting {
 			label := "Hide " + m.Name
 			if m.Manual {
 				label = "Remove " + m.Name
 			}
 			if iconButton(c, k, "x", label, 20, 12).Clicked() {
 				a.forgetMachine(m)
-				removed = true
+				handled = true
+			}
+		}
+		if m.remote() && state == connReady {
+			label := "Disconnect " + m.Name
+			button := ui.ButtonBase(c.Key("disconnect")).Size(24, 24).Radius(6).
+				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label).Tooltip(label)
+			color := k.iconMuted
+			if button.Hovered() {
+				button.Background(k.hover)
+				color = k.text
+			}
+			if button.Pressed() {
+				button.Background(k.pressed)
+			}
+			button.Children(func() { ui.Icon(c, icon("unplug")).Size(16, 16).TextColor(color) })
+			if button.Clicked() {
+				handled = true
+				a.later(c, func() { a.disconnectMachine(m.ID) })
 			}
 		}
 	})
-	if row.Clicked() && !removed {
+	if row.Clicked() && !handled && state != connDisconnecting {
 		if current {
 			if state == connLost || state == connFailed {
 				a.reconnect()
@@ -348,7 +370,7 @@ func (a *App) addMachine() {
 	for _, added := range list {
 		if added.Target == target {
 			// A failed attempt with other settings is forgotten.
-			if h := a.hosts[added.ID]; h != nil && h.state != connReady {
+			if h := a.hosts[added.ID]; h != nil && h.state == connFailed {
 				delete(a.hosts, added.ID)
 			}
 			a.switchMachine(added.ID)
@@ -359,7 +381,8 @@ func (a *App) addMachine() {
 // forgetMachine removes a machine added by hand, or hides a host of
 // ~/.ssh/config, and lets go of its connection; its sessions run on.
 func (a *App) forgetMachine(m machine) {
-	if m.ID == a.current || !m.remote() {
+	state, _ := a.hostState(m.ID)
+	if m.ID == a.current || !m.remote() || state == connDisconnecting {
 		return
 	}
 	if m.Manual {
@@ -418,6 +441,9 @@ func (a *App) machineKeys(c *ui.Context, panel ui.Element) {
 		if panel.Shortcut(0, launcherKeys[i]) {
 			id := m.ID
 			a.later(c, func() {
+				if state, _ := a.hostState(id); state == connDisconnecting {
+					return
+				}
 				a.hostOpen = false
 				a.hostClosed()
 				if id != a.current {

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"larik/internal/desktop/rex"
 )
 
@@ -70,7 +72,7 @@ func TestSwitchMachineKeepsEachMachinesTabs(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("HOME", t.TempDir()) // no ~/.ssh/config hosts
 	local, _ := startServerAt(t, filepath.Join(base, "a"))
-	_, dialBox := startServerAt(t, filepath.Join(base, "b"))
+	boxServer, dialBox := startServerAt(t, filepath.Join(base, "b"))
 
 	old, oldConnect := prefs, connectMachine
 	t.Cleanup(func() { prefs, connectMachine, remoteHome = old, oldConnect, "" })
@@ -144,7 +146,81 @@ func TestSwitchMachineKeepsEachMachinesTabs(t *testing.T) {
 	if connects != 1 {
 		t.Fatalf("connected %d times, want once", connects)
 	}
-	a.hosts[box].client.Close() // the server's cleanup closes this machine's
+
+	// Disconnect from the active machine with the picker, then from the
+	// background after reconnecting. Both actions leave its program running.
+	tt := ui.NewTester(a.view, 1100, 800)
+	for _, background := range []bool{false, true} {
+		if background {
+			a.switchMachine(localMachine)
+		}
+		client := a.hosts[box].client
+		a.toggleMachines()
+		tt.Frame()
+		tt.Frame()
+		if _, ok := tt.Find("Disconnect Box"); !ok {
+			t.Fatalf("disconnect action missing (background=%v)", background)
+		}
+		if background {
+			if err := tt.Click("Disconnect Box"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			tt.Key(0, ui.KeyTab)
+			tt.Key(0, ui.KeyEnter)
+		}
+		a.runPosted()
+		if a.current != localMachine || !slices.Equal(terminalSIDs(a), []string{sidA}) {
+			t.Fatalf("disconnect changed the local layout: %q %v", a.current, terminalSIDs(a))
+		}
+		if a.hostOpen != background {
+			t.Fatalf("picker open=%v after disconnect (background=%v)", a.hostOpen, background)
+		}
+		switch state, _ := a.hostState(box); state {
+		case connDisconnecting:
+			a.switchMachine(box) // ignored until cleanup has finished
+		case connDisconnected:
+		default:
+			t.Fatalf("disconnect click left state %v (background=%v)", state, background)
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for state, _ := a.hostState(box); state != connDisconnected; state, _ = a.hostState(box) {
+			if time.Now().After(deadline) {
+				t.Fatalf("disconnect did not finish: state %v", state)
+			}
+			time.Sleep(10 * time.Millisecond)
+			a.runPosted()
+		}
+		select {
+		case <-client.Closed():
+		case <-time.After(3 * time.Second):
+			t.Fatal("Desktop client remained connected")
+		}
+		if a.err != "" || a.lost != "" || len(a.machines()) != 2 {
+			t.Fatalf("disconnect changed the machine list or reported a lost connection: %q %q", a.err, a.lost)
+		}
+		awaitSession(t, boxServer, sidB, true)
+		if background {
+			tt.Frame()
+			if !tt.HasText("Disconnected") {
+				t.Fatal("picker did not show the disconnected state")
+			}
+			break
+		}
+
+		a.switchMachine(box)
+		deadline = time.Now().Add(3 * time.Second)
+		for a.current != box {
+			if time.Now().After(deadline) {
+				t.Fatal("did not reconnect")
+			}
+			time.Sleep(10 * time.Millisecond)
+			a.runPosted()
+		}
+		if connects != 2 || !slices.Equal(terminalSIDs(a), []string{sidB}) {
+			t.Fatalf("reconnected %d times with panes %v, want two total connections and pane %s", connects, terminalSIDs(a), sidB)
+		}
+	}
 }
 
 func TestSwitchMachineReportsAFailure(t *testing.T) {

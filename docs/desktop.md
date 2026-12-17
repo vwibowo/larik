@@ -76,6 +76,8 @@ Desktop can show the terminals of another machine that has larik installed, reac
 
 Picking a machine switches the whole window to it. Desktop saves this machine's layout, then shows the other machine's own tabs as its session server kept them, or one new terminal in its home folder. Switching back is quick: a machine you have reached stays connected in the background, and its programs keep running whichever machine the window shows. Closing Desktop leaves the remote sessions running too, as it does locally; reopening it starts on this computer.
 
+To close an SSH connection, open **Machines…** and choose the unplug icon beside a connected machine. Its tooltip says **Disconnect** followed by the machine name. You can disconnect a background machine from the same list. If you disconnect the machine shown in the window, Desktop returns to this computer. The remote terminal sessions keep running, and selecting the machine again reconnects and restores its tabs. Desktop uses its own SSH connections so you can disconnect independently of other SSH clients.
+
 Desktop uses your system `ssh`, so your keys, agent, `ProxyJump` and other settings in `~/.ssh/config` apply. It never asks for a password, so the machine must accept key or agent authentication. It runs `larik desktop remote-ensure` there through your login shell (with `~/.local/bin`, `~/go/bin` and `/usr/local/bin` added to `PATH`), which starts the machine's session server if none runs and reports its socket, then forwards that socket to this computer with `ssh -N -L`. If larik is missing or too old there, the picker shows the command that installs it:
 
 ```bash

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -88,6 +89,9 @@ func TestTunnelArgsIncludeLoopbackBrowserProxy(t *testing.T) {
 	if !strings.Contains(joined, "-L /tmp/local.sock:/tmp/remote.sock") {
 		t.Fatalf("session socket forward missing: %v", args)
 	}
+	if !slices.Contains(args, "ControlPath=none") {
+		t.Fatalf("tunnel can reuse a shared SSH connection: %v", args)
+	}
 }
 
 const fakeSSH = `#!/bin/sh
@@ -134,7 +138,14 @@ func TestConnectRemoteThroughATunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tun.Close()
-	defer c.Shutdown()
+	// Shut down through the server's socket even after closing the tunnel.
+	defer func() {
+		cleanup, err := ConnectWith(func() (net.Conn, error) { return net.Dial("unix", tun.Info.Socket) })
+		if err == nil {
+			defer cleanup.Close()
+			cleanup.Shutdown()
+		}
+	}()
 	if tun.Info.Version != "test" || !strings.HasPrefix(tun.Local, Dir()) && !strings.HasPrefix(tun.Local, os.TempDir()) {
 		t.Fatalf("tunnel %+v", tun)
 	}
@@ -172,14 +183,28 @@ func TestConnectRemoteThroughATunnel(t *testing.T) {
 	}
 
 	// The forwarding ending ends the connection.
-	if err := c.Shutdown(); err != nil {
-		t.Fatal(err)
-	}
 	tun.Close()
 	select {
 	case <-c.Closed():
 	case <-time.After(3 * time.Second):
 		t.Fatal("client not closed after the tunnel ended")
+	}
+	if _, err := os.Stat(tun.Local); !os.IsNotExist(err) {
+		t.Fatalf("tunnel socket after disconnect: %v", err)
+	}
+
+	reconnected, next, err := ConnectRemote(context.Background(), "me@box", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	defer reconnected.Close()
+	tun.Close() // A repeated close must leave the new socket alone.
+	if _, err := os.Stat(next.Local); err != nil {
+		t.Fatalf("reconnected socket: %v", err)
+	}
+	if sessions, err := reconnected.List(); err != nil || !slices.ContainsFunc(sessions, func(s SessionInfo) bool { return s.ID == info.ID }) {
+		t.Fatalf("remote session missing after reconnect: %v %v", sessions, err)
 	}
 }
 
@@ -207,6 +232,9 @@ func TestEnsureCommandRunsInLoginShells(t *testing.T) {
 	args, err := ensureArgs("box", filepath.Join(bin, "larik"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Contains(args, "ControlPath=none") {
+		t.Fatalf("remote ensure can start a persistent SSH connection: %v", args)
 	}
 	if args[len(args)-2] != "box" || args[len(args)-3] != "--" {
 		t.Fatalf("destination is not after --: %q", args)

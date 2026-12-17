@@ -56,13 +56,14 @@ func ensureArgs(target, larik string) ([]string, error) {
 	}
 	inner := `PATH=\$PATH:\$HOME/.local/bin:\$HOME/go/bin:/usr/local/bin:/opt/homebrew/bin; exec ` + larik + ` desktop remote-ensure`
 	cmd := `sh -c 'exec "${SHELL:-/bin/sh}" -lc "` + inner + `"'`
-	return []string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", target, cmd}, nil
+	return []string{"-o", "ControlPath=none", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", target, cmd}, nil
 }
 
 // tunnelArgs is the ssh command line that forwards local to the socket
 // remote on target, until it is killed.
 func tunnelArgs(target, local, remote string, proxyPort ...int) []string {
-	args := []string{"-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+	// Own the forwarding process even when the user's SSH config multiplexes.
+	args := []string{"-N", "-o", "ControlPath=none", "-o", "ForkAfterAuthentication=no", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
 		"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "StreamLocalBindUnlink=yes",
 		"-L", local + ":" + remote}
 	if len(proxyPort) > 0 && proxyPort[0] > 0 {
@@ -134,9 +135,9 @@ func (t *Tunnel) Close() error {
 		if t.cmd.Process != nil {
 			t.cmd.Process.Kill()
 		}
+		<-t.done
+		os.Remove(t.Local)
 	})
-	<-t.done
-	os.Remove(t.Local)
 	return nil
 }
 

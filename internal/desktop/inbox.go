@@ -63,7 +63,7 @@ func (a *App) startWatch(h *hostConn) {
 				continue
 			}
 			a.onMain(func() {
-				if a.hosts[h.m.ID] == h {
+				if a.hosts[h.m.ID] == h && h.state == connReady {
 					a.noteSessions(h, infos)
 				}
 			})

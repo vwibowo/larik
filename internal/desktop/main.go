@@ -226,8 +226,9 @@ func (a *App) saveNow() {
 		return
 	}
 	done := make(chan struct{})
+	client := a.client
 	go func() {
-		a.client.SetLayout(b)
+		client.SetLayout(b)
 		close(done)
 	}()
 	select {

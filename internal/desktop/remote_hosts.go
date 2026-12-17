@@ -20,6 +20,8 @@ const (
 	connReady
 	connFailed
 	connLost
+	connDisconnecting
+	connDisconnected
 )
 
 // hostConn is the connection to one machine's session server. The window
@@ -113,6 +115,13 @@ func (a *App) switchMachine(id string) {
 		return
 	}
 	h := a.hosts[id]
+	if m.remote() {
+		for _, closing := range a.hosts {
+			if closing.m.Target == m.Target && closing.state == connDisconnecting {
+				return
+			}
+		}
+	}
 	if h != nil && h.state == connReady {
 		if id != a.current {
 			a.showMachine(h)
@@ -123,9 +132,7 @@ func (a *App) switchMachine(id string) {
 		a.switching = id
 		return
 	}
-	if h != nil && h.tunnel != nil {
-		go h.tunnel.Close()
-	}
+	previous := h
 	h = &hostConn{m: m, state: connConnecting}
 	if a.hosts == nil {
 		a.hosts = map[string]*hostConn{}
@@ -133,6 +140,9 @@ func (a *App) switchMachine(id string) {
 	a.hosts[id] = h
 	a.switching = id
 	go func() {
+		if previous != nil && previous.tunnel != nil {
+			previous.tunnel.Close()
+		}
 		client, tunnel, err := connectMachine(m)
 		var hello rex.Hello
 		if err == nil {
@@ -183,11 +193,51 @@ func (a *App) switchMachine(id string) {
 	a.invalidate()
 }
 
+// disconnectMachine releases Desktop's connection while the remote sessions run on.
+func (a *App) disconnectMachine(id string) {
+	h := a.hosts[id]
+	if id == localMachine || !h.ready() || a.quitting {
+		return
+	}
+	if id == a.current {
+		local := a.hosts[localMachine]
+		if !local.ready() {
+			a.hostOpen = false
+			a.hostClosed()
+			a.err = "Reconnect to " + thisMachine() + " before disconnecting from " + h.m.Name + "."
+			a.invalidate()
+			return
+		}
+		a.switching = ""
+		a.showMachine(local)
+		a.hostClosed()
+	} else if a.hostOpen {
+		a.hostFocus = true
+	}
+	h.state = connDisconnecting
+	h.client.Close()
+	a.syncTray()
+	a.invalidate()
+	go func() {
+		if h.tunnel != nil {
+			h.tunnel.Close()
+		}
+		a.onMain(func() {
+			if a.hosts[id] != h {
+				return
+			}
+			a.hosts[id] = &hostConn{m: h.m, state: connDisconnected}
+			a.syncTray()
+			a.invalidate()
+		})
+	}()
+}
+
 // watchHost marks a machine's connection lost when it ends.
 func (a *App) watchHost(h *hostConn) {
 	<-h.client.Closed()
 	a.onMain(func() {
-		if h.state != connReady || a.quitting {
+		if a.hosts[h.m.ID] != h || h.state != connReady || a.quitting {
 			return
 		}
 		h.state, h.err = connLost, "Lost the connection."

@@ -205,18 +205,22 @@ func (a *App) trayMenu(items []trayItem, working int) *mygo.Menu {
 	for _, m := range a.machines() {
 		id := m.ID
 		label := m.Name
-		switch st, _ := a.hostState(id); st {
+		state, _ := a.hostState(id)
+		switch state {
 		case connReady:
 			if id != localMachine {
 				label += " · connected"
 			}
 		case connConnecting:
 			label += " · connecting…"
-		case connFailed, connLost:
+		case connDisconnecting:
+			label += " · disconnecting…"
+		case connFailed, connLost, connDisconnected:
 			label += " · not connected"
 		}
 		machines = append(machines, &mygo.MenuItem{Label: label, Type: mygo.MenuItemCheckbox, Checked: a.win != nil && id == a.current,
-			Click: func(*mygo.MenuItem, *mygo.Window) { a.showMachineWindow(id) }})
+			Disabled: state == connDisconnecting,
+			Click:    func(*mygo.MenuItem, *mygo.Window) { a.showMachineWindow(id) }})
 	}
 	if len(machines) > 1 {
 		menu = append(menu, &mygo.MenuItem{Label: "Machines", Submenu: machines})
