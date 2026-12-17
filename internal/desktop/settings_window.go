@@ -108,7 +108,7 @@ func (a *App) settingsView(c *ui.Context) {
 		background, sidebar = ui.Hex("#1c1c1e"), ui.Hex("#252529")
 	}
 	if themed {
-		background, sidebar = t.Background, t.Surface
+		background, sidebar = t.Background, colorsOf(c).panel
 	} else if glass {
 		if t.Dark {
 			background = ui.RGBA(28, 28, 30, 195)
@@ -222,7 +222,7 @@ func settingsGroup(c *ui.Context, title string, content func()) {
 		card = ui.Hex("#2c2c2e")
 	}
 	if !activeTheme().isLarik() {
-		card = c.Theme().Surface
+		card = colorsOf(c).panel
 	} else if windowVibrancy() != mygo.VibrancyNone {
 		if c.Theme().Dark {
 			card = ui.RGBA(36, 36, 39, 210)

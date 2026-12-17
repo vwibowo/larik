@@ -183,3 +183,19 @@ func TestThemePaintsWindowAndPanes(t *testing.T) {
 		t.Errorf("light pane face = %v, want %v", got, want(v.bg))
 	}
 }
+
+// Controls in the panes, fields and selects, have no fill of their own: they
+// show the theme's face under them.
+func TestThemeControlsAreTransparent(t *testing.T) {
+	for _, th := range desktopThemes() {
+		if th.isLarik() {
+			continue
+		}
+		for _, dark := range []bool{false, true} {
+			got := th.built(dark).ui
+			if got.Surface.A != 0 || got.Border.A != 255 {
+				t.Errorf("%s dark=%v: surface %v, border %v", th.id, dark, got.Surface, got.Border)
+			}
+		}
+	}
+}

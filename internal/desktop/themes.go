@@ -416,9 +416,12 @@ func (v *themeVariant) uiTheme() *ui.Theme {
 	t := *base
 	t.Dark = dark
 	t.Background = v.panel
-	t.Surface = v.element
-	t.SurfaceHover = v.element.Mix(v.text, 0.08)
-	t.SurfacePressed = v.element.Mix(v.text, 0.14)
+	// Controls take the face they sit on, outlined by Border: a field or a
+	// select in a pane is not a darker slab on the theme's face. They show
+	// a tint of the text while hovered or pressed.
+	t.Surface = ui.Transparent
+	t.SurfaceHover = v.text.Alpha(0.08)
+	t.SurfacePressed = v.text.Alpha(0.14)
 	t.Border = v.border
 	t.Text, t.TextMuted = v.text, v.muted
 	t.Accent = v.primary
