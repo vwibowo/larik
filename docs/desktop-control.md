@@ -24,11 +24,11 @@ larik desktop control pane open terminal --dir .
 larik desktop control pane open browser --url http://localhost:3000 --tab 2
 larik desktop control pane open files --dir .
 larik desktop control pane open database --dir .
-larik desktop control workspace focus --pane 12
-larik desktop control workspace close --pane 12
+larik desktop control pane 12 focus
+larik desktop control pane 12 close
 ```
 
-`pane open` fills the focused empty pane of the selected tab, or splits beside its focused pane. Without `--tab`, it uses the active tab. The returned object has the new pane ID. `workspace close` ends a terminal pane's shell, so callers should apply their normal destructive-action checks.
+`pane open` fills the focused empty pane of the selected tab, or splits beside its focused pane. Without `--tab`, it uses the active tab. The returned object has the new pane ID. `pane <id> close` (also spelled `workspace close --pane <id>`) ends a terminal pane's shell, so callers should apply their normal destructive-action checks.
 
 ## Terminal and browser
 

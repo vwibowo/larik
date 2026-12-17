@@ -47,6 +47,7 @@ func ControlOpenKindKnown(kind string) bool {
 func ControlHelp() string {
 	var b strings.Builder
 	b.WriteString("Usage: larik desktop control [--agent name] workspace list|focus|close | pane open <kind> | pane <id> <action> | events | access revoke\n")
+	b.WriteString("Any pane: pane <id> focus | pane <id> close   (close ends a terminal pane's program)\n")
 	b.WriteString("Pane kinds: empty")
 	for _, plugin := range panePlugins.All() {
 		b.WriteString(" ")

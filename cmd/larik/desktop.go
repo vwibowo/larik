@@ -170,6 +170,7 @@ func runDesktopControl(args []string) error {
 	}
 	req.Token = token
 	var op string
+	paneGiven := false // the ID came as pane <id>, so --pane may not change it
 	switch args[0] {
 	case "workspace":
 		if len(args) < 2 || (args[1] != "list" && args[1] != "focus" && args[1] != "close") {
@@ -192,7 +193,12 @@ func runDesktopControl(args []string) error {
 			if err != nil || id <= 0 {
 				return fmt.Errorf("pane needs a positive numeric ID")
 			}
-			req.Pane, op, args = id, "pane."+args[2], args[3:]
+			req.Pane, op, args, paneGiven = id, "pane."+args[2], args[3:], true
+			// Closing and focusing work on panes of every kind, as
+			// workspace close|focus --pane does.
+			if op == "pane.close" || op == "pane.focus" {
+				op = strings.TrimPrefix(op, "pane.")
+			}
 		}
 	default:
 		return fmt.Errorf("unknown Desktop control command %q", args[0])
@@ -205,7 +211,7 @@ func runDesktopControl(args []string) error {
 	req.Op = op
 	fs := flag.NewFlagSet("desktop control "+strings.ReplaceAll(op, ".", " "), flag.ContinueOnError)
 	fs.IntVar(&req.Tab, "tab", 0, "tab ID for open")
-	if op == "focus" || op == "close" {
+	if (op == "focus" || op == "close") && !paneGiven {
 		fs.IntVar(&req.Pane, "pane", 0, "pane ID")
 	}
 	once := false

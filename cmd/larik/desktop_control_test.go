@@ -87,3 +87,25 @@ func TestDesktopControlReportToIsCheckedBeforeConnecting(t *testing.T) {
 		}
 	}
 }
+
+// pane <id> close|focus are workspace close|focus --pane <id>, and the ID
+// in the command cannot be changed by a flag.
+func TestDesktopControlPaneCloseAndFocus(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LARIK_DESKTOP_DIR", dir)
+	t.Setenv("LARIK_DESKTOP_CONTROL", filepath.Join(dir, "none.sock"))
+	for _, action := range []string{"close", "focus"} {
+		err := runDesktopControl([]string{"pane", "7", action})
+		if err == nil || strings.Contains(err.Error(), "unknown pane action") {
+			t.Errorf("pane 7 %s: %v", action, err)
+		}
+		err = runDesktopControl([]string{"pane", "7", action, "--pane", "8"})
+		if err == nil || !strings.Contains(err.Error(), "flag provided but not defined: -pane") {
+			t.Errorf("pane 7 %s --pane 8 was accepted: %v", action, err)
+		}
+		err = runDesktopControl([]string{"workspace", action, "--pane", "8"})
+		if err == nil || strings.Contains(err.Error(), "flag provided") {
+			t.Errorf("workspace %s --pane 8: %v", action, err)
+		}
+	}
+}
