@@ -17,6 +17,9 @@ import (
 // Client is a control connection to the server.
 type Client struct {
 	conn net.Conn
+	// dial opens another connection to the same server, for a session's
+	// stream: the local socket, or one forwarded from another machine.
+	dial func() (net.Conn, error)
 
 	wmu     sync.Mutex
 	mu      sync.Mutex
@@ -29,24 +32,45 @@ type Client struct {
 // Connect connects to the server, starting one in the background when
 // none runs.
 func Connect() (*Client, error) {
+	if err := EnsureServer(); err != nil {
+		return nil, err
+	}
+	return ConnectWith(func() (net.Conn, error) { return net.Dial("unix", SocketPath()) })
+}
+
+// EnsureServer starts a server in the background when none answers on
+// SocketPath, and waits until one does.
+func EnsureServer() error {
 	conn, err := net.Dial("unix", SocketPath())
-	if err != nil {
-		if err := Spawn(); err != nil {
-			return nil, fmt.Errorf("larik desktop: starting the server: %w", err)
+	if err == nil {
+		conn.Close()
+		return nil
+	}
+	if err := Spawn(); err != nil {
+		return fmt.Errorf("larik desktop: starting the server: %w", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		time.Sleep(30 * time.Millisecond)
+		conn, err = net.Dial("unix", SocketPath())
+		if err == nil {
+			conn.Close()
+			return nil
 		}
-		deadline := time.Now().Add(5 * time.Second)
-		for {
-			time.Sleep(30 * time.Millisecond)
-			conn, err = net.Dial("unix", SocketPath())
-			if err == nil {
-				break
-			}
-			if time.Now().After(deadline) {
-				return nil, fmt.Errorf("larik desktop: connecting to the server: %w", err)
-			}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("larik desktop: connecting to the server: %w", err)
 		}
 	}
-	c := &Client{conn: conn, pending: map[int64]chan Response{}, closed: make(chan struct{})}
+}
+
+// ConnectWith opens a control connection with dial, which also opens the
+// connection of each session attached to.
+func ConnectWith(dial func() (net.Conn, error)) (*Client, error) {
+	conn, err := dial()
+	if err != nil {
+		return nil, fmt.Errorf("larik desktop: connecting to the server: %w", err)
+	}
+	c := &Client{conn: conn, dial: dial, pending: map[int64]chan Response{}, closed: make(chan struct{})}
 	go c.read()
 	return c, nil
 }
@@ -255,7 +279,7 @@ func (s *Stream) attach() {
 	}
 	cols, rows := s.cols, s.rows
 	s.mu.Unlock()
-	conn, err := net.Dial("unix", SocketPath())
+	conn, err := s.c.dial()
 	if err == nil {
 		b, _ := json.Marshal(Attach{Op: "attach", SID: s.sid, Cols: cols, Rows: rows})
 		if _, err = conn.Write(append(b, '\n')); err == nil {

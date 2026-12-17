@@ -36,6 +36,8 @@ type Server struct {
 	quit     chan struct{}
 	quitOnce sync.Once
 	resume   *resumeStore
+	// dir is where the server keeps its state, as Dir was when it started.
+	dir string
 }
 
 // idleTimeout is how long a server with no sessions and no app waits
@@ -66,7 +68,7 @@ func Serve() error {
 	os.Chmod(sock, 0o600)
 	s := &Server{
 		sessions: map[string]*session{}, started: time.Now(), ln: ln,
-		hostDone: make(chan struct{}), idleFrom: time.Now(), quit: make(chan struct{}),
+		hostDone: make(chan struct{}), idleFrom: time.Now(), quit: make(chan struct{}), dir: dir,
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "layout.json")); err == nil && json.Valid(b) {
 		s.layout = b
@@ -305,7 +307,7 @@ func (s *Server) do(req Request) (any, error) {
 			return nil, errors.New("layout is not JSON")
 		}
 		l := bytes.Clone(req.Layout)
-		path := filepath.Join(Dir(), "layout.json")
+		path := filepath.Join(s.dir, "layout.json")
 		tmp := path + ".tmp"
 		if err := os.WriteFile(tmp, l, 0o600); err != nil {
 			return nil, err

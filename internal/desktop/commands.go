@@ -512,7 +512,7 @@ func (a *App) shortcuts(c *ui.Context) {
 	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.empty && !a.sidebarFocused && !a.paletteOpen && a.renaming == nil {
 		p := t.Focus
 		for _, plugin := range panePlugins.All() {
-			if plugin.Kind == "browser" && !prefs.browserOn() {
+			if !a.paneOffered(plugin.Kind) {
 				continue
 			}
 			if c.Shortcut(0, plugin.Key) {
@@ -621,6 +621,19 @@ func (a *App) paletteItems() []paletteItem {
 		}
 		l := l
 		items = append(items, paletteItem{title: "Launch: " + l.Name, detail: l.detail(), glyph: l.glyph(), run: func() { a.openLauncherFromPalette(l) }})
+	}
+	// The machines the window can show, once something is typed.
+	if q != "" {
+		for _, m := range a.machines() {
+			if m.ID == a.current || !match("switch to machine "+m.Name+" "+m.Target) {
+				continue
+			}
+			id, detail, glyph := m.ID, "ssh "+m.Target, "server"
+			if !m.remote() {
+				detail, glyph = "this computer", "laptop"
+			}
+			items = append(items, paletteItem{title: "Switch to Machine: " + m.Name, detail: detail, glyph: glyph, run: func() { a.switchMachine(id) }})
+		}
 	}
 	return items
 }

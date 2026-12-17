@@ -133,6 +133,17 @@ type App struct {
 	hello                  rex.Hello
 	err                    string
 
+	// hosts are the connections to machines, by machine id; current is
+	// the one the window shows, and switching the one it will show once
+	// connected.
+	hosts     map[string]*hostConn
+	current   string
+	switching string
+	pollStop  chan struct{}
+	// The picker's form adding a machine.
+	addingMachine                        bool
+	addName, addTarget, addLarik, addErr string
+
 	tabs            []*Tab
 	active          int
 	nextID          int
@@ -276,7 +287,12 @@ func (a *App) startTerminalCommand(p *Pane, cols, rows int, command []string) {
 		cols, rows = 80, 24
 	}
 	dir := p.startDir
-	info, err := a.client.Create(rex.CreateOptions{Dir: dir, Cols: cols, Rows: rows, Command: command, Env: os.Environ()})
+	// Another machine's programs get its own environment, not this one's.
+	env := os.Environ()
+	if a.isRemote() {
+		env = nil
+	}
+	info, err := a.client.Create(rex.CreateOptions{Dir: dir, Cols: cols, Rows: rows, Command: command, Env: env})
 	if err != nil {
 		log.Printf("creating a session: %v", err)
 		a.err = err.Error()
@@ -358,6 +374,11 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		CopyOnSelect:     copyMode,
 		ScrollMultiplier: scroll,
 		OpenLink: func(link string) bool {
+			web := strings.HasPrefix(link, "https://") || strings.HasPrefix(link, "http://")
+			if !web && a.isRemote() {
+				// A path another machine printed is not on this one.
+				return true
+			}
 			if !prefs.TerminalLinksInApp || !prefs.browserOn() || !(strings.HasPrefix(link, "https://") || strings.HasPrefix(link, "http://")) || !browserAllowed(link) {
 				return false
 			}
@@ -450,8 +471,7 @@ func (a *App) currentDir() string {
 			return d
 		}
 	}
-	home, _ := os.UserHomeDir()
-	return home
+	return homeDir()
 }
 
 // split splits the focused pane, with a picker right of it or below it.
@@ -833,7 +853,7 @@ func titleOfShell(title string, in rex.SessionInfo) bool {
 			return true
 		}
 	}
-	if home, _ := os.UserHomeDir(); strings.Contains(title, "~") || (home != "" && strings.Contains(title, home)) {
+	if home := homeDir(); strings.Contains(title, "~") || (home != "" && strings.Contains(title, home)) {
 		return true
 	}
 	return strings.Contains(title, "@") && strings.Contains(title, ":")
@@ -860,7 +880,7 @@ func shortDir(d string) string {
 		return ""
 	}
 	sep := string(filepath.Separator)
-	if home, _ := os.UserHomeDir(); home != "" {
+	if home := homeDir(); home != "" {
 		if samePath(d, home) {
 			return "~"
 		}
@@ -1126,11 +1146,14 @@ func (a *App) loadLeaf(s *savedNode, live map[string]rex.SessionInfo, used map[s
 		_ = json.Unmarshal(s.Data, &terminalState)
 	}
 	existingDir := func() string {
+		if remoteHome != "" {
+			// Another machine's: its server falls back to home itself.
+			return s.Dir
+		}
 		if st, err := os.Stat(s.Dir); err == nil && st.IsDir() {
 			return s.Dir
 		}
-		home, _ := os.UserHomeDir()
-		return home
+		return homeDir()
 	}
 	if s.Kind == "empty" || s.Kind != "" && s.Kind != "terminal" {
 		p = a.newEmptyPane(existingDir())
@@ -1174,15 +1197,33 @@ func sortedInfos(m map[string]rex.SessionInfo) []rex.SessionInfo {
 
 // poll asks the server what runs in each session, every half second,
 // until the window closes.
-func (a *App) poll(win *mygo.Window, client *rex.Client) {
+// startPoll follows the sessions of client's server until the window
+// shows another machine.
+func (a *App) startPoll(win *mygo.Window, client *rex.Client) {
+	if a.pollStop != nil {
+		close(a.pollStop)
+	}
+	stop := make(chan struct{})
+	a.pollStop = stop
+	name := a.currentMachine().Name
+	go a.poll(win, client, stop, name)
+}
+
+func (a *App) poll(win *mygo.Window, client *rex.Client, stop <-chan struct{}, name string) {
 	tick := time.NewTicker(500 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		select {
+		case <-stop:
+			return
 		case <-client.Closed():
 			win.Update(func() {
-				if !a.quitting {
-					a.err = "Lost the connection to the session server."
+				if !a.quitting && a.client == client {
+					if a.isRemote() {
+						a.err = "Lost the connection to " + name + "."
+					} else {
+						a.err = "Lost the connection to the session server."
+					}
 				}
 			})
 			return
@@ -1197,7 +1238,7 @@ func (a *App) poll(win *mygo.Window, client *rex.Client) {
 			byID[in.ID] = in
 		}
 		win.Update(func() {
-			if a.win == win {
+			if a.win == win && a.client == client {
 				a.apply(byID)
 			}
 		})

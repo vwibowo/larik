@@ -22,6 +22,13 @@ func runDesktop(args []string) error {
 		switch args[0] {
 		case "control":
 			return runDesktopControl(args[1:])
+		case "remote-ensure":
+			// Run over ssh by another machine's Desktop: make sure a
+			// session server runs here and say where it listens.
+			if err := desktop.EnsureServer(); err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(desktop.EnsureInfo(version))
 		case "hook":
 			return nil // Existing installed hooks may still call this.
 		case "open":

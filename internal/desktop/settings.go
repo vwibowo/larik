@@ -51,6 +51,10 @@ type settings struct {
 	Shortcuts           map[string]string `json:"shortcuts,omitempty"`
 	// Launchers are the user's own buttons of the empty pane.
 	Launchers []launcher `json:"launchers,omitempty"`
+	// Machines are the other machines the user added by hand, and
+	// HiddenHosts the hosts of ~/.ssh/config left out of the picker.
+	Machines    []machine `json:"machines,omitempty"`
+	HiddenHosts []string  `json:"hiddenHosts,omitempty"`
 }
 
 const defaultFontSize = 11.6
@@ -154,6 +158,7 @@ func decodeSettings(b []byte) (settings, error) {
 		p.DownloadFolder = ""
 	}
 	p.Shortcuts = validatedShortcuts(p.Shortcuts)
+	p.Machines = validMachines(p.Machines)
 	return p, nil
 }
 

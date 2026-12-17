@@ -135,7 +135,23 @@ func decodePaneData[T any](raw json.RawMessage, legacy *T) *T {
 	return saved
 }
 
+// paneOffered tells whether new panes of kind can open in the window: the
+// Browser when Settings allows it, and Files and Database only on this
+// machine, as they read its disk.
+func (a *App) paneOffered(kind string) bool {
+	switch kind {
+	case "browser":
+		return prefs.browserOn()
+	case "files", "database":
+		return !a.isRemote()
+	}
+	return true
+}
+
 func (a *App) startRegisteredPane(p *Pane, kind string) {
+	if !a.paneOffered(kind) {
+		return
+	}
 	if binding, ok := paneBindings[kind]; ok {
 		binding.open(a, p)
 	}

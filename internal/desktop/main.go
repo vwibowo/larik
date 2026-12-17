@@ -21,6 +21,20 @@ import (
 
 func Serve() error { return rex.Serve() }
 
+// EnsureServer starts the session server of this machine when none runs.
+func EnsureServer() error {
+	if os.Getenv("LARIK_DESKTOP_DIR") == "" {
+		os.Setenv("LARIK_DESKTOP_DIR", rex.Dir())
+	}
+	return rex.EnsureServer()
+}
+
+// EnsureInfo says where this machine's session server listens, for
+// another machine's Desktop to forward.
+func EnsureInfo(version string) rex.EnsureInfo {
+	return rex.EnsureInfo{Protocol: rex.ProtocolVersion, Socket: rex.SocketPath(), Version: version}
+}
+
 func Run() error {
 	disablePressAndHold()
 	// The state of the sessions lives in the app's data directory, which
@@ -78,6 +92,7 @@ func (a *App) open() {
 		return
 	}
 	a.client, a.hello = client, hello
+	a.adoptLocal(client, hello)
 	a.reset()
 	opts := mygo.WindowOptions{
 		Title:                "Larik Desktop",
@@ -106,7 +121,7 @@ func (a *App) open() {
 	}
 	a.changed()
 	closeControl := a.startControl(win)
-	go a.poll(win, client)
+	a.startPoll(win, client)
 	a.debugHook()
 	win.OnClosed(func() {
 		closeControl()
@@ -118,7 +133,12 @@ func (a *App) open() {
 		a.quitting = true
 		a.endAllClosed()
 		a.detachPanes()
+		if a.pollStop != nil {
+			close(a.pollStop)
+			a.pollStop = nil
+		}
 		a.client.Close()
+		a.closeHosts()
 		a.win = nil
 	})
 }

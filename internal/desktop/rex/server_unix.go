@@ -68,6 +68,32 @@ func hostInfo() HostInfo {
 			}
 		}
 		h.Model = "Linux"
+		if b, err := os.ReadFile("/sys/devices/virtual/dmi/id/product_name"); err == nil {
+			if m := strings.TrimSpace(string(b)); m != "" && !strings.Contains(strings.ToLower(m), "to be filled") {
+				h.Model = m
+			}
+		}
+		if b, err := os.ReadFile("/proc/cpuinfo"); err == nil {
+			for _, l := range strings.Split(string(b), "\n") {
+				k, v, ok := strings.Cut(l, ":")
+				if k = strings.TrimSpace(k); ok && (k == "model name" || k == "Model" && h.Chip == "") {
+					h.Chip = strings.TrimSpace(v)
+					if k == "model name" {
+						break
+					}
+				}
+			}
+		}
+		if b, err := os.ReadFile("/proc/meminfo"); err == nil {
+			for _, l := range strings.Split(string(b), "\n") {
+				if v, ok := strings.CutPrefix(l, "MemTotal:"); ok {
+					if kb, err := strconv.ParseUint(strings.TrimSuffix(strings.TrimSpace(v), " kB"), 10, 64); err == nil {
+						h.Memory = kb << 10
+					}
+					break
+				}
+			}
+		}
 	}
 	if h.Name == "" {
 		h.Name, _ = os.Hostname()

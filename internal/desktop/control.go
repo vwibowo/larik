@@ -212,6 +212,9 @@ func listenControlHandler(path string, handle func(controlRequest) controlRespon
 }
 
 func (a *App) openDatabaseControlled(dir string) error {
+	if !a.paneOffered("database") {
+		return errors.New("the window is showing " + a.currentMachine().Name + "; switch it to " + thisMachine() + " to open a Database pane")
+	}
 	t := a.tab()
 	if t == nil {
 		t = a.newTab(dir)

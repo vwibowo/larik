@@ -204,6 +204,9 @@ func (a *App) controlOpen(request controlRequest) controlResponse {
 	if request.Kind == "browser" && !prefs.browserOn() {
 		return controlResponse{Error: "Browser is disabled in Desktop Settings"}
 	}
+	if !a.paneOffered(request.Kind) {
+		return controlResponse{Error: "the window is showing " + a.currentMachine().Name + ", where " + request.Kind + " panes are not available; switch it to " + thisMachine()}
+	}
 	if request.Run != "" {
 		if request.Kind != "terminal" {
 			return controlResponse{Error: "--run is only for terminal panes"}

@@ -150,11 +150,18 @@ type resumer struct {
 	// known are the agents of knownResumes started again, by directory:
 	// two panes would continue the same conversation.
 	known map[string]bool
+	// isDir tells a directory of the machine the terminals run on.
+	isDir func(string) bool
 }
 
 func (a *App) newResumer() *resumer {
-	r := &resumer{enabled: prefs.resumeAgentsOn(), take: a.takeResume, known: map[string]bool{}}
-	if r.enabled {
+	r := &resumer{enabled: prefs.resumeAgentsOn(), take: a.takeResume, known: map[string]bool{}, isDir: isDir}
+	if a.isRemote() {
+		// Another machine's directories are not here to look at, and
+		// this machine's Larik conversations are not its: its programs
+		// come back from their records only.
+		r.isDir = func(string) bool { return true }
+	} else if r.enabled {
 		r.larik = resumableAgentSessions(config.DataDir())
 		r.exe, _ = os.Executable()
 	}
@@ -171,7 +178,7 @@ func (r *resumer) plan(s *savedNode, startDir string) resumeAction {
 		return resumeAction{}
 	}
 	if agent, ok := r.larik[s.SID]; ok {
-		if r.exe == "" || !isDir(agent.Dir) {
+		if r.exe == "" || !r.dirOK(agent.Dir) {
 			return resumeAction{}
 		}
 		return resumeAction{kind: resumeLarik, argv: []string{r.exe, "-resume", agent.ID}, dir: agent.Dir}
@@ -181,12 +188,12 @@ func (r *resumer) plan(s *savedNode, startDir string) resumeAction {
 		if dir == "" {
 			dir = startDir
 		}
-		if !isDir(dir) {
+		if !r.dirOK(dir) {
 			return resumeAction{}
 		}
 		return resumeAction{kind: resumeProgram, argv: rec.Argv, dir: dir}
 	}
-	if argv := knownResumes[s.Agent]; argv != nil && isDir(s.Dir) && !r.known[s.Agent+"\x00"+s.Dir] {
+	if argv := knownResumes[s.Agent]; argv != nil && r.dirOK(s.Dir) && !r.known[s.Agent+"\x00"+s.Dir] {
 		r.known[s.Agent+"\x00"+s.Dir] = true
 		return resumeAction{kind: resumeProgram, argv: argv, dir: s.Dir}
 	}
@@ -205,6 +212,14 @@ func (a *App) takeResume(sid string) (rex.ResumeRecord, bool) {
 		log.Printf("asking for the resume record of %s: %v", sid, err)
 	}
 	return rec, ok && err == nil
+}
+
+// dirOK tells a directory of the machine the terminals run on.
+func (r *resumer) dirOK(path string) bool {
+	if r.isDir != nil {
+		return r.isDir(path)
+	}
+	return isDir(path)
 }
 
 // isDir tells whether path is a directory.

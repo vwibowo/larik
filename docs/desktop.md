@@ -58,6 +58,20 @@ When a computer restart takes a terminal pane's session, Desktop starts it again
 
 The command runs through your login shell, so your `PATH` finds it, but its arguments are passed as they are and never run as shell code. When the program ends, the pane stays open as your shell. Turn this off in Settings › Terminal › Resume agents after a restart.
 
+## Other machines
+
+Desktop can show the terminals of another machine that has larik installed, reached over SSH. Click the machine name in the title bar to open the machine picker. It lists this computer, the concrete `Host` entries of `~/.ssh/config` (and of the files it `Include`s; patterns and git hosts such as github.com are left out), and machines added with **Add machine…** (an ssh destination such as `me@build-box`, an optional name, and an optional path of larik there). The palette lists them too: type `switch` for **Switch to Machine:** rows.
+
+Picking a machine switches the whole window to it. Desktop saves this machine's layout, then shows the other machine's own tabs as its session server kept them, or one new terminal in its home folder. Switching back is quick: a machine you have reached stays connected in the background, and its programs keep running whichever machine the window shows. Closing Desktop leaves the remote sessions running too, as it does locally; reopening it starts on this computer.
+
+Desktop uses your system `ssh`, so your keys, agent, `ProxyJump` and other settings in `~/.ssh/config` apply. It never asks for a password, so the machine must accept key or agent authentication. It runs `larik desktop remote-ensure` there through your login shell (with `~/.local/bin`, `~/go/bin` and `/usr/local/bin` added to `PATH`), which starts the machine's session server if none runs and reports its socket, then forwards that socket to this computer with `ssh -N -L`. If larik is missing or too old there, the picker shows the command that installs it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/vwibowo/larik/main/scripts/get-larik.sh | sh
+```
+
+Both machines need versions of larik that speak the same Desktop protocol. On another machine the window holds terminals: shells, Larik and other agents, and launchers, with the remote's own environment and home folder. Files and Database panes read this computer's disk, so they are not offered there, and `larik desktop open --database` asks you to switch back first. Browser panes stay available, and paths printed by remote programs are not opened as local files. If the connection drops, the window says so and offers **Reconnect**, which reattaches to the sessions still running there. Undo Close keeps closed panes only until you switch machines.
+
 ## Launchers
 
 Launchers are buttons in the empty pane: a terminal that runs a command, or a browser at a URL. Add global ones under Settings › Workspace › Launchers, or a project's in `.larik/launchers.json`. Keys `1` to `9` in an empty pane open them. The command palette lists them too, as **Launch:** rows. A launcher runs in the focused pane when it is empty, and otherwise in a new pane split beside it.

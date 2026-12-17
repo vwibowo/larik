@@ -24,6 +24,11 @@ func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 						ui.Text(c, "in").FontSize(11.5).TextColor(k.textFaint).Shrink(0)
 						ui.Text(c, shortDir(p.startDir)).FontSize(11.5).TextColor(k.textMuted).
 							SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+						if a.isRemote() {
+							// The folder picker shows this machine's disk.
+							ui.Text(c, "on "+a.currentMachine().Name).FontSize(11.5).TextColor(k.textFaint).Shrink(0)
+							return
+						}
 						change := ui.ButtonBase(c).Padding(0, 3).Role(ui.RoleButton).
 							Label("Change folder").Cursor(ui.CursorPointer).Shrink(0)
 						change.Children(func() {
@@ -35,7 +40,7 @@ func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 					})
 					ui.Column(c).Gap(4).Children(func() {
 						for i, choice := range panePlugins.All() {
-							if choice.Kind == "browser" && !prefs.browserOn() {
+							if !a.paneOffered(choice.Kind) {
 								continue
 							}
 							kind := choice.Kind
@@ -49,7 +54,7 @@ func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 					}
 					var hints []string
 					for _, plugin := range panePlugins.All() {
-						if plugin.Kind == "browser" && !prefs.browserOn() {
+						if !a.paneOffered(plugin.Kind) {
 							continue
 						}
 						label := plugin.Shortcut + " for " + plugin.Name
