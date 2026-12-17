@@ -60,7 +60,8 @@ func CleanupClassic(out io.Writer, apply, forceHost bool) error {
 			fmt.Fprintf(out, "%s classic %s hook\n", action, agent)
 		}
 	}
-	for _, name := range []string{"larik-desktop", "larik-desktop-browser"} {
+	// Skills earlier versions wrote; their commands and binary are gone.
+	for _, name := range []string{"larik-desktop", "larik-desktop-browser", "larik-native-browser", "larik-workspace", "larik-database"} {
 		dir := filepath.Join(home, ".agents", "skills", name)
 		path := filepath.Join(dir, "SKILL.md")
 		data, err := os.ReadFile(path)
@@ -90,25 +91,35 @@ func CleanupClassic(out io.Writer, apply, forceHost bool) error {
 		}
 		fmt.Fprintf(out, "%s classic skill %s\n", action, name)
 	}
-	app := filepath.Join(home, "Applications", "Larik.app")
-	if data, err := os.ReadFile(filepath.Join(app, "Contents", "Info.plist")); err == nil {
+	// Launchers earlier versions installed, known by their bundle IDs.
+	for _, old := range []struct{ name, bundle string }{
+		{"Larik.app", "dev.larik.desktop"},
+		{"larik-desktop.app", "dev.larik.terminal"},
+	} {
+		app := filepath.Join(home, "Applications", old.name)
+		data, err := os.ReadFile(filepath.Join(app, "Contents", "Info.plist"))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			problems = append(problems, err)
+			continue
+		}
 		info, infoErr := os.Lstat(app)
 		launcher, launcherErr := os.ReadFile(filepath.Join(app, "Contents", "MacOS", "larik-desktop"))
-		if infoErr == nil && info.IsDir() && launcherErr == nil && strings.Contains(string(launcher), "desktop") && strings.Contains(string(data), "<string>dev.larik.desktop</string>") {
-			if apply {
-				if err := os.RemoveAll(app); err != nil {
-					problems = append(problems, err)
-				} else {
-					fmt.Fprintf(out, "removed classic launcher %s\n", app)
-				}
-			} else {
-				fmt.Fprintf(out, "found classic launcher %s\n", app)
-			}
-		} else {
+		if infoErr != nil || !info.IsDir() || launcherErr != nil || !strings.Contains(string(launcher), "desktop") || !strings.Contains(string(data), "<string>"+old.bundle+"</string>") {
 			fmt.Fprintf(out, "skipped unverified launcher %s\n", app)
+			continue
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		problems = append(problems, err)
+		if !apply {
+			fmt.Fprintf(out, "found classic launcher %s\n", app)
+			continue
+		}
+		if err := os.RemoveAll(app); err != nil {
+			problems = append(problems, err)
+			continue
+		}
+		fmt.Fprintf(out, "removed classic launcher %s\n", app)
 	}
 	if hostErr != nil {
 		problems = append(problems, fmt.Errorf("classic host: %w", hostErr))

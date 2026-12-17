@@ -125,3 +125,59 @@ func classicHostPathForTest(dataDir string) string {
 	}
 	return filepath.Join(dir, name)
 }
+
+// TestCleanupClassicRemovesControlSkillsAndOldLauncher: the skills and
+// launcher of the version before `larik desktop control` go; the current
+// app and other skills stay.
+func TestCleanupClassicRemovesControlSkillsAndOldLauncher(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	names := []string{"larik-native-browser", "larik-workspace", "larik-database"}
+	for _, name := range append(names, "graphify") {
+		dir := filepath.Join(home, ".agents", "skills", name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: x\n---\n\n<!-- Managed by Larik Desktop. -->\n"), 0o600)
+		_ = os.MkdirAll(filepath.Join(home, ".claude", "skills"), 0o700)
+		if err := os.Symlink(dir, filepath.Join(home, ".claude", "skills", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	launcher := func(name, bundle string) string {
+		app := filepath.Join(home, "Applications", name)
+		_ = os.MkdirAll(filepath.Join(app, "Contents", "MacOS"), 0o700)
+		_ = os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte("<string>"+bundle+"</string>"), 0o600)
+		_ = os.WriteFile(filepath.Join(app, "Contents", "MacOS", "larik-desktop"), []byte("larik desktop"), 0o700)
+		return app
+	}
+	old := launcher("larik-desktop.app", "dev.larik.terminal")
+	current := launcher("Larik Desktop.app", "dev.larik.desktop.panes")
+
+	var report bytes.Buffer
+	if err := CleanupClassic(&report, true, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if _, err := os.Stat(filepath.Join(home, ".agents", "skills", name)); !os.IsNotExist(err) {
+			t.Errorf("%s remains: %v", name, err)
+		}
+		if _, err := os.Lstat(filepath.Join(home, ".claude", "skills", name)); !os.IsNotExist(err) {
+			t.Errorf("%s link remains: %v", name, err)
+		}
+		if !strings.Contains(report.String(), "removed classic skill "+name) {
+			t.Errorf("report misses %s: %s", name, report.String())
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".agents", "skills", "graphify", "SKILL.md")); err != nil {
+		t.Error("another skill was removed")
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Error("old larik-desktop.app remains")
+	}
+	if _, err := os.Stat(current); err != nil {
+		t.Error("current Larik Desktop.app was removed")
+	}
+}
