@@ -132,6 +132,9 @@ type App struct {
 	client                 *rex.Client
 	hello                  rex.Hello
 	err                    string
+	// lost is the machine whose dropped connection put the window back on
+	// this computer: the error banner's Reconnect goes back to it.
+	lost string
 
 	// hosts are the connections to machines, by machine id; current is
 	// the one the window shows, and switching the one it will show once
@@ -429,7 +432,7 @@ func (a *App) attach(p *Pane, cols, rows int) {
 					a.startTerminal(p, cols, rows)
 					return
 				}
-				a.closePane(p, closeExit)
+				a.sessionEnded(p)
 			})
 		},
 	})
@@ -585,7 +588,7 @@ func (a *App) closePane(p *Pane, why closeReason) {
 	t.recent = slices.DeleteFunc(t.recent, func(q *Pane) bool { return q == p })
 	n := p.Node
 	if n.Parent == nil {
-		a.removeTab(t)
+		a.removeTab(t, why)
 		return
 	}
 	parent := n.Parent
@@ -616,7 +619,7 @@ func (a *App) closePane(p *Pane, why closeReason) {
 	a.changed()
 }
 
-func (a *App) removeTab(t *Tab) {
+func (a *App) removeTab(t *Tab, why closeReason) {
 	i := slices.Index(a.tabs, t)
 	if i < 0 {
 		return
@@ -631,6 +634,12 @@ func (a *App) removeTab(t *Tab) {
 	if len(a.tabs) == 0 {
 		a.changed()
 		a.save()
+		// The sessions of another machine ending on their own, as when it
+		// shuts down, put the window back on this computer.
+		if why == closeExit && a.isRemote() && leaveRemote(a) {
+			a.err = "The sessions on " + a.hosts[a.lost].m.Name + " ended."
+			return
+		}
 		if a.win != nil {
 			a.win.Close()
 		}
@@ -656,7 +665,7 @@ func (a *App) closeTab(t *Tab, why closeReason) {
 			go a.client.Kill(p.SID)
 		}
 	}
-	a.removeTab(t)
+	a.removeTab(t, why)
 }
 
 func (a *App) selectTab(i int) {

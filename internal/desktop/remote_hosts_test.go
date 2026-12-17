@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,4 +208,96 @@ func TestValidMachines(t *testing.T) {
 	if len(got) != 2 || got[0].ID != "manual:me@box" || got[0].Name != "me@box" || got[0].LarikPath != "~/bin/larik" || got[1].LarikPath != "" {
 		t.Fatalf("validMachines = %+v", got)
 	}
+}
+
+// onBox starts a window on this machine with one running session, then
+// switches it to "Box", served by dialBox, with a running session there.
+func onBox(t *testing.T, local *rex.Client, dialBox func() (net.Conn, error)) (a *App, box, sidA, sidB string) {
+	t.Helper()
+	old, oldConnect := prefs, connectMachine
+	t.Cleanup(func() { prefs, connectMachine, remoteHome = old, oldConnect, "" })
+	prefs = defaultSettings()
+	prefs.Machines = validMachines([]machine{{Name: "Box", Target: "me@box"}})
+	connectMachine = func(m machine) (*rex.Client, *rex.Tunnel, error) {
+		c, err := rex.ConnectWith(dialBox)
+		return c, nil, err
+	}
+	hello, err := local.Hello()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a = &App{client: local, hello: hello}
+	a.adoptLocal(local, hello)
+	a.newTab(t.TempDir())
+	a.startTerminalCommand(a.tab().Focus, 80, 24, []string{"sh", "-c", "sleep 30"})
+	sidA = a.tab().Focus.SID
+	box = "manual:me@box"
+	a.switchMachine(box)
+	waitFor(t, a, func() bool { return a.current == box }, "switch to Box")
+	a.startTerminalCommand(a.tab().Focus, 80, 24, []string{"sh", "-c", "sleep 30"})
+	sidB = a.tab().Focus.SID
+	if sidA == "" || sidB == "" {
+		t.Fatalf("sessions %q %q", sidA, sidB)
+	}
+	return a, box, sidA, sidB
+}
+
+func waitFor(t *testing.T, a *App, done func() bool, what string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !done() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting to %s (current %q, err %q)", what, a.current, a.err)
+		}
+		time.Sleep(10 * time.Millisecond)
+		a.runPosted()
+	}
+}
+
+// TestRemoteShutdownReturnsToThisComputer: when the other machine shuts
+// down, its sessions ending with it, the window goes back to this
+// computer's panes and says so, rather than closing.
+func TestRemoteShutdownReturnsToThisComputer(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	local, _ := startServerAt(t, filepath.Join(base, "a"))
+	boxServer, dialBox := startServerAt(t, filepath.Join(base, "b"))
+	a, box, sidA, _ := onBox(t, local, dialBox)
+
+	boxServer.Shutdown() // as the machine restarting
+	waitFor(t, a, func() bool { return a.current == localMachine }, "return to this computer")
+	if len(a.tabs) == 0 || !slices.Equal(terminalSIDs(a), []string{sidA}) {
+		t.Fatalf("this computer's panes = %v, want %v", terminalSIDs(a), []string{sidA})
+	}
+	if a.lost != box || !strings.Contains(a.err, "Box") {
+		t.Fatalf("lost %q, banner %q", a.lost, a.err)
+	}
+}
+
+// TestLostConnectionKeepsRemotePanes: when only the connection drops, the
+// window goes back to this computer, and Reconnect brings the other
+// machine's running session back.
+func TestLostConnectionKeepsRemotePanes(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	local, _ := startServerAt(t, filepath.Join(base, "a"))
+	_, dialBox := startServerAt(t, filepath.Join(base, "b"))
+	a, box, sidA, sidB := onBox(t, local, dialBox)
+
+	a.saveNow()                 // as the window's regular save does
+	a.hosts[box].client.Close() // the connection drops; Box runs on
+	waitFor(t, a, func() bool { return a.current == localMachine }, "return to this computer")
+	if !slices.Equal(terminalSIDs(a), []string{sidA}) || a.lost != box || !strings.Contains(a.err, "Lost the connection to Box") {
+		t.Fatalf("panes %v, lost %q, banner %q", terminalSIDs(a), a.lost, a.err)
+	}
+
+	a.reconnect()
+	waitFor(t, a, func() bool { return a.current == box }, "reconnect to Box")
+	if got := terminalSIDs(a); !slices.Equal(got, []string{sidB}) {
+		t.Fatalf("Box's panes after reconnect = %v, want %v", got, []string{sidB})
+	}
+	if a.lost != "" {
+		t.Fatalf("lost still %q", a.lost)
+	}
+	a.hosts[box].client.Close()
 }

@@ -2,9 +2,11 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"larik/internal/desktop/rex"
 )
@@ -189,10 +191,17 @@ func (a *App) watchHost(h *hostConn) {
 			return
 		}
 		h.state, h.err = connLost, "Lost the connection."
+		reason := ""
 		if h.tunnel != nil {
-			if msg := h.tunnel.Err(); msg != "" {
+			if msg := lastErrLine(h.tunnel.Err()); msg != "" {
 				h.err = "Lost the connection: " + msg
+				reason = " (" + msg + ")"
 			}
+		}
+		// Shown, the machine gives the window back to this computer, with
+		// a way back once it can be reached again.
+		if a.current == h.m.ID && a.showLocalMachine() {
+			a.err = "Lost the connection to " + h.m.Name + reason + ". Reconnect to get its panes back."
 		}
 		a.invalidate()
 	})
@@ -202,7 +211,63 @@ func (a *App) watchHost(h *hostConn) {
 // connection was lost, and restores its tabs.
 func (a *App) reconnect() {
 	a.err = ""
-	a.switchMachine(a.current)
+	id := a.current
+	if a.lost != "" {
+		id, a.lost = a.lost, ""
+	}
+	a.switchMachine(id)
+}
+
+// lastErrLine is the last line ssh wrote on its error output.
+func lastErrLine(s string) string {
+	s = strings.TrimSpace(s)
+	return s[strings.LastIndexByte(s, '\n')+1:]
+}
+
+// leaveRemote is showLocalMachine, set at init: removeTab, which the
+// command table reaches, cannot name it without an initialization cycle.
+var leaveRemote func(*App) bool
+
+func init() { leaveRemote = (*App).showLocalMachine }
+
+// showLocalMachine puts the window back on this computer from another
+// machine, which becomes a.lost, and reports whether it could.
+func (a *App) showLocalMachine() bool {
+	local := a.hosts[localMachine]
+	if !a.isRemote() || local == nil || local.state != connReady || a.quitting {
+		return false
+	}
+	from := a.current
+	a.showMachine(local)
+	a.lost = from
+	return true
+}
+
+// sessionEnded closes the pane of a session whose output ended. On another
+// machine the output also ends when the connection to it drops, its
+// session perhaps running on: the pane then stays, kept in that machine's
+// layout for a reconnect, while watchHost puts the window back here.
+func (a *App) sessionEnded(p *Pane) {
+	client := a.client
+	if !a.isRemote() || client == nil {
+		a.closePane(p, closeExit)
+		return
+	}
+	go func() {
+		var err error
+		select {
+		case <-client.Closed():
+			err = errors.New("connection closed")
+		default:
+			_, err = client.List()
+		}
+		a.onMain(func() {
+			if err != nil || p.closed || a.quitting || a.client != client {
+				return
+			}
+			a.closePane(p, closeExit)
+		})
+	}()
 }
 
 // showMachine puts the window on h's machine: the layout of the one shown
@@ -220,7 +285,7 @@ func (a *App) showMachine(h *hostConn) {
 		close(a.pollStop)
 		a.pollStop = nil
 	}
-	a.client, a.hello, a.current = h.client, h.hello, h.m.ID
+	a.client, a.hello, a.current, a.lost = h.client, h.hello, h.m.ID, ""
 	remoteHome = ""
 	if h.m.remote() {
 		remoteHome = h.hello.Host.Home
