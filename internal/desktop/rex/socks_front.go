@@ -18,11 +18,11 @@ import (
 // machine's loopback before ssh forwards them. Addresses rather than names
 // keep dev servers' Host checks happy: they accept any IP address.
 //
-//	localhost                         192.0.2.1
+//	localhost                             192.0.2.1
 //	127.0.0.1, 0.0.0.0, ::ffff:127.0.0.1  192.0.2.4
-//	::1, ::                           192.0.2.6
-//	127.0.0.x (other x)               198.51.100.x
-//	127.0.1.x                         203.0.113.x
+//	::1, ::                               192.0.2.6
+//	127.0.0.x (other x)                   198.51.100.x
+//	127.0.1.x                             203.0.113.x
 //
 // Names under .localhost need none: macOS proxies them, and the other
 // machine resolves them. Other 127.0.0.0/8 addresses are left alone.
