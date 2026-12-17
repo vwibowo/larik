@@ -151,3 +151,26 @@ func TestControlProfilesInitializeWithoutPane(t *testing.T) {
 		t.Fatal("agent profile listing needs a Database pane")
 	}
 }
+
+// TestControlOpenOnRemoteMachineUsesItsFolders: the folder of a pane opened
+// on another machine is a path there, not one on this computer's disk.
+func TestControlOpenOnRemoteMachineUsesItsFolders(t *testing.T) {
+	t.Setenv("LARIK_DESKTOP_DIR", t.TempDir())
+	prefs = defaultSettings()
+	box := machine{ID: "manual:box", Name: "box", Target: "box"}
+	prefs.Machines = []machine{box}
+	a := &App{current: box.ID, hosts: map[string]*hostConn{box.ID: {m: box, state: connReady}}}
+	remoteDir := "/home/nobody-larik-test/project"
+	for _, kind := range []string{"browser", "empty"} {
+		resp := a.controlOpen(controlRequest{Op: "open", Kind: kind, Dir: remoteDir + "/../project/"})
+		if resp.Error != "" {
+			t.Fatalf("open %s on box: %s", kind, resp.Error)
+		}
+		if p, err := a.controlPane(resp.Data.(controlledPane).ID); err != nil || p.startDir != remoteDir {
+			t.Fatalf("open %s on box: folder %q, %v", kind, p.startDir, err)
+		}
+	}
+	if resp := a.controlOpen(controlRequest{Op: "open", Kind: "empty", Dir: "relative/dir"}); resp.Error == "" {
+		t.Fatal("a relative folder on box was accepted")
+	}
+}

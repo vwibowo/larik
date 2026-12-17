@@ -3,6 +3,7 @@ package desktop
 import (
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 	"time"
 
@@ -229,7 +230,7 @@ func (a *App) controlOpen(request controlRequest) controlResponse {
 	if dir == "" {
 		dir = a.currentDir()
 	}
-	dir, err := existingDirectory(dir)
+	dir, err := a.controlDirectory(dir)
 	if err != nil {
 		return controlError(err)
 	}
@@ -270,6 +271,19 @@ func (a *App) controlOpen(request controlRequest) controlResponse {
 		return controlResponse{Error: "could not open pane"}
 	}
 	return controlResponse{Data: paneInfo(p)}
+}
+
+// controlDirectory checks the folder of a pane an agent opens. While the
+// window shows another machine the folder is on that machine, whose disk
+// this process cannot see: it need only be an absolute path there.
+func (a *App) controlDirectory(dir string) (string, error) {
+	if !a.isRemote() {
+		return existingDirectory(dir)
+	}
+	if !path.IsAbs(dir) {
+		return "", fmt.Errorf("the folder %q is not an absolute path on %s", dir, a.currentMachine().Name)
+	}
+	return path.Clean(dir), nil
 }
 
 func (a *App) controlTerminal(request controlRequest) controlResponse {
