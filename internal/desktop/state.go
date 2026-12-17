@@ -155,6 +155,10 @@ type App struct {
 	sidebarWidthDue time.Time
 	sidebarFocused  bool
 	sidebarSearch   string
+	// searchFocus asks the sidebar's search for the keyboard focus, and
+	// windowWidth is the window's width at the last frame.
+	searchFocus bool
+	windowWidth float32
 
 	// focusReq asks the view to give keyboard focus to the pane's useful
 	// input target when it becomes active.
@@ -166,6 +170,7 @@ type App struct {
 	paletteSel   int
 	paletteMode  string
 	hostOpen     bool
+	hostFocus    bool // the popover's current machine takes the focus
 	renaming     *Tab
 	renameText   string
 	renameFocus  bool

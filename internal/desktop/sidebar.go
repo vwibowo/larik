@@ -54,7 +54,19 @@ func (a *App) sidebarView(c *ui.Context, k *colors) {
 		ui.Row(c).FillWidth().Padding(10, 10, 10, 10).Children(func() {
 			search = ui.SearchField(c.Key("sidebar-search"), &a.sidebarSearch).
 				FillWidth().Height(30).Label("Search tabs and panes").Placeholder("Search tabs and panes").
-				OnShortcut(0, ui.KeyEscape, func() { a.sidebarSearch = "" })
+				OnShortcut(0, ui.KeyEscape, func() {
+					// Escape clears the search, and then gives the focus
+					// back to the pane.
+					if a.sidebarSearch != "" {
+						a.sidebarSearch = ""
+					} else if t := a.tab(); t != nil && t.Focus != nil {
+						a.focusReq = t.Focus
+					}
+				})
+			if a.searchFocus {
+				a.searchFocus = false
+				search.Focus()
+			}
 		})
 		query := strings.ToLower(strings.TrimSpace(a.sidebarSearch))
 		selected := ""

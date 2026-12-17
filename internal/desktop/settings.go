@@ -311,6 +311,24 @@ func (a *App) toggleSidebar() {
 	}
 }
 
+// searchPanes shows the sidebar and gives its search the focus; a window
+// too narrow for the sidebar opens the command palette, which finds panes
+// too.
+func (a *App) searchPanes() {
+	if a.windowWidth > 0 && a.windowWidth < sidebarMinRoom {
+		a.openPalette()
+		return
+	}
+	if prefs.SidebarHidden {
+		a.toggleSidebar()
+	}
+	a.searchFocus = true
+	a.focusReq = nil
+	if a.win != nil {
+		a.win.Invalidate()
+	}
+}
+
 func (a *App) setDefaultFontSize(size float32) {
 	prefs.FontSize = min(max(size, 6), 40)
 	a.savePreferences()

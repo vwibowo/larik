@@ -179,18 +179,23 @@ var (
 			a.setFontSize(prefs.FontSize)
 		}
 	}}
-	cmdLight  = command{Title: "Appearance: Light", Run: func(a *App) { a.setAppearance("light") }}
-	cmdDark   = command{Title: "Appearance: Dark", Run: func(a *App) { a.setAppearance("dark") }}
-	cmdSystem = command{Title: "Appearance: System", Run: func(a *App) { a.setAppearance("") }}
-	cmdEndAll = command{Title: "Quit and End All Sessions", Accel: "CmdOrCtrl+Alt+Q", Keys: "⌥⌘Q", Run: func(a *App) { a.quitAndEnd() }}
+	cmdLight       = command{Title: "Appearance: Light", Run: func(a *App) { a.setAppearance("light") }}
+	cmdDark        = command{Title: "Appearance: Dark", Run: func(a *App) { a.setAppearance("dark") }}
+	cmdSystem      = command{Title: "Appearance: System", Run: func(a *App) { a.setAppearance("") }}
+	cmdOpenFolder  = command{Title: "Open Folder…", Accel: "CmdOrCtrl+O", Keys: "⌘O", Other: ctrlShift(ui.KeyO), Run: func(a *App) { a.openFolder() }}
+	cmdSidebar     = command{Title: "Toggle Sidebar", Accel: "CmdOrCtrl+Ctrl+S", Keys: "⌃⌘S", Other: ctrlShift(ui.KeyB), Run: func(a *App) { a.toggleSidebar() }}
+	cmdSearchPanes = command{Title: "Search Tabs and Panes", Accel: "CmdOrCtrl+Shift+F", Keys: "⇧⌘F", Other: ctrlShift(ui.KeyF), Run: func(a *App) { a.searchPanes() }}
+	cmdMachines    = command{Title: "Machines…", Accel: "CmdOrCtrl+Shift+M", Keys: "⇧⌘M", Other: ctrlShift(ui.KeyM), Run: func(a *App) { a.toggleMachines() }}
+	cmdEndAll      = command{Title: "Quit and End All Sessions", Accel: "CmdOrCtrl+Alt+Q", Keys: "⌥⌘Q", Run: func(a *App) { a.quitAndEnd() }}
 )
 
 // paletteCommands are those the command palette lists, before the tabs.
 var paletteCommands = []*command{
-	&cmdNewTab, &cmdSplitRight, &cmdSplitDown, &cmdZoom, &cmdEqualize, &cmdClosePane, &cmdCloseTab, &cmdReopenClosed,
+	&cmdNewTab, &cmdOpenFolder, &cmdSplitRight, &cmdSplitDown, &cmdZoom, &cmdEqualize, &cmdClosePane, &cmdCloseTab, &cmdReopenClosed,
 	&cmdNextTab, &cmdPrevTab, &cmdLatestUnread, &cmdActivity, &cmdRenameTab,
 	&cmdFocusLeft, &cmdFocusRight, &cmdFocusUp, &cmdFocusDown,
 	&cmdGrowLeft, &cmdGrowRight, &cmdGrowUp, &cmdGrowDown,
+	&cmdSidebar, &cmdSearchPanes, &cmdMachines,
 	&cmdBigger, &cmdSmaller, &cmdActualSize, &cmdLight, &cmdDark, &cmdSystem,
 	&cmdSettings,
 	&cmdClearScroll, &cmdRestart, &cmdEndAll,
@@ -307,6 +312,7 @@ func (a *App) menu() *mygo.Menu {
 		appMenu,
 		{Label: "Shell", Submenu: []*mygo.MenuItem{
 			a.newTabMenu,
+			item(&cmdOpenFolder),
 			mygo.Separator(),
 			item(&cmdSplitRight),
 			item(&cmdSplitDown),
@@ -334,6 +340,10 @@ func (a *App) menu() *mygo.Menu {
 			mygo.Separator(),
 			item(&cmdPalette),
 			item(&cmdPalette2),
+			mygo.Separator(),
+			item(&cmdSidebar),
+			item(&cmdSearchPanes),
+			item(&cmdMachines),
 			mygo.Separator(),
 			item(&cmdZoom),
 			item(&cmdEqualize),
@@ -552,7 +562,7 @@ func (a *App) openPalette() {
 // and on Windows, where windows of native UI run no menu shortcuts, those
 // of the commands. The window's shortcuts come before the terminal's keys.
 func (a *App) shortcuts(c *ui.Context) {
-	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.empty && !a.sidebarFocused && !a.paletteOpen && a.renaming == nil {
+	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.empty && !a.sidebarFocused && !a.paletteOpen && !a.hostOpen && a.renaming == nil {
 		p := t.Focus
 		for _, plugin := range panePlugins.All() {
 			if !a.paneOffered(plugin.Kind) {
@@ -562,6 +572,9 @@ func (a *App) shortcuts(c *ui.Context) {
 				kind := plugin.Kind
 				a.later(c, func() { a.startRegisteredPane(p, kind) })
 			}
+		}
+		if c.Shortcut(0, ui.KeyO) && !a.isRemote() {
+			a.later(c, func() { a.chooseEmptyDir(p) })
 		}
 		launchers, _, _ := launchersFor(p.startDir)
 		for i, key := range launcherKeys {

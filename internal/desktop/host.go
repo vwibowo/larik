@@ -62,7 +62,7 @@ func (a *App) hostChip(c *ui.Context, k *colors) {
 			ui.Text(c, sub).FontSize(11.5).TextColor(k.textFaint).SingleLine().Ellipsis("…")
 		})
 	})
-	ui.PopoverBase(c, chip, &a.hostOpen, func(panel ui.Element) {
+	pop := ui.PopoverBase(c, chip, &a.hostOpen, func(panel ui.Element) {
 		panel.Margin(8, 0, 0, 0).Width(320).Padding(14).Radius(14).Background(k.panel).Border(1, k.panelBorder).
 			Shadow(0, 12, 32, 0, k.shadowFocused).Gap(12)
 		// The form adding a machine takes the place of the details, to
@@ -72,7 +72,13 @@ func (a *App) hostChip(c *ui.Context, k *colors) {
 			ui.Divider(c)
 		}
 		a.machinePicker(c, k)
+		if !a.addingMachine {
+			a.machineKeys(c, panel)
+		}
 	})
+	if pop.Dismissed() {
+		a.hostClosed()
+	}
 }
 
 // hostGlyph is the icon of a machine, after what its server said of it.
@@ -199,21 +205,23 @@ func (a *App) machinePicker(c *ui.Context, k *colors) {
 			ui.Icon(c, icon("plus")).Size(14, 14).TextColor(k.textMuted)
 			ui.Text(c, "Add machine…").FontSize(12.5).TextColor(k.textMuted)
 		})
-		ui.Text(c, "Hosts of ~/.ssh/config are listed. Machines are reached with your ssh keys or agent, and need larik installed.").
+		ui.Text(c, "Hosts of ~/.ssh/config are listed. Machines are reached with your ssh keys or agent, and need larik installed. 1\u2060–\u20609 switch · N adds · Esc closes").
 			FontSize(11).TextColor(k.textFaint).LineHeight(1.35)
 		return
 	}
+	// Escape in the form goes back to the list, rather than closing it all.
+	cancel := func() { a.addingMachine, a.hostFocus = false, true }
 	ui.Column(c).Gap(7).Children(func() {
 		ui.TextInput(c.Key("add-machine-target"), &a.addTarget).Placeholder("ssh destination: host or user@host").
-			Label("SSH destination").FillWidth().AutoFocus().OnSubmit(a.addMachine)
-		ui.TextInput(c.Key("add-machine-name"), &a.addName).Placeholder("Name (optional)").Label("Name").FillWidth().OnSubmit(a.addMachine)
-		ui.TextInput(c.Key("add-machine-larik"), &a.addLarik).Placeholder("larik path there (optional)").Label("larik path").FillWidth().OnSubmit(a.addMachine)
+			Label("SSH destination").FillWidth().AutoFocus().OnSubmit(a.addMachine).OnShortcut(0, ui.KeyEscape, cancel)
+		ui.TextInput(c.Key("add-machine-name"), &a.addName).Placeholder("Name (optional)").Label("Name").FillWidth().OnSubmit(a.addMachine).OnShortcut(0, ui.KeyEscape, cancel)
+		ui.TextInput(c.Key("add-machine-larik"), &a.addLarik).Placeholder("larik path there (optional)").Label("larik path").FillWidth().OnSubmit(a.addMachine).OnShortcut(0, ui.KeyEscape, cancel)
 		if a.addErr != "" {
 			ui.Text(c, a.addErr).FontSize(11.5).TextColor(ui.Hex("#ef4444"))
 		}
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 			if ui.Button(c.Key("add-machine-cancel"), "Cancel").Clicked() {
-				a.addingMachine = false
+				cancel()
 			}
 			if ui.Button(c.Key("add-machine-ok"), "Add and Connect").Clicked() {
 				a.addMachine()
@@ -229,7 +237,11 @@ func (a *App) machineRow(c *ui.Context, k *colors, m machine) {
 	}
 	current := m.ID == a.current
 	row := ui.Row(c).Gap(9).Padding(5, 6).Radius(8).AlignItems(ui.Start).Cursor(ui.CursorPointer).
-		Role(ui.RoleButton).Label("Switch to " + m.Name)
+		Role(ui.RoleButton).Label("Switch to " + m.Name).Focusable()
+	if a.hostFocus && m.ID == a.currentMachine().ID {
+		a.hostFocus = false
+		row.Focus()
+	}
 	if current {
 		row.Background(k.panelSel)
 	} else if row.Hovered() {
@@ -369,5 +381,54 @@ func (a *App) forgetMachine(m machine) {
 		if h.tunnel != nil {
 			go h.tunnel.Close()
 		}
+	}
+}
+
+// toggleMachines opens the machine popover with the keyboard focus on the
+// window's machine, or closes it.
+func (a *App) toggleMachines() {
+	if a.hostOpen {
+		a.hostOpen = false
+		a.hostClosed()
+		return
+	}
+	a.paletteOpen, a.renaming = false, nil
+	a.hostOpen, a.hostFocus, a.addingMachine = true, true, false
+	a.focusReq = nil
+	if a.win != nil {
+		a.win.Invalidate()
+	}
+}
+
+// hostClosed gives the focus back to the pane when the popover closes.
+func (a *App) hostClosed() {
+	a.addingMachine, a.hostFocus = false, false
+	if t := a.tab(); t != nil && t.Focus != nil {
+		a.focusReq = t.Focus
+	}
+}
+
+// machineKeys are the popover's keys while it has the focus: 1 to 9 switch
+// to that machine, and N adds one.
+func (a *App) machineKeys(c *ui.Context, panel ui.Element) {
+	for i, m := range a.machines() {
+		if i >= len(launcherKeys) {
+			break
+		}
+		if panel.Shortcut(0, launcherKeys[i]) {
+			id := m.ID
+			a.later(c, func() {
+				a.hostOpen = false
+				a.hostClosed()
+				if id != a.current {
+					a.switchMachine(id)
+				}
+			})
+		}
+	}
+	if panel.Shortcut(0, ui.KeyN) {
+		a.later(c, func() {
+			a.addingMachine, a.addName, a.addTarget, a.addLarik, a.addErr = true, "", "", "", ""
+		})
 	}
 }

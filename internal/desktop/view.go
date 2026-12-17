@@ -35,6 +35,7 @@ func (a *App) view(c *ui.Context) {
 	}
 	c.Root().Background(background)
 	windowWidth, _ := c.Size()
+	a.windowWidth = windowWidth
 	showSidebar := a.sidebarVisible(windowWidth)
 	// The title bar runs the window's width; under it the sidebar, a card
 	// like the panes', sits left of them, the divider in the gap between.
@@ -165,8 +166,12 @@ func (a *App) sidebarToggle(c *ui.Context, k *colors, shown bool, windowWidth fl
 	if narrow {
 		label = "Widen window to show Sidebar"
 	}
+	tip := label
+	if keys := effectiveKeys(&cmdSidebar); keys != "" && !narrow {
+		tip += "  " + keys
+	}
 	b := ui.ButtonBase(c.Key("sidebar-toggle")).Size(30, 30).Center().Radius(7).
-		Role(ui.RoleButton).Label(label).Tooltip(label).Disabled(narrow)
+		Role(ui.RoleButton).Label(label).Tooltip(tip).Disabled(narrow)
 	if b.Hovered() {
 		b.Background(k.hover)
 	}

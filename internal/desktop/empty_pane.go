@@ -30,9 +30,12 @@ func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 							return
 						}
 						change := ui.ButtonBase(c).Padding(0, 3).Role(ui.RoleButton).
-							Label("Change folder").Cursor(ui.CursorPointer).Shrink(0)
+							Label("Change folder").Tooltip("Change folder (O)").Cursor(ui.CursorPointer).Shrink(0)
 						change.Children(func() {
-							ui.Text(c, "Change…").FontSize(11.5).TextColor(k.accent)
+							ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, "Change…").FontSize(11.5).TextColor(k.accent)
+								ui.Text(c, "O").FontSize(10.5).TextColor(k.textFaint)
+							})
 						})
 						if change.Clicked() {
 							a.chooseEmptyDir(p)
@@ -68,6 +71,9 @@ func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 						if n == 1 {
 							hints[len(hints)-1] = "1 for the launcher"
 						}
+					}
+					if !a.isRemote() {
+						hints = append(hints, "O to change folder")
 					}
 					hint := strings.Join(hints, " · ")
 					ui.Text(c, hint).FontSize(11).TextColor(k.textFaint).
@@ -145,29 +151,58 @@ func (a *App) paneChoice(c *ui.Context, k *colors, t *Tab, p *Pane, name, detail
 	}
 }
 
-// chooseEmptyDir opens a native picker without blocking the UI frame.
-func (a *App) chooseEmptyDir(p *Pane) {
-	win := a.win
-	if win == nil || p.closed || !p.empty {
+// chooseFolder asks for a folder of this machine without blocking the UI
+// frame, and hands it to then on the main thread while the window is the
+// same one. A remote machine's window has no picker: it shows this disk.
+func (a *App) chooseFolder(title, start string, then func(dir string)) {
+	if a.isRemote() {
 		return
 	}
-	initialDir := p.startDir
+	askFolder(a, title, start, then)
+}
+
+// askFolder shows the native folder picker; tests replace it.
+var askFolder = func(a *App, title, start string, then func(dir string)) {
+	win := a.win
+	if win == nil {
+		return
+	}
 	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Parent: win, Title: "Choose a folder for the new pane",
-			DefaultPath: initialDir, Directory: true,
-		})
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: title, DefaultPath: start, Directory: true})
 		win.Update(func() {
-			if a.win != win || p.closed || !p.empty {
+			if a.win != win {
 				return
 			}
 			if err != nil {
 				a.err = err.Error()
 			} else if len(paths) > 0 {
-				a.setEmptyDir(p, paths[0])
+				then(paths[0])
 			}
 		})
 	}()
+}
+
+// chooseEmptyDir changes the folder an empty pane opens in.
+func (a *App) chooseEmptyDir(p *Pane) {
+	if p == nil || p.closed || !p.empty {
+		return
+	}
+	a.chooseFolder("Choose a folder for the new pane", p.startDir, func(dir string) { a.setEmptyDir(p, dir) })
+}
+
+// openFolder changes the focused empty pane's folder, or opens a new tab
+// in the folder chosen.
+func (a *App) openFolder() {
+	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.empty {
+		a.chooseEmptyDir(t.Focus)
+		return
+	}
+	a.chooseFolder("Open a folder in a new tab", a.currentDir(), func(dir string) {
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			a.newTab(dir)
+			a.changed()
+		}
+	})
 }
 
 func (a *App) setEmptyDir(p *Pane, dir string) {
