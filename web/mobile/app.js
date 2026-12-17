@@ -119,10 +119,10 @@ import { mount, preload } from './term.js';
   function needsView() {
     const needs = needsYou();
     if (!needs.length) {
-      return `<div class="empty">${EMPTY_ART}<h2>Nothing needs you</h2><p>When an agent asks a question or waits for approval, it shows up here.</p></div>`;
+      return `<div class="empty">${EMPTY_ART}<h2>Nothing needs you</h2><p>When an agent asks a question or waits for approval, it shows up here.</p></div>${notifyHint()}`;
     }
     return `<h1 class="title">Needs you</h1><p class="lede">${needs.length} session${needs.length === 1 ? ' is' : 's are'} waiting on an answer.</p>
-      <div class="list" style="padding-top:16px">${needs.map(card).join('')}</div>`;
+      ${notifyHint()}<div class="list" style="padding-top:16px">${needs.map(card).join('')}</div>`;
   }
 
   function machinesView() {
@@ -138,8 +138,119 @@ import { mount, preload } from './term.js';
     }).join('');
     return `<h1 class="title">Machines</h1><p class="lede">Everything Larik Desktop is connected to.</p>
       <div class="list" style="padding-top:12px">${items}</div>
+      ${notifyCard()}
       <div class="pair-card"><b>Pair another phone or tablet</b>
-        <p style="margin:0;color:var(--ink-2);font-size:15px">In Larik Desktop, choose <b>Pair a Phone</b> from the command palette (⇧⌘P), then open the address it shows on the other device.</p></div>`;
+        <p style="margin:0;color:var(--ink-2);font-size:15px">In Larik Desktop, choose <b>Pair a Phone…</b> in the menu bar icon or the command palette (⇧⌘P), and scan its QR code with the other device.</p></div>`;
+  }
+
+  // --- Notifications (Web Push) ----------------------------------------------
+  // state: hidden (sample data), homescreen (iPhone Safari: install first),
+  // unsupported, blocked (denied in Settings), off or on.
+  const notify = { state: 'hidden', key: '', finished: false, busy: false };
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+  async function refreshNotify() {
+    const was = JSON.stringify(notify);
+    if (src.mode !== 'live' || !src.push) notify.state = 'hidden';
+    else if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      notify.state = ios && !standalone ? 'homescreen' : 'unsupported';
+    } else if (Notification.permission === 'denied') notify.state = 'blocked';
+    else {
+      try {
+        const st = await src.push.status();
+        notify.key = st.key;
+        notify.finished = !!st.finished;
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = await reg?.pushManager.getSubscription();
+        notify.state = st.on && sub && Notification.permission === 'granted' ? 'on' : 'off';
+        // The browser may have replaced the subscription: tell Desktop.
+        if (notify.state === 'on' && sub.endpoint !== st.endpoint) await src.push.save(sub.toJSON(), notify.finished);
+      } catch { notify.state = 'off'; }
+    }
+    if (JSON.stringify(notify) !== was) render(true);
+  }
+
+  const b64bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const sameKey = (a, b) => a && new Uint8Array(a).every((x, i) => x === b[i]) && a.byteLength === b.length;
+
+  async function notifyOn() {
+    // Ask straight from the tap: iOS only asks from one.
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { await refreshNotify(); return; }
+    render(true); // shows it working: subscribing can take seconds
+    const reg = await navigator.serviceWorker.ready;
+    const key = b64bytes(notify.key);
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && !sameKey(sub.options.applicationServerKey, key)) { await sub.unsubscribe(); sub = null; }
+    sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await src.push.save(sub.toJSON(), notify.finished);
+    toast('Notifications on');
+  }
+
+  async function notifyAction(what, checked) {
+    if (notify.busy) return;
+    notify.busy = what;
+    // Not before 'on' asks for permission: that must come straight from the tap.
+    if (what !== 'on') render(true);
+    try {
+      if (what === 'on') await notifyOn();
+      else if (what === 'off') {
+        await src.push.off();
+        const reg = await navigator.serviceWorker.getRegistration();
+        await (await reg?.pushManager.getSubscription())?.unsubscribe();
+        toast('Notifications off');
+      } else if (what === 'test') {
+        await src.push.test();
+        toast('Sent: it should arrive in a moment');
+      } else if (what === 'finished') {
+        notify.finished = checked;
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = await reg?.pushManager.getSubscription();
+        if (sub) await src.push.save(sub.toJSON(), checked);
+      } else if (what === 'hide') {
+        localStorage.setItem('larik.notify-hint', '0');
+        render(true);
+      }
+    } catch (x) {
+      toast(x.message || 'Something went wrong');
+    } finally {
+      notify.busy = false;
+      render(true);
+      refreshNotify();
+    }
+  }
+
+  function notifyText() {
+    switch (notify.state) {
+      case 'homescreen': return 'To get notifications on iPhone, add Larik to your Home Screen: tap Share, then <b>Add to Home Screen</b>, and open Larik from there.';
+      case 'unsupported': return 'This browser can’t show notifications from Larik.';
+      case 'blocked': return 'Notifications are turned off for Larik in this phone’s settings. Turn them on there, then come back.';
+      case 'off': return 'Get a notification when an agent needs you, even with Larik closed.';
+      case 'on': return 'On: this phone gets a notification when an agent needs you.';
+    }
+    return '';
+  }
+
+  function notifyCard() {
+    if (notify.state === 'hidden') return '';
+    let h = `<div class="pair-card notify-card"><b>Notifications</b><p>${notifyText()}</p>`;
+    const busy = what => notify.busy ? ` disabled${notify.busy === what ? ' aria-busy="true"' : ''}` : '';
+    const label = (what, text, doing) => notify.busy === what ? doing : text;
+    if (notify.state === 'off') h += `<button class="btn primary" type="button" data-notify="on"${busy('on')}>${label('on', 'Turn On Notifications', 'Turning On…')}</button>`;
+    if (notify.state === 'on') {
+      h += `<label class="check"><input type="checkbox" data-notify="finished"${notify.finished ? ' checked' : ''}${busy('finished')}> Also when an agent finishes or fails</label>
+        <div class="row-btns"><button class="btn" type="button" data-notify="test"${busy('test')}>${label('test', 'Send a Test', 'Sending…')}</button><button class="btn" type="button" data-notify="off"${busy('off')}>${label('off', 'Turn Off', 'Turning Off…')}</button></div>`;
+    }
+    return h + '</div>';
+  }
+
+  // The Needs you tab offers notifications until they are on or dismissed.
+  function notifyHint() {
+    if (!['off', 'homescreen'].includes(notify.state) || localStorage.getItem('larik.notify-hint') === '0') return '';
+    return `<div class="pair-card notify-card hint"><p>${notifyText()}</p><div class="row-btns">
+      ${notify.state === 'off' ? `<button class="btn primary" type="button" data-notify="on"${notify.busy ? ' disabled' : ''}>${notify.busy === 'on' ? 'Turning On…' : 'Turn On'}</button>` : ''}
+      <button class="btn" type="button" data-notify="hide">Not Now</button></div></div>`;
   }
 
   function pairView() {
@@ -340,6 +451,8 @@ import { mount, preload } from './term.js';
   }
 
   document.addEventListener('click', e => {
+    const nb = e.target.closest('button[data-notify]');
+    if (nb) { notifyAction(nb.dataset.notify); return; }
     const s = e.target.closest('[data-answer]');
     if (s) {
       // Enter takes the highlighted answer of an agent's prompt (yes); Esc declines.
@@ -369,6 +482,9 @@ import { mount, preload } from './term.js';
       return;
     }
     if (e.target.closest('#back')) { goBack(); }
+  });
+  document.addEventListener('change', e => {
+    if (e.target.matches('input[data-notify="finished"]')) notifyAction('finished', e.target.checked);
   });
   document.addEventListener('submit', async e => {
     if (e.target.id === 'pair-form') {
@@ -493,6 +609,10 @@ import { mount, preload } from './term.js';
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
+    // A tapped notification opens its session here.
+    navigator.serviceWorker.addEventListener('message', e => {
+      if (e.data?.type === 'open') location.hash = new URL(e.data.url).hash;
+    });
   }
 
   // Boot: the phone server when one answers, else sample data.
@@ -527,6 +647,9 @@ import { mount, preload } from './term.js';
     off = src.subscribe(onEvent);
     if (!unpaired && route().name === 'pair') location.hash = '#/';
     render(false);
+    if (!unpaired) refreshNotify();
   }
+  // Back from Settings, where notifications may have been allowed.
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && !unpaired && refreshNotify());
   start(takeScanned());
 }

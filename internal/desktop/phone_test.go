@@ -35,7 +35,7 @@ func TestPhonePairingTakesTheCodeOnceAndBurnsAfterWrongTries(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, url := open.Code, open.URL
-	if !strings.HasPrefix(url, "http://") || len(code) != 9 || code[4] != '-' || !strings.HasPrefix(open.Link, url+"/#pair=") {
+	if !strings.HasPrefix(url, "https://") || len(code) != 9 || code[4] != '-' || !strings.HasPrefix(open.Link, url+"/#pair=") {
 		t.Fatalf("pairing shows %q at %q, link %q", code, url, open.Link)
 	}
 	if _, err := s.pair("WRONG-CODE", "x"); err == nil {

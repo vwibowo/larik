@@ -7,5 +7,5 @@ import "embed"
 
 // FS holds the app's files.
 //
-//go:embed index.html styles.css app.js api.js mock.js term.js sw.js manifest.json icon.svg icon-*.png icons fonts vendor
+//go:embed index.html setup.html styles.css app.js api.js mock.js term.js sw.js manifest.json icon.svg icon-*.png icons fonts vendor
 var FS embed.FS

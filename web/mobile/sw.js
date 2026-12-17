@@ -1,6 +1,6 @@
-// Caches the app shell so the PWA installs and opens without a network.
-// Session data will come from the server later and is never cached here.
-const CACHE = 'larik-mobile-v7';
+// Caches the app shell so the PWA installs and opens without a network, and
+// shows the notifications Larik Desktop pushes. Session data is never cached.
+const CACHE = 'larik-mobile-v9';
 const ICONS = ['larik', 'laptop', 'server', 'mac-studio', 'monitor', 'square-terminal', 'terminal', 'check',
   'chevron-down', 'x', 'layout-grid', 'circle-dot', 'activity', 'rotate-ccw', 'unplug', 'maximize-2', 'minimize-2'].map(n => `icons/${n}.svg`);
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'api.js', 'mock.js', 'manifest.json', 'icon.svg', 'icon-180.png',
@@ -33,4 +33,30 @@ self.addEventListener('fetch', e => {
     }
     return res;
   }).catch(() => caches.match(req).then(r => r || caches.match('index.html'))));
+});
+
+// A push from Larik Desktop (internal/desktop/phone_push.go): a program that
+// waits on the user, or finished. One notification per session: a newer one
+// replaces it.
+self.addEventListener('push', e => {
+  let n = {};
+  try { n = e.data ? e.data.json() : {}; } catch {}
+  const url = new URL(n.sid ? `./#/pane/${encodeURIComponent(n.machine || '')}/${n.sid}` : './#/', self.registration.scope).href;
+  e.waitUntil(self.registration.showNotification(n.title || 'Larik', {
+    body: n.body || '', tag: n.sid || 'larik', renotify: true, icon: 'icon-192.png', data: { url },
+  }));
+});
+
+// Tapping it opens the session: in the open app, or in a new window.
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = e.notification.data?.url || self.registration.scope;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const c = list[0];
+    if (c) {
+      c.postMessage({ type: 'open', url });
+      return c.focus();
+    }
+    return self.clients.openWindow(url);
+  }));
 });

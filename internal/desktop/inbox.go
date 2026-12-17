@@ -131,11 +131,12 @@ func (a *App) noteSessionStatus(h *hostConn, was, in rex.SessionInfo) {
 		default:
 			continue
 		}
+		title, body := sessionNote(in, rec, h.hello.Host.Home)
+		if h.m.remote() {
+			title += " on " + h.m.Name
+		}
+		a.pushPane(h.m.ID, in.ID, title, body, string(rec.State), false, in.LastInput)
 		if a.shouldNotifySession(in, rec) {
-			title, body := sessionNote(in, rec, h.hello.Host.Home)
-			if h.m.remote() {
-				title += " on " + h.m.Name
-			}
 			showNotification(title, body)
 		}
 	}

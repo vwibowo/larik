@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a090d">
+<title>Set up this phone · Larik</title>
+<link rel="icon" href="icon.svg">
+<!-- Served over plain HTTP, before the phone trusts Larik's certificate:
+     it installs that, and so is all in this one file. -->
+<style>
+  :root { --bg:#0a090d; --card:#141218; --line:#26222d; --ink:#eeeaf4; --ink-2:#a39dae; --accent:#ff6ac1; --ok:#5fd38d; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 -apple-system, system-ui, sans-serif;
+    padding: max(28px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom)); }
+  main { max-width: 520px; margin: 0 auto; }
+  header { display:flex; gap:12px; align-items:center; margin-bottom:22px; }
+  header img { width:44px; height:44px; border-radius:11px; }
+  h1 { font-size:22px; margin:0; letter-spacing:-.01em; }
+  header p { margin:0; color:var(--ink-2); font-size:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin-bottom:14px; }
+  .status { display:flex; gap:10px; align-items:center; font-weight:600; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--ink-2); flex:none; }
+  .ok .dot { background:var(--ok); }
+  .no .dot { background:var(--accent); }
+  ol { margin:0; padding-left:22px; }
+  li { margin:0 0 12px; }
+  li:last-child { margin-bottom:0; }
+  b { color:var(--ink); }
+  .muted { color:var(--ink-2); font-size:14px; }
+  .btn { display:block; width:100%; text-align:center; padding:13px 16px; border-radius:12px; font:inherit; font-weight:600;
+    text-decoration:none; border:1px solid var(--line); background:#1d1a22; color:var(--ink); margin-top:12px; cursor:pointer; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#1a0b14; }
+  [hidden] { display:none !important; }
+  details summary { cursor:pointer; color:var(--ink-2); font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.svg" alt="">
+    <div><h1>Set up this phone</h1><p>for Larik Desktop</p></div>
+  </header>
+
+  <div class="card status" id="status"><span class="dot"></span><span id="status-text">Checking this phone…</span></div>
+
+  <section class="card" id="trusted" hidden>
+    <p style="margin-top:0">This phone trusts Larik Desktop’s certificate. Scan the pairing QR code in Larik Desktop’s window, or open Larik and type the code.</p>
+    <a class="btn primary" id="open">Open Larik</a>
+  </section>
+
+  <section id="install" hidden>
+    <div class="card">
+      <p style="margin-top:0">Larik Desktop encrypts the connection with a certificate of its own. Install it once, and this phone trusts Larik with no warnings.</p>
+      <ol id="steps-ios" hidden>
+        <li>Download the certificate, and choose <b>Allow</b>.
+          <a class="btn primary" href="/larik-ca.crt">Download certificate</a></li>
+        <li>Open <b>Settings</b>, tap <b>Profile Downloaded</b> near the top, then <b>Install</b>.</li>
+        <li>In <b>Settings › General › About › Certificate Trust Settings</b>, turn on <b>Larik Desktop on …</b> (your computer’s name).</li>
+        <li>Come back here: this page checks again.</li>
+      </ol>
+      <ol id="steps-android" hidden>
+        <li>Download the certificate.
+          <a class="btn primary" href="/larik-ca.crt">Download certificate</a></li>
+        <li>Open <b>Settings</b> and search for <b>CA certificate</b> (under Security › Encryption &amp; credentials › Install a certificate). Choose <b>Install anyway</b>, then <b>larik-ca.crt</b> from Downloads.</li>
+        <li>Come back here: this page checks again.</li>
+      </ol>
+      <ol id="steps-other" hidden>
+        <li>Download the certificate.
+          <a class="btn primary" href="/larik-ca.crt">Download certificate</a></li>
+        <li>Add it to the device’s trusted root certificates (on a Mac, open it in Keychain Access and set it to Always Trust).</li>
+        <li>Come back here and check again.</li>
+      </ol>
+      <button class="btn" id="check">Check again</button>
+    </div>
+    <details class="card">
+      <summary>Is this safe?</summary>
+      <p class="muted">The certificate can only vouch for addresses on local networks and <b>.local</b> names, never for websites on the internet, so even someone who stole it could not pretend to be your bank. Install it only from your own computer’s Larik Desktop. To check it is, compare its SHA-256 fingerprint in the phone’s settings with the one Larik Desktop shows. Remove it any time in the same settings.</p>
+    </details>
+  </section>
+</main>
+<script>
+  const https = `https://${location.host}/`;
+  document.getElementById('open').href = https;
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua);
+  document.getElementById(ios ? 'steps-ios' : android ? 'steps-android' : 'steps-other').hidden = false;
+
+  // The phone trusts the certificate when an https request gets through.
+  async function check() {
+    const status = document.getElementById('status'), text = document.getElementById('status-text');
+    let ok = false;
+    try {
+      await fetch(https + 'api/ping', { mode: 'no-cors', cache: 'no-store' });
+      ok = true;
+    } catch {}
+    status.className = 'card status ' + (ok ? 'ok' : 'no');
+    text.textContent = ok ? 'Ready: this phone trusts Larik Desktop' : 'This phone does not trust Larik Desktop yet';
+    document.getElementById('trusted').hidden = !ok;
+    document.getElementById('install').hidden = ok;
+  }
+  document.getElementById('check').addEventListener('click', check);
+  // Back from Settings: check again.
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && check());
+  check();
+</script>
+</body>
+</html>

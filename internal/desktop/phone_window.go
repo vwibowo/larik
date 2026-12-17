@@ -11,17 +11,22 @@ import (
 )
 
 // The pairing window shows a QR code a phone scans to pair at once, and the
-// short code to type for one that can't scan. It opens from the tray, the
+// short code to type for one that can't scan. A phone's first time, it
+// shows instead the QR code of the setup page, which installs Larik's
+// certificate so that the phone trusts the server. It opens from the tray, the
 // command palette and `larik desktop phone pair`, and says when a phone
 // paired.
 
 // pairWindow is the open pairing window and what it shows.
 type pairWindow struct {
-	win    *mygo.Window
-	info   pairing
-	qr     *ui.Bitmap
-	paired string // the name of the phone that paired, once one did
-	err    string
+	win  *mygo.Window
+	info pairing
+	qr   *ui.Bitmap
+	// setupQR is the setup page's QR code, shown while setup is on.
+	setupQR *ui.Bitmap
+	setup   bool
+	paired  string // the name of the phone that paired, once one did
+	err     string
 }
 
 // qrImage draws text as a QR code, one pixel a module, with the quiet zone
@@ -62,8 +67,8 @@ func (a *App) showPairWindow() error {
 	if err := a.newPairing(p); err != nil {
 		return err
 	}
-	opts := mygo.WindowOptions{Title: "Pair a Phone", Width: 380, Height: 600,
-		MinWidth: 380, MinHeight: 600, MaxWidth: 380, MaxHeight: 600,
+	opts := mygo.WindowOptions{Title: "Pair a Phone", Width: 380, Height: 640,
+		MinWidth: 380, MinHeight: 640, MaxWidth: 380, MaxHeight: 640,
 		DisableFullScreen: true, Hidden: true, Content: ui.View(a.pairView)}
 	w := mygo.NewWindow(opts)
 	p.win = w
@@ -93,7 +98,12 @@ func (a *App) newPairing(p *pairWindow) error {
 		a.phone.closePairing()
 		return err
 	}
-	p.info, p.qr, p.paired, p.err = info, ui.NewBitmap(img).Pixelated(), "", ""
+	setup, err := qrImage(info.Setup)
+	if err != nil {
+		a.phone.closePairing()
+		return err
+	}
+	p.info, p.qr, p.setupQR, p.paired, p.err = info, ui.NewBitmap(img).Pixelated(), ui.NewBitmap(setup).Pixelated(), "", ""
 	return nil
 }
 
@@ -127,6 +137,10 @@ func (a *App) pairView(c *ui.Context) {
 			}
 			return
 		}
+		if p.setup {
+			a.pairSetupView(c, p)
+			return
+		}
 		ui.Text(c, "Pair a Phone").FontSize(17).Bold()
 		ui.Text(c, "Scan this with your phone’s camera. It opens Larik and pairs, with nothing to type.").
 			FontSize(12.5).TextColor(t.TextMuted).MaxWidth(300).LineHeight(1.4)
@@ -136,9 +150,11 @@ func (a *App) pairView(c *ui.Context) {
 		})
 		ui.Text(c, "Can’t scan? Open "+p.info.URL+" and enter").FontSize(12).TextColor(t.TextMuted)
 		ui.Text(c, p.info.Code).FontSize(22).Bold()
-		ui.Text(c, "Same network only. Works once, until "+p.info.Expires.Format("15:04")+
-			". Not encrypted for now: others on this network could read the connection.").
+		ui.Text(c, "Same network only. Works once, until "+p.info.Expires.Format("15:04")+".").
 			FontSize(11).TextColor(t.TextMuted).MaxWidth(300).LineHeight(1.35)
+		if ui.Button(c.Key("pair-setup"), "First Time on This Phone?").Clicked() {
+			p.setup = true
+		}
 		if p.err != "" {
 			ui.Text(c, p.err).FontSize(11.5).TextColor(t.Danger)
 		}
@@ -157,4 +173,22 @@ func (a *App) pairView(c *ui.Context) {
 			p.err = "This code has expired. Choose New Code."
 		}
 	})
+}
+
+// pairSetupView shows the setup page's QR code: a phone's first time, it
+// installs Larik's certificate there, then scans the pairing code.
+func (a *App) pairSetupView(c *ui.Context, p *pairWindow) {
+	t := c.Theme()
+	ui.Text(c, "Set Up a Phone").FontSize(17).Bold()
+	ui.Text(c, "Once per phone: scan this to install Larik’s certificate, so the phone trusts Larik Desktop’s encrypted connection. Then come back and scan the pairing code.").
+		FontSize(12.5).TextColor(t.TextMuted).MaxWidth(300).LineHeight(1.4)
+	ui.Column(c).Background(ui.Hex("#ffffff")).Radius(14).Padding(10).Children(func() {
+		ui.Image(c, p.setupQR).Size(200, 200)
+	})
+	ui.Text(c, "Or open "+p.info.Setup).FontSize(12).TextColor(t.TextMuted)
+	ui.Text(c, "Certificate SHA-256, as the phone’s settings show it:").FontSize(11).TextColor(t.TextMuted)
+	ui.Text(c, p.info.Fingerprint).FontSize(10).TextColor(t.TextMuted).MaxWidth(320).LineHeight(1.35)
+	if ui.Button(c.Key("pair-setup-back"), "Back to Pairing").Clicked() {
+		p.setup = false
+	}
 }

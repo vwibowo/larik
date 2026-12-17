@@ -202,10 +202,13 @@ func (a *App) alert(p *Pane, rec rex.ProgramStatus) {
 		p.attention = true
 		p.attentionAt = time.Now()
 	}
+	title, body := agentNote(p, rec)
+	// Paired phones have their own rule: the person may have walked away
+	// from a window that still has focus.
+	a.pushPane(a.current, p.SID, title, body, string(rec.State), seen, p.info.LastInput)
 	if !a.shouldNotify(p, rec, seen) {
 		return
 	}
-	title, body := agentNote(p, rec)
 	showNotification(title, body)
 }
 

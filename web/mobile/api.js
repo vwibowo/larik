@@ -6,6 +6,7 @@
 //   GET  /api/term    one session's terminal: snapshot, then output (SSE, base64)
 //   POST /api/input   keystrokes for a session
 //   POST /api/pair    a pairing code from Desktop's screen → a cookie
+//   GET|POST|DELETE /api/push, POST /api/push/test   this phone's notifications
 (() => {
   const H = { 'X-Larik': '1' };
   let state = { machines: [] };
@@ -139,5 +140,22 @@
       if (r.ok) take(await r.json());
     },
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
+    // push turns this phone's notifications on and off (Web Push).
+    push: {
+      async status() {
+        const r = await fetch('api/push', { cache: 'no-store' });
+        if (!r.ok) throw new Error('Could not read notification settings');
+        return r.json();
+      },
+      save: (sub, finished) => call('POST', 'api/push', { ...sub, finished }),
+      off: () => call('DELETE', 'api/push'),
+      test: () => call('POST', 'api/push/test'),
+    },
   };
+
+  async function call(method, url, body) {
+    const r = await fetch(url, { method, headers: { ...H, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Request failed (${r.status})`);
+  }
 })();

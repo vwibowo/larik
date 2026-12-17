@@ -38,8 +38,9 @@ import (
 // phone sends either and gets a token in a cookie. Only the token's
 // hash is kept, in phones.json; `larik desktop phone revoke` ends it.
 //
-// It serves plain HTTP on the local network for now: the token and the
-// terminals' output cross the network unencrypted.
+// It speaks HTTPS with a certificate of Larik's own CA (phone_tls.go). Plain
+// HTTP on the same port serves only the setup page, where a phone installs
+// that CA, and sends the rest to HTTPS.
 
 // phoneAddr is where the phone server listens.
 func phoneAddr() string {
@@ -66,6 +67,10 @@ type pairedPhone struct {
 	Hash     string    `json:"hash"` // sha256 of the token, hex
 	Paired   time.Time `json:"paired"`
 	LastSeen time.Time `json:"lastSeen,omitzero"`
+	// Push is where the phone gets notifications, when it turned them on.
+	Push *pushSub `json:"push,omitempty"`
+	// Notifications tells, in list's copies, that Push is set.
+	Notifications bool `json:"notifications,omitempty"`
 }
 
 // phoneServer is the server and what it keeps.
@@ -82,6 +87,8 @@ type phoneServer struct {
 	fails    int
 	saved    time.Time // when lastSeen was saved last
 	srv      *http.Server
+	tls      *phoneTLS
+	push     pushState
 	addr     string
 	inputs   map[string]*phoneInput
 }
@@ -183,6 +190,9 @@ type pairing struct {
 	URL     string    // the server, to open
 	Link    string    // the URL with the secret, for the QR code
 	Expires time.Time // when both stop working
+	// Setup is the plain-HTTP page that installs Larik's CA on a phone, and
+	// Fingerprint the CA's, to compare with what the phone shows.
+	Setup, Fingerprint string
 }
 
 // openPairing starts the server if it is off and opens a pairing: a code to
@@ -196,8 +206,10 @@ func (s *phoneServer) openPairing() (pairing, error) {
 	s.code, s.link, s.expiry, s.fails = newPairCode(), randomToken(24), time.Now().Add(pairCodeLife), 0
 	url := phoneURL(s.addr)
 	// The secret goes in the fragment, which a browser never sends to a
-	// server nor in a Referer: the app reads it and posts it.
-	return pairing{Code: s.code[:4] + "-" + s.code[4:], URL: url, Link: url + "/#pair=" + s.link, Expires: s.expiry}, nil
+	// server nor in a Referer: the app reads it and posts it. It is only
+	// ever in an https address.
+	return pairing{Code: s.code[:4] + "-" + s.code[4:], URL: url, Link: url + "/#pair=" + s.link, Expires: s.expiry,
+		Setup: "http://" + strings.TrimPrefix(url, "https://") + "/setup", Fingerprint: s.tls.fingerprint()}, nil
 }
 
 func (s *phoneServer) closePairing() {
@@ -268,6 +280,7 @@ func (s *phoneServer) list() []pairedPhone {
 	out := make([]pairedPhone, len(s.phones))
 	for i, p := range s.phones {
 		p.Hash = ""
+		p.Notifications, p.Push = p.Push != nil, nil
 		out[i] = p
 	}
 	return out
@@ -280,12 +293,23 @@ func (s *phoneServer) start() error {
 	if s.srv != nil {
 		return nil
 	}
+	if s.tls == nil {
+		t, err := loadPhoneTLS()
+		if err != nil {
+			return err
+		}
+		s.tls = t
+	}
+	if _, err := s.tls.certificate(phoneIPs()); err != nil {
+		return fmt.Errorf("the phone server's certificate: %w", err)
+	}
 	ln, err := net.Listen("tcp", phoneAddr())
 	if err != nil {
 		return fmt.Errorf("the phone server could not listen on %s: %w", phoneAddr(), err)
 	}
 	s.addr = ln.Addr().String()
-	srv := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: s.secureHandler(), ReadHeaderTimeout: 10 * time.Second}
+	ln = newSniffListener(ln, s.tls.config())
 	s.srv = srv
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -316,7 +340,7 @@ func phoneURL(addr string) string {
 	if ip := lanIP(); ip != "" {
 		host = ip
 	}
-	return "http://" + net.JoinHostPort(host, port)
+	return "https://" + net.JoinHostPort(host, port)
 }
 
 // lanIP is this computer's address on a private network, IPv4 first.
@@ -361,11 +385,68 @@ func (s *phoneServer) handler() http.Handler {
 		}
 		static.ServeHTTP(w, r)
 	})
+	mux.HandleFunc("GET /api/ping", func(w http.ResponseWriter, r *http.Request) {
+		// The setup page asks this, cross-origin, to learn that the phone
+		// trusts the certificate now; it says nothing else.
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /api/pair", s.handlePair)
 	mux.HandleFunc("GET /api/state", s.auth(s.handleState))
 	mux.HandleFunc("GET /api/events", s.auth(s.handleEvents))
 	mux.HandleFunc("GET /api/term", s.auth(s.handleTerm))
 	mux.HandleFunc("POST /api/input", s.auth(s.handleInput))
+	mux.HandleFunc("GET /api/push", s.auth(s.handlePushGet))
+	mux.HandleFunc("POST /api/push", s.auth(s.handlePushSet))
+	mux.HandleFunc("DELETE /api/push", s.auth(s.handlePushDelete))
+	mux.HandleFunc("POST /api/push/test", s.auth(s.handlePushTest))
+	return headers(mux)
+}
+
+// secureHandler serves the app over TLS only. Over plain HTTP it serves the
+// setup page and the CA's certificate, and sends the rest to HTTPS.
+func (s *phoneServer) secureHandler() http.Handler {
+	app := s.handler()
+	setup := s.setupHandler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS != nil {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+			app.ServeHTTP(w, r)
+			return
+		}
+		setup.ServeHTTP(w, r)
+	})
+}
+
+func (s *phoneServer) setupHandler() http.Handler {
+	var files fs.FS = mobile.FS
+	if dir := os.Getenv("LARIK_PHONE_WEB"); dir != "" {
+		files = os.DirFS(dir)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /setup", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFileFS(w, r, files, "setup.html")
+	})
+	mux.HandleFunc("GET /icon.svg", func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, files, "icon.svg") })
+	mux.HandleFunc("GET /larik-ca.crt", func(w http.ResponseWriter, r *http.Request) {
+		// This content type has iOS offer the certificate as a profile and
+		// Android as a CA certificate to install.
+		w.Header().Set("Content-Type", "application/x-x509-ca-cert")
+		w.Header().Set("Content-Disposition", `attachment; filename="larik-ca.crt"`)
+		_, _ = w.Write(s.tls.ca.Raw)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			jsonError(w, http.StatusForbidden, "use https")
+			return
+		}
+		if r.URL.Path == "/" {
+			http.Redirect(w, r, "/setup", http.StatusFound)
+			return
+		}
+		http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusFound)
+	})
 	return headers(mux)
 }
 
