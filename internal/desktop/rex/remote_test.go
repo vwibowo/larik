@@ -77,6 +77,17 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func TestTunnelArgsIncludeLoopbackBrowserProxy(t *testing.T) {
+	args := tunnelArgs("build-box", "/tmp/local.sock", "/tmp/remote.sock", 43127)
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "-D 127.0.0.1:43127") {
+		t.Fatalf("SOCKS forward missing: %v", args)
+	}
+	if !strings.Contains(joined, "-L /tmp/local.sock:/tmp/remote.sock") {
+		t.Fatalf("session socket forward missing: %v", args)
+	}
+}
+
 const fakeSSH = `#!/bin/sh
 case " $* " in
 *" -N "*)

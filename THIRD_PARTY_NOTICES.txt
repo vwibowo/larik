@@ -1,7 +1,7 @@
 Larik is built from the third-party software listed below. Each entry
 reproduces that software's license and, where it has one, its NOTICE file.
 
-================ Go go1.27.3 (golang.org) ================
+================ Go go1.27.5 (golang.org) ================
 
 Copyright 2009 The Go Authors.
 

@@ -20,6 +20,11 @@ func runDesktop(args []string) error {
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "doctor":
+			if len(args) != 1 {
+				return fmt.Errorf("usage: larik desktop doctor")
+			}
+			return desktop.PrintDoctor(os.Stdout)
 		case "control":
 			return runDesktopControl(args[1:])
 		case "remote-ensure":
@@ -63,7 +68,7 @@ func runDesktop(args []string) error {
 	install := fs.Bool("install", false, "install the Larik Desktop launcher")
 	uninstall := fs.Bool("uninstall", false, "remove the Larik Desktop launcher")
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "Usage: larik desktop [--foreground | --install | --uninstall]\n       larik desktop open --database [dir]\n       larik desktop cleanup-classic [--apply [--force-host]]")
+		fmt.Fprintln(fs.Output(), "Usage: larik desktop [--foreground | --install | --uninstall]\n       larik desktop doctor\n       larik desktop open --database [dir]\n       larik desktop cleanup-classic [--apply [--force-host]]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -94,10 +99,12 @@ func runDesktop(args []string) error {
 	}
 	if *install {
 		where, err := desktop.Install(exe)
-		if err == nil {
-			fmt.Printf("installed %s, which runs %s\n", where, exe)
+		if err != nil {
+			return err
 		}
-		return err
+		fmt.Printf("installed %s, which runs %s\n", where, exe)
+		_ = desktop.PrintDoctor(os.Stdout)
+		return nil
 	}
 	if *foreground {
 		return desktop.Run()

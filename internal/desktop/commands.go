@@ -211,6 +211,9 @@ var paletteCommands = []*command{
 var commands = append(slices.Clone(paletteCommands), &cmdPalette, &cmdPalette2, &cmdClear)
 
 func init() {
+	for _, cmd := range commands {
+		macPresetAccels[cmd] = cmd.Accel
+	}
 	if runtime.GOOS == "darwin" {
 		return
 	}
@@ -256,7 +259,7 @@ func (s shortcut) String() string {
 		key = map[ui.Key]string{
 			ui.KeyEnter: "Enter", ui.KeyPageUp: "PageUp", ui.KeyPageDown: "PageDown",
 			ui.KeyLeft: "Left", ui.KeyRight: "Right", ui.KeyUp: "Up", ui.KeyDown: "Down",
-			ui.KeyEqual: "=", ui.KeyMinus: "-", ui.KeySlash: "/",
+			ui.KeyEqual: "=", ui.KeyMinus: "-", ui.KeySlash: "/", ui.KeyComma: ",",
 		}[k]
 	}
 	return strings.Join(append(parts, key), "+")
@@ -609,8 +612,8 @@ func (a *App) shortcuts(c *ui.Context) {
 			if len(a.menuCommands[cmd]) > 0 {
 				continue
 			}
-			if acc := prefs.Shortcuts[cmd.Title]; acc != "" {
-				if mods, key, ok := parseCustomShortcut(acc); ok && c.Shortcut(mods, key) {
+			if acc := effectiveAccel(cmd); acc != "" && (prefs.KeyboardPreset != "" || prefs.Shortcuts[cmd.Title] != "") {
+				if mods, key, ok := parsePresetShortcut(acc); ok && c.Shortcut(mods, key) {
 					a.later(c, func() { cmd.Run(a) })
 				}
 			}
@@ -626,6 +629,10 @@ func (a *App) shortcuts(c *ui.Context) {
 		}
 		if acc := prefs.Shortcuts[cmd.Title]; acc != "" {
 			if mods, key, ok := parseCustomShortcut(acc); ok && c.Shortcut(mods, key) {
+				a.later(c, func() { cmd.Run(a) })
+			}
+		} else if prefs.KeyboardPreset != "" {
+			if mods, key, ok := parsePresetShortcut(effectiveAccel(cmd)); ok && c.Shortcut(mods, key) {
 				a.later(c, func() { cmd.Run(a) })
 			}
 		} else if cmd.Other != (shortcut{}) && c.Shortcut(cmd.Other.Mods, cmd.Other.Key) {

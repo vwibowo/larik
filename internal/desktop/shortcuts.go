@@ -9,11 +9,12 @@ import (
 )
 
 var shortcutCommandList = func() []*command { return nil }
+var macPresetAccels = map[*command]string{}
 
 func init() { shortcutCommandList = func() []*command { return commands } }
 
-// Custom bindings use a platform-neutral primary modifier; menu accelerators
-// and Windows' UI key handler both read this same representation.
+// Custom bindings use CmdOrCtrl for the platform's primary modifier and
+// explicit names for Control, Super, and Alt when chosen separately.
 func shortcutKey(k ui.Key) string {
 	switch {
 	case k >= ui.KeyA && k <= ui.KeyZ:
@@ -25,18 +26,18 @@ func shortcutKey(k ui.Key) string {
 	}
 	return map[ui.Key]string{ui.KeyComma: ",", ui.KeyEqual: "=", ui.KeyMinus: "-", ui.KeyPeriod: ".", ui.KeySlash: "/", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
 		ui.KeyLeft: "Left", ui.KeyRight: "Right", ui.KeyUp: "Up", ui.KeyDown: "Down",
-		ui.KeyEnter: "Enter", ui.KeyPageUp: "PageUp", ui.KeyPageDown: "PageDown"}[k]
+		ui.KeyEnter: "Enter", ui.KeyTab: "Tab", ui.KeyPageUp: "PageUp", ui.KeyPageDown: "PageDown"}[k]
 }
 
 func capturedShortcut(mods ui.Modifiers, key ui.Key) (string, error) {
 	primary := ui.Ctrl
 	if runtime.GOOS == "darwin" {
-		primary = ui.Cmd
+		primary = ui.Super
 	}
-	if mods&primary == 0 {
-		return "", fmt.Errorf("Hold %s with a key", map[bool]string{true: "Command", false: "Control"}[runtime.GOOS == "darwin"])
+	if mods&(ui.Ctrl|ui.Super|ui.Alt) == 0 {
+		return "", fmt.Errorf("Hold Control, %s, or %s with a key", map[bool]string{true: "Command", false: "Super"}[runtime.GOOS == "darwin"], map[bool]string{true: "Option", false: "Alt"}[runtime.GOOS == "darwin"])
 	}
-	if mods & ^(primary|ui.Shift|ui.Alt) != 0 {
+	if mods & ^(ui.Ctrl|ui.Super|ui.Shift|ui.Alt) != 0 {
 		return "", fmt.Errorf("Unsupported modifier combination")
 	}
 	k := shortcutKey(key)
@@ -46,7 +47,17 @@ func capturedShortcut(mods ui.Modifiers, key ui.Key) (string, error) {
 	if (k == "Q" || k == "H" || k == "M") && mods == primary {
 		return "", fmt.Errorf("This key is reserved by the operating system")
 	}
-	parts := []string{"CmdOrCtrl"}
+	var parts []string
+	if mods&primary != 0 {
+		parts = append(parts, "CmdOrCtrl")
+		mods &^= primary
+	}
+	if mods&ui.Ctrl != 0 {
+		parts = append(parts, "Ctrl")
+	}
+	if mods&ui.Super != 0 {
+		parts = append(parts, "Super")
+	}
 	if mods&ui.Alt != 0 {
 		parts = append(parts, "Alt")
 	}
@@ -74,24 +85,30 @@ func reservedBrowserShortcut(acc string) bool {
 }
 
 func shortcutID(acc string) string {
-	acc = strings.Replace(acc, "CmdOrCtrl+", "Primary+", 1)
-	if runtime.GOOS == "darwin" {
-		return strings.Replace(acc, "Cmd+", "Primary+", 1)
+	if mods, key, ok := parseCustomShortcut(acc); ok {
+		return fmt.Sprintf("%d:%d", mods, key)
 	}
-	return strings.Replace(acc, "Ctrl+", "Primary+", 1)
+	return acc
 }
 
 func parseCustomShortcut(acc string) (ui.Modifiers, ui.Key, bool) {
 	parts := strings.Split(acc, "+")
-	if len(parts) < 2 || parts[0] != "CmdOrCtrl" {
+	if len(parts) < 2 {
 		return 0, 0, false
 	}
-	mods := ui.Ctrl
-	if runtime.GOOS == "darwin" {
-		mods = ui.Cmd
-	}
-	for _, part := range parts[1 : len(parts)-1] {
+	var mods ui.Modifiers
+	for _, part := range parts[:len(parts)-1] {
 		switch part {
+		case "CmdOrCtrl", "Cmd":
+			if runtime.GOOS == "darwin" {
+				mods |= ui.Super
+			} else {
+				mods |= ui.Ctrl
+			}
+		case "Ctrl":
+			mods |= ui.Ctrl
+		case "Super":
+			mods |= ui.Super
 		case "Alt":
 			mods |= ui.Alt
 		case "Shift":
@@ -101,7 +118,7 @@ func parseCustomShortcut(acc string) (ui.Modifiers, ui.Key, bool) {
 		}
 	}
 	k := parts[len(parts)-1]
-	for _, candidate := range []ui.Key{ui.KeyComma, ui.KeyEqual, ui.KeyMinus, ui.KeyPeriod, ui.KeySlash, ui.KeyBracketLeft, ui.KeyBracketRight, ui.KeyLeft, ui.KeyRight, ui.KeyUp, ui.KeyDown, ui.KeyEnter, ui.KeyPageUp, ui.KeyPageDown} {
+	for _, candidate := range []ui.Key{ui.KeyComma, ui.KeyEqual, ui.KeyMinus, ui.KeyPeriod, ui.KeySlash, ui.KeyBracketLeft, ui.KeyBracketRight, ui.KeyLeft, ui.KeyRight, ui.KeyUp, ui.KeyDown, ui.KeyEnter, ui.KeyTab, ui.KeyPageUp, ui.KeyPageDown} {
 		if shortcutKey(candidate) == k {
 			return mods, candidate, true
 		}
@@ -118,6 +135,10 @@ func parseCustomShortcut(acc string) (ui.Modifiers, ui.Key, bool) {
 		}
 	}
 	return 0, 0, false
+}
+
+func parsePresetShortcut(acc string) (ui.Modifiers, ui.Key, bool) {
+	return parseCustomShortcut(acc)
 }
 
 func validatedShortcuts(saved map[string]string) map[string]string {
@@ -149,9 +170,6 @@ func validatedShortcuts(saved map[string]string) map[string]string {
 				continue
 			}
 			otherAcc := out[other.Title]
-			if otherAcc == "" {
-				otherAcc = other.Accel
-			}
 			if otherAcc != "" && shortcutID(otherAcc) == shortcutID(acc) {
 				bad[cmd.Title] = true
 				break
@@ -171,34 +189,83 @@ func effectiveAccel(cmd *command) string {
 	if acc := prefs.Shortcuts[cmd.Title]; acc != "" {
 		return acc
 	}
+	acc := presetAccel(cmd)
+	if acc != "" {
+		for title, custom := range prefs.Shortcuts {
+			if title != cmd.Title && shortcutID(custom) == shortcutID(acc) {
+				return ""
+			}
+		}
+	}
+	return acc
+}
+
+func presetAccel(cmd *command) string {
+	if prefs.KeyboardPreset == "windows" {
+		switch cmd {
+		case &cmdNextTab:
+			return "Ctrl+Tab"
+		case &cmdPrevTab:
+			return "Ctrl+Shift+Tab"
+		}
+	}
+	if prefs.KeyboardPreset == "mac" {
+		return macPresetAccels[cmd]
+	}
+	if prefs.KeyboardPreset == "linux" && runtime.GOOS == "darwin" {
+		if cmd.Other != (shortcut{}) {
+			return cmd.Other.String()
+		}
+		return ""
+	}
 	return cmd.Accel
 }
 
 func effectiveKeys(cmd *command) string {
-	if acc := prefs.Shortcuts[cmd.Title]; acc != "" {
-		return shortcutLabel(acc)
+	if effectiveAccel(cmd) == "" {
+		return ""
+	}
+	if prefs.KeyboardPreset != "" || prefs.Shortcuts[cmd.Title] != "" {
+		return shortcutLabel(effectiveAccel(cmd))
 	}
 	return cmd.Keys
 }
 
 func shortcutLabel(acc string) string {
 	if runtime.GOOS != "darwin" {
-		return strings.Replace(acc, "CmdOrCtrl+", "Ctrl+", 1)
+		acc = strings.Replace(acc, "CmdOrCtrl+", "Ctrl+", 1)
+		return strings.Replace(acc, "Cmd+", "Ctrl+", 1)
 	}
 	parts := strings.Split(acc, "+")
 	if len(parts) < 2 {
 		return acc
 	}
-	label := ""
-	for _, part := range parts[1 : len(parts)-1] {
+	var ctrl, alt, shift, cmd bool
+	for _, part := range parts[:len(parts)-1] {
 		switch part {
+		case "Ctrl":
+			ctrl = true
 		case "Alt":
-			label += "⌥"
+			alt = true
 		case "Shift":
-			label += "⇧"
+			shift = true
+		case "Cmd", "CmdOrCtrl", "Super":
+			cmd = true
 		}
 	}
-	label += "⌘"
+	label := ""
+	if ctrl {
+		label += "⌃"
+	}
+	if alt {
+		label += "⌥"
+	}
+	if shift {
+		label += "⇧"
+	}
+	if cmd {
+		label += "⌘"
+	}
 	key := parts[len(parts)-1]
 	if glyph := map[string]string{"Left": "←", "Right": "→", "Up": "↑", "Down": "↓", "Enter": "↩", "PageUp": "⇞", "PageDown": "⇟"}[key]; glyph != "" {
 		key = glyph
@@ -208,7 +275,7 @@ func shortcutLabel(acc string) string {
 
 func (a *App) shortcutConflict(target *command, acc string) string {
 	for _, cmd := range shortcutCommandList() {
-		if cmd != target && shortcutID(effectiveAccel(cmd)) == shortcutID(acc) {
+		if cmd != target && prefs.Shortcuts[cmd.Title] != "" && shortcutID(prefs.Shortcuts[cmd.Title]) == shortcutID(acc) {
 			return cmd.Title
 		}
 	}

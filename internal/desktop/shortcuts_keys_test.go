@@ -7,6 +7,43 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestShortcutModifierCapture(t *testing.T) {
+	for _, tc := range []struct {
+		mods ui.Modifiers
+		key  ui.Key
+		want string
+	}{
+		{ui.Alt, ui.KeyJ, "Alt+J"},
+		{ui.Alt | ui.Shift, ui.KeyK, "Alt+Shift+K"},
+		{ui.Super, ui.KeyJ, map[bool]string{true: "CmdOrCtrl+J", false: "Super+J"}[runtime.GOOS == "darwin"]},
+	} {
+		acc, err := capturedShortcut(tc.mods, tc.key)
+		if err != nil || acc != tc.want {
+			t.Fatalf("capture %v: %q, %v; want %q", tc.mods, acc, err, tc.want)
+		}
+		mods, key, ok := parseCustomShortcut(acc)
+		if !ok || mods != tc.mods || key != tc.key {
+			t.Fatalf("parse %q: %v, %v, %v", acc, mods, key, ok)
+		}
+	}
+}
+
+func TestShortcutRecorderAcceptsAlt(t *testing.T) {
+	sidebarTestPrefs(t)
+	a := &App{}
+	tt := ui.NewTester(a.settingsView, 920, 630)
+	if err := tt.Click("Keyboard Shortcuts"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Change shortcut for New Tab"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Alt|ui.Shift, ui.KeyJ)
+	if got := prefs.Shortcuts["New Tab"]; got != "Alt+Shift+J" {
+		t.Fatalf("recorded %q", got)
+	}
+}
+
 // stubFolder answers the folder picker with dir, and counts the asks.
 func stubFolder(t *testing.T, dir string) *int {
 	t.Helper()

@@ -1,9 +1,12 @@
 package desktop
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -87,10 +90,23 @@ func (a *App) addBrowserTab(p *Pane, saved savedBrowserTab, selectNew bool) *bro
 		b.SelectTab(len(b.Tabs) - 1)
 	}
 	if a.win == nil || !mygo.WebViewAvailable() {
-		tab.ErrorText = "The system webview is unavailable. Install WebKitGTK (Linux) or WebView2 (Windows), then restart Larik."
+		tab.ErrorText = webViewUnavailableText("Browser")
 		return tab
 	}
 	opts := mygo.WebViewOptions{URL: saved.URL, Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsEnabled, SessionState: saved.State}}
+	if runtime.GOOS == "darwin" && a.isRemote() {
+		h := a.hosts[a.current]
+		if h == nil || h.tunnel == nil || h.tunnel.ProxyPort == 0 {
+			tab.ErrorText = "The browser proxy for this machine is unavailable. Reconnect to the machine."
+			return tab
+		}
+		session := remoteBrowserSession(h.m.Target)
+		if err := session.SetSOCKSProxy("127.0.0.1", strconv.Itoa(h.tunnel.ProxyPort)); err != nil {
+			tab.ErrorText = "Cannot route this Browser pane through " + h.m.Name + ": " + err.Error()
+			return tab
+		}
+		opts.Page.Session = session
+	}
 	v, err := a.win.NewWebView(opts)
 	if err != nil {
 		tab.ErrorText = err.Error()
@@ -98,6 +114,22 @@ func (a *App) addBrowserTab(p *Pane, saved savedBrowserTab, selectNew bool) *bro
 	}
 	a.bindBrowserView(p, tab, v)
 	return tab
+}
+
+func remoteBrowserSession(target string) *mygo.Session {
+	name := fmt.Sprintf("larik-remote-%x", sha256.Sum256([]byte(target)))
+	return mygo.NewSession(name)
+}
+
+func webViewUnavailableText(feature string) string {
+	switch runtime.GOOS {
+	case "linux":
+		return feature + " needs the WebKitGTK 4.1 API (libwebkit2gtk-4.1.so.0; 4.0 is also supported). On Arch/Omarchy, install it with: sudo pacman -S webkit2gtk-4.1. WebKitGTK 6.0 does not provide this library. Restart Larik after installing."
+	case "windows":
+		return feature + " needs the Microsoft Edge WebView2 Runtime. Install it, then restart Larik."
+	default:
+		return "The system webview is unavailable. Restart Larik."
+	}
 }
 
 func (a *App) bindBrowserView(p *Pane, tab *browserTab, v *mygo.WebView) {

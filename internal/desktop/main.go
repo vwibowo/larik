@@ -43,6 +43,8 @@ func Run() error {
 		os.Setenv("LARIK_DESKTOP_DIR", rex.Dir())
 	}
 	registerFonts()
+	_, settingsErr := os.Stat(settingsPath())
+	firstLaunch := os.IsNotExist(settingsErr)
 	loadSettings()
 	a := &App{}
 	mygo.App.OnWindowCreated(func(w *mygo.Window) {
@@ -54,6 +56,18 @@ func Run() error {
 	mygo.App.WhenReady(func() {
 		a.open()
 		a.startTray()
+		if firstLaunch && a.win != nil && runtime.GOOS == "linux" {
+			checks := DoctorChecks()
+			title, detail := doctorOnboardingMessage(checks)
+			if _, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Title: title,
+				Message: "Larik Desktop checked its Linux runtime libraries.", Detail: detail,
+				Buttons: []string{"Continue"}}); err != nil {
+				log.Printf("Desktop doctor onboarding: %v", err)
+			}
+			if err := saveSettings(); err != nil {
+				log.Printf("save Desktop doctor onboarding state: %v", err)
+			}
+		}
 	})
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
 		if !hasVisibleWindows && a.win == nil {

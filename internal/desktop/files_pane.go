@@ -174,7 +174,10 @@ func (a *App) selectFile(p *Pane, path string, dir bool) {
 				return
 			}
 			if preview.Pdf {
-				if a.win != nil {
+				if a.win != nil && !mygo.WebViewAvailable() {
+					preview.Loading = false
+					preview.Note = webViewUnavailableText("PDF preview")
+				} else if a.win != nil {
 					web, err := a.win.NewWebView(mygo.WebViewOptions{Page: mygo.PageOptions{Untrusted: true}})
 					if err == nil {
 						preview.Web = web

@@ -482,7 +482,21 @@ func (a *App) clearBrowserData(kind mygo.SiteData) {
 			Detail:  "You may be signed out of websites. Open pages may need to be reloaded.",
 			Buttons: []string{"Cancel", "Clear"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1}})
 		return err == nil && res.Button == 1, err
-	}, mygo.DefaultSession().ClearData)
+	}, func(kind mygo.SiteData) error {
+		if err := mygo.DefaultSession().ClearData(kind); err != nil {
+			return err
+		}
+		if runtime.GOOS == "darwin" {
+			for _, machine := range a.machines() {
+				if machine.remote() {
+					if err := remoteBrowserSession(machine.Target).ClearData(kind); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		a.settingsError = err.Error()
 		return
@@ -562,7 +576,22 @@ func (a *App) agentSettings(c *ui.Context) {
 
 func (a *App) shortcutSettings(c *ui.Context) {
 	settingsGroup(c, "Commands", func() {
-		settingsRow(c, "Search shortcuts", "Choose a command, then press a Command or Control key combination.", func() {
+		settingsRow(c, "Keyboard preset", "Use the same shortcut layout when switching machines. Custom shortcuts take precedence.", func() {
+			labels := map[string]string{"": "System default", "mac": "macOS", "linux": "Linux", "windows": "Windows"}
+			choice := labels[prefs.KeyboardPreset]
+			if ui.Select(c.Key("keyboard-preset"), &choice, []string{"System default", "macOS", "Linux", "Windows"}).Width(160).Changed() {
+				for id, label := range labels {
+					if label == choice {
+						prefs.KeyboardPreset = id
+						break
+					}
+				}
+				a.refreshMenuShortcuts()
+				a.savePreferences()
+			}
+		})
+		settingsDivider(c)
+		settingsRow(c, "Search shortcuts", "Choose a command, then press Control, Super, or Alt with a key (Command or Option on macOS).", func() {
 			ui.SearchField(c.Key("shortcut-search"), &a.settingsShortcutSearch).Width(220).Placeholder("Search commands")
 		})
 		settingsDivider(c)

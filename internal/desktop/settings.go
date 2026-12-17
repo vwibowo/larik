@@ -52,6 +52,7 @@ type settings struct {
 	DatabasePageSize    int               `json:"databasePageSize"`
 	DatabaseShowBrowser bool              `json:"databaseShowBrowser"`
 	Shortcuts           map[string]string `json:"shortcuts,omitempty"`
+	KeyboardPreset      string            `json:"keyboardPreset,omitempty"`
 	// Launchers are the user's own buttons of the empty pane.
 	Launchers []launcher `json:"launchers,omitempty"`
 	// Machines are the other machines the user added by hand, and
@@ -167,6 +168,11 @@ func decodeSettings(b []byte) (settings, error) {
 		p.DownloadFolder = ""
 	}
 	p.Shortcuts = validatedShortcuts(p.Shortcuts)
+	switch p.KeyboardPreset {
+	case "", "mac", "linux", "windows":
+	default:
+		p.KeyboardPreset = ""
+	}
 	p.Machines = validMachines(p.Machines)
 	return p, nil
 }

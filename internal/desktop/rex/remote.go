@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -59,10 +60,14 @@ func ensureArgs(target, larik string) ([]string, error) {
 
 // tunnelArgs is the ssh command line that forwards local to the socket
 // remote on target, until it is killed.
-func tunnelArgs(target, local, remote string) []string {
-	return []string{"-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+func tunnelArgs(target, local, remote string, proxyPort ...int) []string {
+	args := []string{"-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
 		"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "StreamLocalBindUnlink=yes",
-		"-L", local + ":" + remote, "--", target}
+		"-L", local + ":" + remote}
+	if len(proxyPort) > 0 && proxyPort[0] > 0 {
+		args = append(args, "-D", fmt.Sprintf("127.0.0.1:%d", proxyPort[0]))
+	}
+	return append(args, "--", target)
 }
 
 // remoteSocketPath is where the socket forwarded from target is, on this
@@ -106,6 +111,8 @@ type Tunnel struct {
 	Target string
 	Local  string
 	Info   EnsureInfo
+	// ProxyPort is the Mac loopback SOCKS5 port that exits through Target.
+	ProxyPort int
 
 	cmd    *exec.Cmd
 	stderr *lockedBuffer
@@ -180,7 +187,15 @@ func ConnectRemote(ctx context.Context, target, larik string) (*Client, *Tunnel,
 	}
 	os.Remove(local)
 	t := &Tunnel{Target: target, Local: local, Info: info, stderr: &lockedBuffer{}, done: make(chan struct{})}
-	t.cmd = exec.Command(sshCommand, tunnelArgs(target, local, info.Socket)...)
+	if runtime.GOOS == "darwin" {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return nil, nil, fmt.Errorf("allocate remote browser proxy: %w", err)
+		}
+		t.ProxyPort = listener.Addr().(*net.TCPAddr).Port
+		listener.Close()
+	}
+	t.cmd = exec.Command(sshCommand, tunnelArgs(target, local, info.Socket, t.ProxyPort)...)
 	t.cmd.Stdin, t.cmd.Stdout, t.cmd.Stderr = nil, nil, t.stderr
 	if err := t.cmd.Start(); err != nil {
 		return nil, nil, err
