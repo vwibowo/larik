@@ -158,6 +158,11 @@ type App struct {
 	sidebarWidthDue time.Time
 	sidebarFocused  bool
 	sidebarSearch   string
+	// sidebarSections is whether each section of the sidebar is open, by
+	// name, and sidebarNeedsOnly leaves the sidebar with what needs the
+	// user.
+	sidebarSections  map[string]*bool
+	sidebarNeedsOnly bool
 	// searchFocus asks the sidebar's search for the keyboard focus, and
 	// windowWidth is the window's width at the last frame.
 	searchFocus bool
