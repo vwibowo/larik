@@ -140,6 +140,10 @@ type App struct {
 	current   string
 	switching string
 	pollStop  chan struct{}
+	// pendingJump is the pane an inbox row asked for, shown once the
+	// window shows its machine; tray is the menu bar's icon.
+	pendingJump *trayItem
+	tray        *trayState
 	// The picker's form adding a machine.
 	addingMachine                        bool
 	addName, addTarget, addLarik, addErr string
@@ -875,12 +879,15 @@ func sshHost(args []string) string {
 
 // shortDir shows a directory as shells do, from ~, and only its last
 // parts when it is deep.
-func shortDir(d string) string {
+func shortDir(d string) string { return shortDirIn(d, homeDir()) }
+
+// shortDirIn is shortDir on a machine whose home is home.
+func shortDirIn(d, home string) string {
 	if d == "" {
 		return ""
 	}
 	sep := string(filepath.Separator)
-	if home := homeDir(); home != "" {
+	if home != "" {
 		if samePath(d, home) {
 			return "~"
 		}

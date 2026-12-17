@@ -78,7 +78,15 @@ func (p *Pane) agentWorking() bool {
 // waitingText is what a blocked pane waits for, in a line.
 func (p *Pane) waitingText() string {
 	r, ok := p.agentStatus()
-	if !ok || r.State != ps.Blocked {
+	if !ok {
+		return ""
+	}
+	return waitingFor(r)
+}
+
+// waitingFor is what a blocked program waits for, in a line.
+func waitingFor(r rex.ProgramStatus) string {
+	if r.State != ps.Blocked {
 		return ""
 	}
 	if r.Msg != "" {
@@ -228,14 +236,17 @@ func (a *App) shouldNotify(p *Pane, rec rex.ProgramStatus, seen bool) bool {
 }
 
 // agentName is what to call the program that reported.
-func agentName(p *Pane, rec rex.ProgramStatus) string {
+func agentName(p *Pane, rec rex.ProgramStatus) string { return statusAgentName(p.info, rec) }
+
+// statusAgentName is what to call the program of a session that reported.
+func statusAgentName(info rex.SessionInfo, rec rex.ProgramStatus) string {
 	if rec.App != "" {
 		if n := programOf(rec.App).Name; n != "" && n != rec.App {
 			return n
 		}
 		return strings.ToUpper(rec.App[:1]) + rec.App[1:]
 	}
-	if n := programOf(p.info.Program).Name; n != "" && !programOf(p.info.Program).Shell {
+	if n := programOf(info.Program).Name; n != "" && !programOf(info.Program).Shell {
 		return n
 	}
 	return "An agent"
@@ -243,10 +254,16 @@ func agentName(p *Pane, rec rex.ProgramStatus) string {
 
 // agentNote is a notification's title and text for a record.
 func agentNote(p *Pane, rec rex.ProgramStatus) (title, body string) {
-	name := agentName(p, rec)
+	return sessionNote(p.info, rec, homeDir())
+}
+
+// sessionNote is a notification's title and text for a record of a
+// session, on a machine whose home is home.
+func sessionNote(info rex.SessionInfo, rec rex.ProgramStatus, home string) (title, body string) {
+	name := statusAgentName(info, rec)
 	switch rec.State {
 	case ps.Blocked:
-		title, body = name+" needs you", p.waitingText()
+		title, body = name+" needs you", waitingFor(rec)
 	case ps.Error:
 		title, body = name+" hit an error", rec.Msg
 	default:
@@ -255,7 +272,7 @@ func agentNote(p *Pane, rec rex.ProgramStatus) (title, body string) {
 	if body == "" && rec.Title != "" {
 		body = rec.Title
 	}
-	if dir := shortDir(p.info.Dir); dir != "" {
+	if dir := shortDirIn(info.Dir, home); dir != "" {
 		if body != "" {
 			body += " · "
 		}
@@ -289,6 +306,7 @@ func (a *App) attentionCount() int {
 
 // syncBadge shows the count of panes that need the user on the Dock icon.
 func (a *App) syncBadge() {
+	a.syncTray()
 	n := a.attentionCount()
 	if n == a.badge || a.win == nil {
 		return

@@ -480,19 +480,62 @@ func (a *App) restartFocused() {
 	a.changed()
 }
 
+// quitAndEnd ends this machine's sessions and quits. Other machines'
+// sessions run on: their window is the one to end them from.
 func (a *App) quitAndEnd() {
+	c := a.client
+	if h := a.hosts[localMachine]; h.ready() {
+		c = h.client
+	} else if a.isRemote() {
+		c = nil
+	}
 	a.quitting = true
-	for _, t := range a.tabs {
-		for _, p := range t.panes() {
-			p.closed = true
+	if !a.isRemote() {
+		for _, t := range a.tabs {
+			for _, p := range t.panes() {
+				p.closed = true
+			}
 		}
 	}
-	c := a.client
 	go func() {
-		c.Shutdown()
+		if c != nil {
+			c.Shutdown()
+		}
 		mygo.App.Quit()
 	}()
 }
+
+// confirmQuitAndEnd asks before ending this machine's sessions, from the
+// tray, where the window's Quit and End command is out of sight.
+func (a *App) confirmQuitAndEnd() {
+	n := 0
+	if h := a.hosts[localMachine]; h.ready() {
+		if infos, err := h.client.List(); err == nil {
+			for _, in := range infos {
+				if !in.Exited {
+					n++
+				}
+			}
+		}
+	}
+	msg := "End the terminal sessions on " + thisMachine() + " and quit?"
+	if n == 1 {
+		msg = "End the terminal session on " + thisMachine() + " and quit?"
+	} else if n > 1 {
+		msg = fmt.Sprintf("End %d terminal sessions on %s and quit?", n, thisMachine())
+	}
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Type: mygo.MessageWarning, Title: "Quit and End Sessions",
+		Message: msg, Detail: "Their programs stop, and running agents are interrupted. Other machines keep their sessions.",
+		Buttons: []string{"End Sessions and Quit", "Cancel"}, DefaultButton: 1, CancelButton: 1, DestructiveButtons: []int{0}})
+	if err != nil || res.Button != 0 {
+		return
+	}
+	a.quitAndEnd()
+}
+
+// quitDesktop quits the app, the tray included; every machine's sessions
+// run on.
+func (a *App) quitDesktop() { mygo.App.Quit() }
 
 // The modes of the command palette.
 const (

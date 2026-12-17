@@ -53,8 +53,11 @@ type settings struct {
 	Launchers []launcher `json:"launchers,omitempty"`
 	// Machines are the other machines the user added by hand, and
 	// HiddenHosts the hosts of ~/.ssh/config left out of the picker.
-	Machines    []machine `json:"machines,omitempty"`
-	HiddenHosts []string  `json:"hiddenHosts,omitempty"`
+	Machines []machine `json:"machines,omitempty"`
+	// TrayHidden leaves Desktop's icon out of the menu bar: closing the
+	// window then ends the app as before, its sessions running on.
+	TrayHidden  bool     `json:"trayHidden,omitempty"`
+	HiddenHosts []string `json:"hiddenHosts,omitempty"`
 }
 
 const defaultFontSize = 11.6

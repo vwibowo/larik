@@ -51,14 +51,18 @@ func Run() error {
 		}
 	})
 	mygo.App.SetMenu(a.menu())
-	mygo.App.WhenReady(a.open)
+	mygo.App.WhenReady(func() {
+		a.open()
+		a.startTray()
+	})
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
 		if !hasVisibleWindows && a.win == nil {
 			a.open()
 		}
 	})
 	mygo.App.OnWindowAllClosed(func() {
-		if runtime.GOOS != "darwin" {
+		// With the tray, Desktop lives on in it; Quit ends it.
+		if runtime.GOOS != "darwin" && !(trayOn() && a.tray != nil) {
 			mygo.App.Quit()
 		}
 	})
@@ -69,31 +73,58 @@ func Run() error {
 			a.sidebarWidthDue = time.Time{}
 		}
 	})
+	mygo.App.OnQuit(func() {
+		// ssh forwarding would outlive the app; the sessions run on.
+		a.quitting = true
+		a.closeHosts()
+		a.stopTray()
+	})
+	appRunning = true
 	return mygo.App.Run()
 }
 
-// open opens the window, with the tabs the server kept.
+// open opens the window, with the tabs the server kept: on the machine
+// it showed last while that one is still connected, else on this one.
 func (a *App) open() {
-	client, err := rex.Connect()
-	if err != nil {
-		log.Print(err)
-		mygo.Dialog.Error("Larik Desktop could not start its session server", err.Error())
-		mygo.App.Quit()
+	if a.win != nil {
+		a.win.Show()
+		a.win.Focus()
 		return
 	}
-	hello, err := client.Hello()
-	if err == nil {
-		client, hello, err = transitionLegacyDesktop(client, hello)
+	h := a.hosts[a.current]
+	if !h.ready() {
+		h = a.hosts[localMachine]
 	}
-	if err != nil {
-		log.Print(err)
-		mygo.Dialog.Error("Larik Desktop could not prepare its state", err.Error())
-		mygo.App.Quit()
-		return
+	if !h.ready() {
+		client, err := rex.Connect()
+		if err != nil {
+			log.Print(err)
+			mygo.Dialog.Error("Larik Desktop could not start its session server", err.Error())
+			mygo.App.Quit()
+			return
+		}
+		hello, err := client.Hello()
+		if err == nil {
+			client, hello, err = transitionLegacyDesktop(client, hello)
+		}
+		if err != nil {
+			log.Print(err)
+			mygo.Dialog.Error("Larik Desktop could not prepare its state", err.Error())
+			mygo.App.Quit()
+			return
+		}
+		a.adoptLocal(client, hello)
+		h = a.hosts[localMachine]
 	}
-	a.client, a.hello = client, hello
-	a.adoptLocal(client, hello)
+	a.client, a.hello, a.current = h.client, h.hello, h.m.ID
+	remoteHome = ""
+	if h.m.remote() {
+		remoteHome = h.hello.Host.Home
+	}
 	a.reset()
+	if runtime.GOOS == "darwin" {
+		mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
+	}
 	opts := mygo.WindowOptions{
 		Title:                "Larik Desktop",
 		Width:                1000,
@@ -116,12 +147,17 @@ func (a *App) open() {
 	win := mygo.NewWindow(opts)
 	a.win = win
 	if !a.restore() {
-		cwd, _ := os.Getwd()
-		a.newTab(cwd)
+		dir := homeDir()
+		if !h.m.remote() {
+			dir, _ = os.Getwd()
+		}
+		a.newTab(dir)
 	}
+	a.handOff(h)
+	a.jumpPending()
 	a.changed()
 	closeControl := a.startControl(win)
-	a.startPoll(win, client)
+	a.startPoll(win, h.client)
 	a.debugHook()
 	win.OnClosed(func() {
 		closeControl()
@@ -137,9 +173,20 @@ func (a *App) open() {
 			close(a.pollStop)
 			a.pollStop = nil
 		}
-		a.client.Close()
-		a.closeHosts()
 		a.win = nil
+		if !trayOn() || a.tray == nil {
+			a.closeHosts()
+			return
+		}
+		// Desktop lives on in the tray, still connected to every machine,
+		// watching their sessions.
+		a.tabs, a.active, a.quitting = nil, 0, false
+		a.badge = 0
+		mygo.App.SetBadgeCount(0)
+		if runtime.GOOS == "darwin" {
+			mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+		}
+		a.syncTray()
 	})
 }
 

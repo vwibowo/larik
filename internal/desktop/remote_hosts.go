@@ -29,6 +29,7 @@ type hostConn struct {
 	tunnel *rex.Tunnel
 	state  connState
 	err    string
+	watch  sessionWatch
 }
 
 // remoteHome is the home directory of the machine the window shows when it
@@ -66,13 +67,32 @@ func (a *App) currentMachine() machine {
 	return machine{ID: localMachine, Name: thisMachine()}
 }
 
-// adoptLocal records the connection the window opened with, to this
-// machine.
+// adoptLocal records the connection to this machine the window opened
+// with, keeping those to others.
 func (a *App) adoptLocal(client *rex.Client, hello rex.Hello) {
-	a.hosts = map[string]*hostConn{localMachine: {
-		m: machine{ID: localMachine, Name: thisMachine()}, client: client, hello: hello, state: connReady,
-	}}
+	if a.hosts == nil {
+		a.hosts = map[string]*hostConn{}
+	}
+	h := &hostConn{m: machine{ID: localMachine, Name: thisMachine()}, client: client, hello: hello, state: connReady}
+	a.hosts[localMachine] = h
 	a.current, a.switching, remoteHome = localMachine, "", ""
+	if client != nil {
+		go a.watchHost(h)
+		a.startWatch(h)
+	}
+}
+
+// ready tells a connection the window can show.
+func (h *hostConn) ready() bool {
+	if h == nil || h.state != connReady || h.client == nil {
+		return false
+	}
+	select {
+	case <-h.client.Closed():
+		return false
+	default:
+		return true
+	}
 }
 
 // hostState is the state of a machine's connection, for the picker.
@@ -150,6 +170,7 @@ func (a *App) switchMachine(id string) {
 			}
 			h.client, h.hello, h.tunnel, h.state, h.err = client, hello, tunnel, connReady, ""
 			go a.watchHost(h)
+			a.startWatch(h)
 			if a.switching == id {
 				a.switching = ""
 				a.showMachine(h)
@@ -209,6 +230,8 @@ func (a *App) showMachine(h *hostConn) {
 	if !a.restore() {
 		a.newTab(homeDir())
 	}
+	a.handOff(h)
+	a.jumpPending()
 	a.changed()
 	if a.win != nil {
 		a.startPoll(a.win, h.client)

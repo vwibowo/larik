@@ -381,6 +381,19 @@ func (a *App) workspaceSettings(c *ui.Context) {
 			}
 		})
 		settingsDivider(c)
+		trayName := "menu bar"
+		if runtime.GOOS != "darwin" {
+			trayName = "system tray"
+		}
+		settingsRow(c, "Show Larik in the "+trayName, "Closing the window keeps Desktop there, listing agents that wait on you on every machine. Quit ends it.", func() {
+			shown := !prefs.TrayHidden
+			if ui.Switch(c.Key("show-tray"), &shown).Changed() {
+				prefs.TrayHidden = !shown
+				a.savePreferences()
+				applyTrayPref(a)
+			}
+		})
+		settingsDivider(c)
 		settingsRow(c, "Undo Close", "How long a closed pane or tab can come back with Reopen Closed Pane, its terminals still running.", func() {
 			var labels []string
 			choice := ""

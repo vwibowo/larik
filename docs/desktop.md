@@ -58,6 +58,14 @@ When a computer restart takes a terminal pane's session, Desktop starts it again
 
 The command runs through your login shell, so your `PATH` finds it, but its arguments are passed as they are and never run as shell code. When the program ends, the pane stays open as your shell. Turn this off in Settings › Terminal › Resume agents after a restart.
 
+## Menu bar
+
+Larik Desktop keeps an icon in the menu bar (the system tray on Windows and Linux): an inbox of the agents that need you, on every machine Desktop is connected to. Its menu lists **Waiting on You** (programs blocked on a permission, a question or a sign-in) and **Needs a Look** (programs that finished or failed while nobody looked), each with its folder and, for another machine, that machine's name. Below them it counts the agents at work, then offers Open Larik Desktop, New Terminal, the Machines, Settings, and the two ways to quit. Choosing a row opens the window on that row's machine, at its pane. While something needs you the icon carries an orange dot, and on macOS the count shows beside it.
+
+Closing the window no longer stops Desktop: it lives on in the menu bar (on macOS, without a Dock icon), stays connected to every machine, and goes on notifying you as programs wait or finish, by the rules of Settings › Agent notifications. Open it again from the menu bar, the Dock or `larik desktop`; it comes back on the machine it showed. **Quit Larik Desktop** (⌘Q) ends the app and its ssh connections, and every machine's terminal sessions keep running for next time. **Quit and End This Mac's Sessions…** asks first, then also stops the programs on this computer; other machines keep theirs.
+
+Turn the icon off in Settings › Workspace › Show Larik in the menu bar. Closing the window then works as before: on macOS the app stays in the Dock without watching, and elsewhere it quits.
+
 ## Other machines
 
 Desktop can show the terminals of another machine that has larik installed, reached over SSH. Click the machine name in the title bar to open the machine picker. It lists this computer, the concrete `Host` entries of `~/.ssh/config` (and of the files it `Include`s; patterns and git hosts such as github.com are left out), and machines added with **Add machine…** (an ssh destination such as `me@build-box`, an optional name, and an optional path of larik there). The palette lists them too: type `switch` for **Switch to Machine:** rows.

@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"github.com/egoist/mygo"
+
 	"slices"
 	"time"
 
@@ -170,12 +172,20 @@ func (a *App) killSessions(sessions map[string]rex.SessionInfo) {
 // onMain runs fn on the window's thread, or in the next frame of a view
 // without a window, as in tests.
 func (a *App) onMain(fn func()) {
-	if a.win != nil {
+	switch {
+	case a.win != nil:
 		a.win.Update(fn)
-	} else {
+	case appRunning:
+		// No window draws frames: the tray's watcher runs on regardless.
+		mygo.RunOnMain(fn)
+	default:
 		a.post(fn)
 	}
 }
+
+// appRunning tells that the application's event loop runs, as it does not
+// in tests.
+var appRunning bool
 
 // canReopen tells whether Reopen Closed has something to bring back.
 func (a *App) canReopen() bool {
