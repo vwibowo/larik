@@ -70,6 +70,7 @@ func (a *App) view(c *ui.Context) {
 	a.updateBrowserMenu()
 	a.shortcuts(c)
 	a.palette(c, k)
+	a.cheatSheet(c, k)
 	a.filesDialogs(c)
 	if a.saveDue && time.Since(a.lastSave) > time.Second {
 		a.save()
@@ -418,7 +419,7 @@ func (a *App) paneBorder(k *colors, t *Tab, p *Pane) ui.Color {
 	if t == nil || t.Focus != p || a.tab() != t {
 		return k.cardBorder
 	}
-	if !a.focusedWin || a.paletteOpen || a.renaming != nil {
+	if !a.focusedWin || a.paletteOpen || a.cheatOpen || a.renaming != nil {
 		return k.focusBorder.Alpha(0.1)
 	}
 	return k.focusBorder

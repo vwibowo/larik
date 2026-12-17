@@ -190,6 +190,7 @@ var (
 	cmdSidebar     = command{Title: "Toggle Sidebar", Accel: "CmdOrCtrl+Ctrl+S", Keys: "⌃⌘S", Other: ctrlShift(ui.KeyB), Run: func(a *App) { a.toggleSidebar() }}
 	cmdSearchPanes = command{Title: "Search Tabs and Panes", Accel: "CmdOrCtrl+Shift+F", Keys: "⇧⌘F", Other: ctrlShift(ui.KeyF), Run: func(a *App) { a.searchPanes() }}
 	cmdMachines    = command{Title: "Machines…", Accel: "CmdOrCtrl+Shift+M", Keys: "⇧⌘M", Other: ctrlShift(ui.KeyM), Run: func(a *App) { a.toggleMachines() }}
+	cmdCheatSheet  = command{Title: "Keyboard Shortcuts…", Accel: "CmdOrCtrl+/", Keys: "⌘/", Other: ctrlShift(ui.KeySlash), Run: func(a *App) { a.openCheatSheet() }}
 	cmdEndAll      = command{Title: "Quit and End All Sessions", Accel: "CmdOrCtrl+Alt+Q", Keys: "⌥⌘Q", Run: func(a *App) { a.quitAndEnd() }}
 )
 
@@ -202,7 +203,7 @@ var paletteCommands = []*command{
 	&cmdGrowLeft, &cmdGrowRight, &cmdGrowUp, &cmdGrowDown,
 	&cmdSidebar, &cmdSearchPanes, &cmdMachines,
 	&cmdBigger, &cmdSmaller, &cmdActualSize, &cmdLight, &cmdDark, &cmdSystem,
-	&cmdSettings,
+	&cmdSettings, &cmdCheatSheet,
 	&cmdClearScroll, &cmdRestart, &cmdEndAll,
 }
 
@@ -255,7 +256,7 @@ func (s shortcut) String() string {
 		key = map[ui.Key]string{
 			ui.KeyEnter: "Enter", ui.KeyPageUp: "PageUp", ui.KeyPageDown: "PageDown",
 			ui.KeyLeft: "Left", ui.KeyRight: "Right", ui.KeyUp: "Up", ui.KeyDown: "Down",
-			ui.KeyEqual: "=", ui.KeyMinus: "-",
+			ui.KeyEqual: "=", ui.KeyMinus: "-", ui.KeySlash: "/",
 		}[k]
 	}
 	return strings.Join(append(parts, key), "+")
@@ -388,6 +389,7 @@ func (a *App) menu() *mygo.Menu {
 			a.browserMenuItem("Developer Tools", devToolsAccel, func(p *mygo.Page) { p.OpenDevTools() }),
 		}},
 		{Role: mygo.RoleWindowMenu},
+		{Role: mygo.RoleHelp, Submenu: []*mygo.MenuItem{item(&cmdCheatSheet)}},
 	})
 }
 
@@ -560,6 +562,7 @@ const (
 )
 
 func (a *App) openPalette() {
+	a.cheatOpen = false
 	a.paletteOpen, a.paletteQuery, a.paletteSel, a.paletteMode = true, "", 0, paletteCommandsMode
 	a.focusReq = nil // the palette takes the focus
 }
@@ -568,7 +571,7 @@ func (a *App) openPalette() {
 // and on Windows, where windows of native UI run no menu shortcuts, those
 // of the commands. The window's shortcuts come before the terminal's keys.
 func (a *App) shortcuts(c *ui.Context) {
-	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.empty && !a.sidebarFocused && !a.paletteOpen && !a.hostOpen && a.renaming == nil {
+	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.empty && !a.sidebarFocused && !a.paletteOpen && !a.hostOpen && !a.cheatOpen && a.renaming == nil {
 		p := t.Focus
 		for _, plugin := range panePlugins.All() {
 			if !a.paneOffered(plugin.Kind) {

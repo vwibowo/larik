@@ -485,7 +485,7 @@ func (a *App) databaseSaveCSV(p *Pane, suggested string, data []byte, result int
 
 func (a *App) databaseRefreshShortcut(c *ui.Context) {
 	t := a.tab()
-	if t == nil || t.Focus == nil || t.Focus.databaseState() == nil || a.paletteOpen {
+	if t == nil || t.Focus == nil || t.Focus.databaseState() == nil || a.paletteOpen || a.cheatOpen {
 		return
 	}
 	p := t.Focus

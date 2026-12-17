@@ -171,6 +171,8 @@ type App struct {
 	paletteMode  string
 	hostOpen     bool
 	hostFocus    bool // the popover's current machine takes the focus
+	cheatOpen    bool // the keyboard cheat sheet
+	cheatQuery   string
 	renaming     *Tab
 	renameText   string
 	renameFocus  bool

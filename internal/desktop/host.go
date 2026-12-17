@@ -392,7 +392,7 @@ func (a *App) toggleMachines() {
 		a.hostClosed()
 		return
 	}
-	a.paletteOpen, a.renaming = false, nil
+	a.paletteOpen, a.cheatOpen, a.renaming = false, false, nil
 	a.hostOpen, a.hostFocus, a.addingMachine = true, true, false
 	a.focusReq = nil
 	if a.win != nil {

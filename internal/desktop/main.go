@@ -229,6 +229,6 @@ func (a *App) reset() {
 	a.sidebarOpen = nil
 	a.sidebarWidthDue = time.Time{}
 	a.sidebarSearch = ""
-	a.paletteOpen, a.hostOpen, a.renaming = false, false, nil
+	a.paletteOpen, a.hostOpen, a.cheatOpen, a.renaming = false, false, false, nil
 	a.saveDue, a.quitting, a.lastSnapshot, a.title = false, false, "", ""
 }

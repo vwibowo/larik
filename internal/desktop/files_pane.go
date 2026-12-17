@@ -358,7 +358,7 @@ func (a *App) filesView(c *ui.Context, p *Pane, opacity float32) {
 
 func (a *App) filesShortcuts(c *ui.Context) {
 	t := a.tab()
-	if t == nil || t.Focus == nil || t.Focus.filesState() == nil || a.paletteOpen {
+	if t == nil || t.Focus == nil || t.Focus.filesState() == nil || a.paletteOpen || a.cheatOpen {
 		return
 	}
 	p := t.Focus
