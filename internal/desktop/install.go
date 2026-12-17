@@ -123,6 +123,11 @@ func Uninstall() ([]string, error) {
 // interactive login shell, as Visual Studio Code reads the shell's
 // environment: launchers start apps with almost none. bin is larik's
 // path as a shell word, quoted.
+//
+// Neither the script nor the shell execs larik: they wait for it. macOS
+// ties a menu bar icon to the app it launched only when the process that
+// makes it is that app's own or a child of it; a process the launcher
+// replaced with exec is neither, and its icon is never shown.
 func launchScript(bin string, bundledTerminal bool) string {
 	script := "#!/bin/sh\n"
 	if bundledTerminal {
@@ -135,7 +140,7 @@ func launchScript(bin string, bundledTerminal bool) string {
 		"# Made by larik desktop --install. Runs larik desktop with the environment\n" +
 		"# of your login shell, so provider keys set there work in the window.\n" +
 		"cd \"$HOME\" || exit 1\n" +
-		"exec \"${SHELL:-/bin/sh}\" -ilc 'exec \"$0\" desktop --foreground' " + bin + "\n"
+		"\"${SHELL:-/bin/sh}\" -ilc '\"$0\" desktop --foreground; exit' " + bin + "\n"
 }
 
 func copyTerminalLibrary(src, dst string) (err error) {

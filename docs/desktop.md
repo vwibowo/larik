@@ -64,7 +64,7 @@ Larik Desktop keeps an icon in the menu bar (the system tray on Windows and Linu
 
 Closing the window no longer stops Desktop: it lives on in the menu bar (on macOS, without a Dock icon), stays connected to every machine, and goes on notifying you as programs wait or finish, by the rules of Settings › Agent notifications. Open it again from the menu bar, the Dock or `larik desktop`; it comes back on the machine it showed. **Quit Larik Desktop** (⌘Q) ends the app and its ssh connections, and every machine's terminal sessions keep running for next time. **Quit and End This Mac's Sessions…** asks first, then also stops the programs on this computer; other machines keep theirs.
 
-Turn the icon off in Settings › Workspace › Show Larik in the menu bar. Closing the window then works as before: on macOS the app stays in the Dock without watching, and elsewhere it quits.
+On macOS the icon needs the app that `larik desktop --install` makes from this version on: an older install's launcher hides it, so run `larik desktop --install` again once. Turn the icon off in Settings › Workspace › Show Larik in the menu bar. Closing the window then works as before: on macOS the app stays in the Dock without watching, and elsewhere it quits.
 
 ## Other machines
 

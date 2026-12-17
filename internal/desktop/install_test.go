@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,5 +81,44 @@ func TestInstallLauncher(t *testing.T) {
 	}
 	if _, err := os.Stat(where); !os.IsNotExist(err) {
 		t.Errorf("still there: %v", err)
+	}
+}
+
+// The launcher and its shell wait for larik rather than exec it: macOS
+// shows a menu bar icon only from the app it launched or a child of it.
+func TestLauncherWaitsForLarik(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("no launcher here")
+	}
+	dir := t.TempDir()
+	out := filepath.Join(dir, "out")
+	bin := filepath.Join(dir, "larik")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$PPID $*\" > "+shellQuote(out)+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	launcher := filepath.Join(dir, "launcher")
+	if err := os.WriteFile(launcher, []byte(launchScript(shellQuote(bin), false)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(launcher)
+	cmd.Env = append(os.Environ(), "HOME="+dir, "SHELL=/bin/sh", "ENV=")
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("launcher: %v %s", err, b)
+	}
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ppid int
+	var args string
+	fmt.Sscanf(string(got), "%d", &ppid)
+	if _, a, ok := strings.Cut(strings.TrimSpace(string(got)), " "); ok {
+		args = a
+	}
+	if args != "desktop --foreground" {
+		t.Errorf("larik ran with %q", args)
+	}
+	if ppid == os.Getpid() {
+		t.Errorf("larik replaced the launcher instead of running under it (parent %d)", ppid)
 	}
 }
