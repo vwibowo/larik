@@ -307,3 +307,40 @@ func TestMoveLiveTerminalSurvivesLayoutRestore(t *testing.T) {
 	}
 	restored.detachPanes()
 }
+
+// TestMovePaneKeys swaps the focused pane with its neighbor, as the Move
+// Pane commands do, the focus going with it.
+func TestMovePaneKeys(t *testing.T) {
+	a, ps := moveTestApp(t)
+	tab := a.tab()
+	tt := ui.NewTester(a.view, 1200, 700)
+	tab.setFocus(ps[0])
+	a.focusReq = ps[0]
+	tt.Frame()
+	order := func() []*Pane { return tab.panes() }
+
+	a.swapFocused(-1, 0) // already leftmost
+	if got := order(); !slices.Equal(got, ps) {
+		t.Fatalf("leftmost pane moved left: %v", got)
+	}
+	a.swapFocused(1, 0)
+	tt.Frame()
+	if got := order(); got[0] != ps[1] || got[1] != ps[0] || got[2] != ps[2] || tab.Focus != ps[0] {
+		t.Fatalf("Move Pane Right: order %v, focus %p", got, tab.Focus)
+	}
+	cmdSwapRight.Run(a)
+	tt.Frame()
+	if got := order(); got[2] != ps[0] || tab.Focus != ps[0] {
+		t.Fatalf("second Move Pane Right did not reach the end: %v", got)
+	}
+	checkMoveTree(t, tab)
+
+	// Nothing above or below in a row of panes; nothing while zoomed.
+	a.swapFocused(0, -1)
+	a.swapFocused(0, 1)
+	tab.Zoom = ps[0]
+	a.swapFocused(-1, 0)
+	if got := order(); got[2] != ps[0] {
+		t.Fatalf("pane moved with no neighbor or while zoomed: %v", got)
+	}
+}

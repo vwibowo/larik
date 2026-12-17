@@ -675,6 +675,27 @@ func (a *App) moveFocus(dx, dy int) {
 	if t == nil || t.Focus == nil || t.Zoom != nil {
 		return
 	}
+	if best := t.neighbor(dx, dy); best != nil {
+		t.setFocus(best)
+		a.focusReq = best
+	}
+}
+
+// swapFocused swaps the focused pane with its neighbor on the side of dx,
+// dy; the focus goes with it.
+func (a *App) swapFocused(dx, dy int) {
+	t := a.tab()
+	if t == nil || t.Focus == nil || t.Zoom != nil {
+		return
+	}
+	if other := t.neighbor(dx, dy); other != nil {
+		a.movePane(t.Focus, other, paneDropCenter)
+	}
+}
+
+// neighbor is the pane next to the focused one on the side of dx, dy: the
+// nearest, then the one most in line with it.
+func (t *Tab) neighbor(dx, dy int) *Pane {
 	from := t.Focus.bounds
 	cx, cy := from.X+from.W/2, from.Y+from.H/2
 	var best *Pane
@@ -714,10 +735,7 @@ func (a *App) moveFocus(dx, dy int) {
 			best, bestScore = p, score
 		}
 	}
-	if best != nil {
-		t.setFocus(best)
-		a.focusReq = best
-	}
+	return best
 }
 
 func abs(v float32) float32 {

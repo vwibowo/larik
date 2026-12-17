@@ -440,7 +440,7 @@ func (a *App) paneHeader(c *ui.Context, k *colors, t *Tab, p *Pane, hovered bool
 	}
 	h.Children(func() {
 		grip := ui.Box(c.Key("move-pane")).Size(14, 22).Center().Cursor(ui.CursorGrab).
-			Role(ui.RoleButton).Label("Move pane").Tooltip("Move pane").Disabled(t.Zoom != nil)
+			Role(ui.RoleButton).Label("Move pane").Tooltip(movePaneTip()).Disabled(t.Zoom != nil)
 		if t.Zoom == nil {
 			grip.Drag(p)
 		}
@@ -573,3 +573,15 @@ func (a *App) errorBanner(c *ui.Context, k *colors) {
 // tabStripHidden tells that the title bar leaves out the tabs: the window
 // has one, and Settings › Workspace hides a lone tab.
 func (a *App) tabStripHidden() bool { return prefs.HideSingleTab && len(a.tabs) == 1 }
+
+// movePaneTip names the keys that move a pane, beside dragging its grip.
+func movePaneTip() string {
+	keys := effectiveKeys(&cmdSwapLeft)
+	if keys == "" {
+		return "Move pane"
+	}
+	if runtime.GOOS == "darwin" && keys == cmdSwapLeft.Keys {
+		return "Move pane: drag, or ⌥⇧⌘ and an arrow"
+	}
+	return "Move pane: drag, or " + keys + " and the other arrows"
+}

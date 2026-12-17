@@ -147,6 +147,10 @@ var (
 	}}
 	cmdFocusUp     = command{Title: "Focus Pane Above", Accel: "CmdOrCtrl+Alt+Up", Keys: "⌥⌘↑", Other: shortcut{ui.Alt, ui.KeyUp}, Run: func(a *App) { a.moveFocus(0, -1) }}
 	cmdFocusDown   = command{Title: "Focus Pane Below", Accel: "CmdOrCtrl+Alt+Down", Keys: "⌥⌘↓", Other: shortcut{ui.Alt, ui.KeyDown}, Run: func(a *App) { a.moveFocus(0, 1) }}
+	cmdSwapLeft    = command{Title: "Move Pane Left", Accel: "CmdOrCtrl+Alt+Shift+Left", Keys: "⌥⇧⌘←", Other: shortcut{ui.Ctrl | ui.Alt | ui.Shift, ui.KeyLeft}, Run: func(a *App) { a.swapFocused(-1, 0) }}
+	cmdSwapRight   = command{Title: "Move Pane Right", Accel: "CmdOrCtrl+Alt+Shift+Right", Keys: "⌥⇧⌘→", Other: shortcut{ui.Ctrl | ui.Alt | ui.Shift, ui.KeyRight}, Run: func(a *App) { a.swapFocused(1, 0) }}
+	cmdSwapUp      = command{Title: "Move Pane Up", Accel: "CmdOrCtrl+Alt+Shift+Up", Keys: "⌥⇧⌘↑", Other: shortcut{ui.Ctrl | ui.Alt | ui.Shift, ui.KeyUp}, Run: func(a *App) { a.swapFocused(0, -1) }}
+	cmdSwapDown    = command{Title: "Move Pane Down", Accel: "CmdOrCtrl+Alt+Shift+Down", Keys: "⌥⇧⌘↓", Other: shortcut{ui.Ctrl | ui.Alt | ui.Shift, ui.KeyDown}, Run: func(a *App) { a.swapFocused(0, 1) }}
 	cmdGrowLeft    = command{Title: "Move Divider Left", Accel: "CmdOrCtrl+Ctrl+Left", Keys: "⌃⌘←", Other: shortcut{ui.Alt | ui.Shift, ui.KeyLeft}, Run: func(a *App) { a.resizeFocused(-1, 0) }}
 	cmdGrowRight   = command{Title: "Move Divider Right", Accel: "CmdOrCtrl+Ctrl+Right", Keys: "⌃⌘→", Other: shortcut{ui.Alt | ui.Shift, ui.KeyRight}, Run: func(a *App) { a.resizeFocused(1, 0) }}
 	cmdGrowUp      = command{Title: "Move Divider Up", Accel: "CmdOrCtrl+Ctrl+Up", Keys: "⌃⌘↑", Other: shortcut{ui.Alt | ui.Shift, ui.KeyUp}, Run: func(a *App) { a.resizeFocused(0, -1) }}
@@ -194,6 +198,7 @@ var paletteCommands = []*command{
 	&cmdNewTab, &cmdOpenFolder, &cmdSplitRight, &cmdSplitDown, &cmdZoom, &cmdEqualize, &cmdClosePane, &cmdCloseTab, &cmdReopenClosed,
 	&cmdNextTab, &cmdPrevTab, &cmdLatestUnread, &cmdActivity, &cmdRenameTab,
 	&cmdFocusLeft, &cmdFocusRight, &cmdFocusUp, &cmdFocusDown,
+	&cmdSwapLeft, &cmdSwapRight, &cmdSwapUp, &cmdSwapDown,
 	&cmdGrowLeft, &cmdGrowRight, &cmdGrowUp, &cmdGrowDown,
 	&cmdSidebar, &cmdSearchPanes, &cmdMachines,
 	&cmdBigger, &cmdSmaller, &cmdActualSize, &cmdLight, &cmdDark, &cmdSystem,
@@ -349,6 +354,7 @@ func (a *App) menu() *mygo.Menu {
 			item(&cmdEqualize),
 			mygo.Separator(),
 			{Label: "Focus", Submenu: []*mygo.MenuItem{item(&cmdFocusLeft), item(&cmdFocusRight), item(&cmdFocusUp), item(&cmdFocusDown)}},
+			{Label: "Move", Submenu: []*mygo.MenuItem{item(&cmdSwapLeft), item(&cmdSwapRight), item(&cmdSwapUp), item(&cmdSwapDown)}},
 			{Label: "Resize", Submenu: []*mygo.MenuItem{item(&cmdGrowLeft), item(&cmdGrowRight), item(&cmdGrowUp), item(&cmdGrowDown)}},
 			mygo.Separator(),
 			item(&cmdBigger),
