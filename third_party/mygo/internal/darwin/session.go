@@ -28,13 +28,14 @@ var proxySymbols struct {
 	endpoint func(*byte, *byte) uintptr
 	socks    func(uintptr) uintptr
 	failover func(uintptr, bool)
+	match    func(uintptr, *byte)
 	release  func(uintptr)
 }
 
 func loadProxySymbols() error {
 	proxySymbols.once.Do(func() {
 		lib := mustDlopen("/System/Library/Frameworks/Network.framework/Network")
-		for _, name := range []string{"nw_endpoint_create_host", "nw_proxy_config_create_socksv5", "nw_proxy_config_set_failover_allowed", "nw_release"} {
+		for _, name := range []string{"nw_endpoint_create_host", "nw_proxy_config_create_socksv5", "nw_proxy_config_set_failover_allowed", "nw_proxy_config_add_match_domain", "nw_release"} {
 			if _, err := purego.Dlsym(lib, name); err != nil {
 				proxySymbols.err = fmt.Errorf("macOS 14 or newer is required for a webview proxy: %w", err)
 				return
@@ -43,6 +44,7 @@ func loadProxySymbols() error {
 		purego.RegisterLibFunc(&proxySymbols.endpoint, lib, "nw_endpoint_create_host")
 		purego.RegisterLibFunc(&proxySymbols.socks, lib, "nw_proxy_config_create_socksv5")
 		purego.RegisterLibFunc(&proxySymbols.failover, lib, "nw_proxy_config_set_failover_allowed")
+		purego.RegisterLibFunc(&proxySymbols.match, lib, "nw_proxy_config_add_match_domain")
 		purego.RegisterLibFunc(&proxySymbols.release, lib, "nw_release")
 	})
 	return proxySymbols.err
@@ -61,14 +63,26 @@ func (s *dataStore) SetSOCKSProxy(host, port string) error {
 		return fmt.Errorf("could not create SOCKS proxy endpoint")
 	}
 	defer proxySymbols.release(endpoint)
+	// WebKit treats loopback destinations specially. Give them an explicit
+	// match before the catch-all proxy so localhost resolves on the SSH host.
+	loopback := proxySymbols.socks(endpoint)
+	if loopback == 0 {
+		return fmt.Errorf("could not create SOCKS proxy configuration")
+	}
+	defer proxySymbols.release(loopback)
+	proxySymbols.failover(loopback, false)
+	for _, domain := range []string{"localhost", "*.localhost", "127.0.0.1", "[::1]"} {
+		name := append([]byte(domain), 0)
+		proxySymbols.match(loopback, &name[0])
+	}
 	proxy := proxySymbols.socks(endpoint)
 	if proxy == 0 {
-		return fmt.Errorf("could not create SOCKS proxy configuration")
+		return fmt.Errorf("could not create catch-all SOCKS proxy configuration")
 	}
 	defer proxySymbols.release(proxy)
 	proxySymbols.failover(proxy, false)
 	withPool(func() {
-		send(s.store, "setProxyConfigurations:", uintptr(nsArray(id(proxy))))
+		send(s.store, "setProxyConfigurations:", uintptr(nsArray(id(loopback), id(proxy))))
 	})
 	return nil
 }

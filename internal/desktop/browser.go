@@ -168,7 +168,7 @@ func (a *App) bindBrowserView(p *Pane, tab *browserTab, v *mygo.WebView) {
 		a.win.Invalidate()
 	})
 	page.OnDidFailLoad(func(err *mygo.LoadError) {
-		tab.ErrorText = err.Description
+		tab.ErrorText = fmt.Sprintf("%s (error %d)", err.Description, err.Code)
 		a.win.Invalidate()
 	})
 	page.OnDidFinishLoad(func() { a.win.Invalidate() })
