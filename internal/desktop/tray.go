@@ -42,6 +42,7 @@ func init() {
 		} else {
 			a.stopTray()
 		}
+		a.syncQuitMenu()
 	}
 }
 
@@ -226,6 +227,44 @@ func (a *App) trayMenu(items []trayItem, working int) *mygo.Menu {
 		&mygo.MenuItem{Label: "Quit and End " + possessive(thisMachine()) + " Sessions…", Click: func(*mygo.MenuItem, *mygo.Window) { a.confirmQuitAndEnd() }},
 	)
 	return mygo.NewMenu(menu)
+}
+
+// quitKeepsTray tells that ⌘Q closes the window, Desktop living on in the
+// menu bar, rather than ending it.
+func quitKeepsTray() bool {
+	return runtime.GOOS == "darwin" && prefs.QuitKeepsTray && trayOn()
+}
+
+// quitLabel names what ⌘Q does now.
+func quitLabel() string {
+	if quitKeepsTray() {
+		return "Close to Menu Bar"
+	}
+	return "Quit Larik Desktop"
+}
+
+// quitItem is the app menu's ⌘Q: it quits, or, with Settings › Workspace ›
+// ⌘Q keeps Larik in the menu bar, closes the window.
+func (a *App) quitItem() *mygo.MenuItem {
+	a.quitMenu = &mygo.MenuItem{Label: quitLabel(), Accelerator: "Cmd+Q", Click: func(*mygo.MenuItem, *mygo.Window) { a.quitFromMenu() }}
+	return a.quitMenu
+}
+
+func (a *App) quitFromMenu() {
+	if quitKeepsTray() && a.tray != nil {
+		if a.win != nil {
+			a.win.Close()
+		}
+		return
+	}
+	mygo.App.Quit()
+}
+
+// syncQuitMenu names ⌘Q after a setting that changes it changed.
+func (a *App) syncQuitMenu() {
+	if a.quitMenu != nil && a.quitMenu.Label != quitLabel() {
+		a.quitMenu.SetLabel(quitLabel())
+	}
 }
 
 // possessive turns "This Mac" into "This Mac's".

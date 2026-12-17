@@ -194,6 +194,7 @@ type App struct {
 	browserMenu      []browserMenuEntry
 	newTabMenu       *mygo.MenuItem
 	closePaneMenu    *mygo.MenuItem
+	quitMenu         *mygo.MenuItem // ⌘Q, which may keep Desktop in the menu bar
 	appearanceMenus  map[string]*mygo.MenuItem
 	dbStore          *databaseStore
 	dbSecretsLoading bool

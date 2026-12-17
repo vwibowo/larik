@@ -90,6 +90,8 @@ func (a *App) debug(dir, line string) {
 			})
 		case "close":
 			win.Close()
+		case "quit": // what ⌘Q does
+			win.Update(a.quitFromMenu)
 		case "zoom":
 			win.Update(func() {
 				if win.IsMaximized() {

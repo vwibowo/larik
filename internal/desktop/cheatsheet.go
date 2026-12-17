@@ -150,6 +150,9 @@ func (a *App) cheatGroups() []cheatGroup {
 			cmdRow(&cmdSettings, ""), cmdRow(&cmdCheatSheet, ""), cmdRow(&cmdEndAll, ""),
 		)},
 	}
+	if runtime.GOOS == "darwin" {
+		groups[2].rows = append(groups[2].rows, cheatRow{quitLabel(), "⌘Q"})
+	}
 	terminal := cmdRow(&cmdClear, "")
 	terminal = append(terminal, cmdRow(&cmdClearScroll, "")...)
 	if runtime.GOOS == "darwin" {

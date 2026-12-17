@@ -59,8 +59,11 @@ type settings struct {
 	Machines []machine `json:"machines,omitempty"`
 	// TrayHidden leaves Desktop's icon out of the menu bar: closing the
 	// window then ends the app as before, its sessions running on.
-	TrayHidden  bool     `json:"trayHidden,omitempty"`
-	HiddenHosts []string `json:"hiddenHosts,omitempty"`
+	TrayHidden bool `json:"trayHidden,omitempty"`
+	// QuitKeepsTray makes ⌘Q close the window and leave Desktop in the
+	// menu bar (macOS); the menu bar's Quit then ends it.
+	QuitKeepsTray bool     `json:"quitKeepsTray,omitempty"`
+	HiddenHosts   []string `json:"hiddenHosts,omitempty"`
 }
 
 const defaultFontSize = 11.6

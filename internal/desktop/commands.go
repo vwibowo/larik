@@ -307,7 +307,7 @@ func (a *App) menu() *mygo.Menu {
 	appMenu := &mygo.MenuItem{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
 		{Role: mygo.RoleAbout}, mygo.Separator(), item(&cmdSettings), mygo.Separator(),
 		{Role: mygo.RoleServices}, mygo.Separator(), {Role: mygo.RoleHide},
-		{Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(), {Role: mygo.RoleQuit},
+		{Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(), a.quitItem(),
 	}}
 	viewSettings := &mygo.MenuItem{Label: "Settings…", Hidden: runtime.GOOS == "darwin", Click: func(*mygo.MenuItem, *mygo.Window) { a.run(&cmdSettings) }}
 	if runtime.GOOS != "darwin" {

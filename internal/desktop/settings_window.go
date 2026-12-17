@@ -393,6 +393,17 @@ func (a *App) workspaceSettings(c *ui.Context) {
 				applyTrayPref(a)
 			}
 		})
+		if runtime.GOOS == "darwin" {
+			settingsDivider(c)
+			settingsRow(c, "⌘Q keeps Larik in the menu bar", "⌘Q closes the window instead of quitting, so Desktop keeps watching your agents. Quit Larik Desktop in the menu bar ends it.", func() {
+				on := prefs.QuitKeepsTray && trayOn()
+				if ui.Switch(c.Key("quit-keeps-tray"), &on).Disabled(!trayOn()).Changed() {
+					prefs.QuitKeepsTray = on
+					a.savePreferences()
+					a.syncQuitMenu()
+				}
+			})
+		}
 		settingsDivider(c)
 		settingsRow(c, "Ask before closing a running program", "Closing a pane or tab in which a program other than the shell runs, such as an agent or a dev server, asks first.", func() {
 			ask := !prefs.CloseNoConfirm

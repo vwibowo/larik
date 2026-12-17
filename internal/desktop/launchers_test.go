@@ -175,7 +175,8 @@ func TestLauncherSettings(t *testing.T) {
 			a.settingsSection = i
 		}
 	}
-	tt := ui.NewTester(a.settingsView, 1000, 700)
+	// Tall enough that the launchers, under the Workspace rows, show.
+	tt := ui.NewTester(a.settingsView, 1000, 1000)
 	tt.Click("Add launcher")
 	tt.Frame()
 	if len(prefs.Launchers) != 1 || prefs.Launchers[0].validate() != nil {
