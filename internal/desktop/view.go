@@ -485,7 +485,7 @@ func (a *App) paneHeader(c *ui.Context, k *colors, t *Tab, p *Pane, hovered bool
 				a.toggleZoom()
 			}
 			if iconButton(c, k, "x", "Close Pane", 26, 17).Tooltip(tip("Close Pane", &cmdClosePane)).Clicked() {
-				a.later(c, func() { a.closePane(p, closeUser) })
+				a.later(c, func() { a.requestClosePane(p) })
 			}
 		})
 	})

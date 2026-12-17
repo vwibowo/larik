@@ -43,6 +43,8 @@ Each theme has a light and a dark kind, and Appearance picks between them; a few
 
 ## Undo Close
 
+Closing a pane or tab in which a program other than the shell runs, such as an agent, a dev server or ssh, asks first and names the programs; closing several tabs asks once. Idle shells, empty panes and Browser, Files and Database panes close at once, and agents closing panes through `larik desktop control` are never asked. Turn the question off with its **Don't ask again** box or Settings › Workspace › Ask before closing a running program.
+
 **Reopen Closed Pane** (⇧⌘T on macOS, the Shell menu, or the command palette) brings back the pane or tab you closed last, where it was: beside the same pane, in the same split and proportion, or as a tab in its old place. If the panes around it have changed since, it comes back beside the focused pane; if its tab is gone, in a tab of its own. Its terminal sessions are still running, with their programs and scrollback, because Desktop keeps them for a while after you close them. Settings › Workspace › Undo Close sets for how long: Off, 30 seconds, 1 minute (the default), or 5 minutes. After that time the sessions end, as closing used to end them at once. Browser, Files, and Database panes have no session to keep and can come back until ten newer closes push them off the list. Quitting Desktop ends the sessions still waiting to be reopened.
 
 A program that exits, and a pane closed with `larik desktop control workspace close`, end at once and cannot be reopened. Elsewhere than on macOS, Reopen Closed Pane has no default shortcut, because Ctrl+Shift+T is New Tab; assign one in Settings › Keyboard Shortcuts.

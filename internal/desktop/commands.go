@@ -426,13 +426,13 @@ func (a *App) closeFocused() {
 			a.closeBrowserTab(t.Focus, b.Current)
 			return
 		}
-		a.closePane(t.Focus, closeUser)
+		a.requestClosePane(t.Focus)
 	}
 }
 
 func (a *App) closeActiveTab() {
 	if t := a.tab(); t != nil {
-		a.closeTab(t, closeUser)
+		a.requestCloseTabs([]*Tab{t})
 	}
 }
 

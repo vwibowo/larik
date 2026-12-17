@@ -121,7 +121,7 @@ func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
 		if hovered && len(a.tabs) > 1 {
 			x := iconButton(c, k, "x", "Close Tab", 18, 12).Tooltip("Close Tab")
 			if x.Clicked() {
-				a.later(c, func() { a.closeTab(t, closeUser) })
+				a.later(c, func() { a.requestCloseTabs([]*Tab{t}) })
 			}
 		} else if n := a.tabAttention(t); n > 0 {
 			attentionMark(c, k, n, 0)
@@ -235,15 +235,11 @@ func (a *App) tabMenu(m *ui.Menu, t *Tab) {
 		a.newTab(a.currentDir())
 	}
 	if m.Item("Close Tab").Chosen() {
-		a.laterService(func() { a.closeTab(t, closeUser) })
+		a.laterService(func() { a.requestCloseTabs([]*Tab{t}) })
 	}
 	if m.Item("Close Other Tabs").Disabled(len(a.tabs) < 2).Chosen() {
 		a.laterService(func() {
-			for _, o := range slices.Clone(a.tabs) {
-				if o != t {
-					a.closeTab(o, closeUser)
-				}
-			}
+			a.requestCloseTabs(slices.DeleteFunc(slices.Clone(a.tabs), func(o *Tab) bool { return o == t }))
 		})
 	}
 }

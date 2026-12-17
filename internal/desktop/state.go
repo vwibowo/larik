@@ -172,6 +172,7 @@ type App struct {
 	hostOpen     bool
 	hostFocus    bool // the popover's current machine takes the focus
 	cheatOpen    bool // the keyboard cheat sheet
+	confirming   bool // a close confirmation is showing
 	cheatQuery   string
 	renaming     *Tab
 	renameText   string

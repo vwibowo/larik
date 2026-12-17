@@ -394,6 +394,14 @@ func (a *App) workspaceSettings(c *ui.Context) {
 			}
 		})
 		settingsDivider(c)
+		settingsRow(c, "Ask before closing a running program", "Closing a pane or tab in which a program other than the shell runs, such as an agent or a dev server, asks first.", func() {
+			ask := !prefs.CloseNoConfirm
+			if ui.Switch(c.Key("confirm-close"), &ask).Changed() {
+				prefs.CloseNoConfirm = !ask
+				a.savePreferences()
+			}
+		})
+		settingsDivider(c)
 		settingsRow(c, "Undo Close", "How long a closed pane or tab can come back with Reopen Closed Pane, its terminals still running.", func() {
 			var labels []string
 			choice := ""
