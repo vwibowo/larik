@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -16,32 +17,82 @@ import (
 // routed), which the SOCKS front below turns back into the other
 // machine's loopback before ssh forwards them. Addresses rather than names
 // keep dev servers' Host checks happy: they accept any IP address.
-var loopbackAliases = []struct{ alias, host string }{
-	{"192.0.2.1", "localhost"},
-	{"192.0.2.4", "127.0.0.1"},
-	{"192.0.2.6", "::1"},
+//
+//	localhost                         192.0.2.1
+//	127.0.0.1, 0.0.0.0, ::ffff:127.0.0.1  192.0.2.4
+//	::1, ::                           192.0.2.6
+//	127.0.0.x (other x)               198.51.100.x
+//	127.0.1.x                         203.0.113.x
+//
+// Names under .localhost need none: macOS proxies them, and the other
+// machine resolves them. Other 127.0.0.0/8 addresses are left alone.
+var (
+	aliasLocalhost = net.IPv4(192, 0, 2, 1).To4()
+	aliasIPv4      = net.IPv4(192, 0, 2, 4).To4()
+	aliasIPv6      = net.IPv4(192, 0, 2, 6).To4()
+	alias127_0_0   = net.IPv4(198, 51, 100, 0).To4()
+	alias127_0_1   = net.IPv4(203, 0, 113, 0).To4()
+)
+
+// loopbackAlias is the alias of host, "" when it has none.
+func loopbackAlias(host string) string {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if host == "localhost" {
+		return aliasLocalhost.String()
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return ""
+	}
+	if v4 := ip.To4(); v4 != nil {
+		switch {
+		case v4.Equal(net.IPv4(127, 0, 0, 1)), v4.Equal(net.IPv4zero):
+			return aliasIPv4.String()
+		case v4[0] == 127 && v4[1] == 0 && v4[2] == 0:
+			return net.IPv4(alias127_0_0[0], alias127_0_0[1], alias127_0_0[2], v4[3]).String()
+		case v4[0] == 127 && v4[1] == 0 && v4[2] == 1:
+			return net.IPv4(alias127_0_1[0], alias127_0_1[1], alias127_0_1[2], v4[3]).String()
+		}
+		return ""
+	}
+	if ip.Equal(net.IPv6loopback) || ip.Equal(net.IPv6unspecified) {
+		return aliasIPv6.String()
+	}
+	return ""
+}
+
+// aliasTarget is the loopback host an alias stands for, "" for an address
+// that is not an alias.
+func aliasTarget(ip net.IP) string {
+	v4 := ip.To4()
+	switch {
+	case v4 == nil:
+		return ""
+	case v4.Equal(aliasLocalhost):
+		return "localhost"
+	case v4.Equal(aliasIPv4):
+		return "127.0.0.1"
+	case v4.Equal(aliasIPv6):
+		return "::1"
+	case v4[0] == alias127_0_0[0] && v4[1] == alias127_0_0[1] && v4[2] == alias127_0_0[2]:
+		return net.IPv4(127, 0, 0, v4[3]).String()
+	case v4[0] == alias127_0_1[0] && v4[1] == alias127_0_1[1] && v4[2] == alias127_0_1[2]:
+		return net.IPv4(127, 0, 1, v4[3]).String()
+	}
+	return ""
 }
 
 // RemoteBrowserURL is u with a loopback host replaced by its alias, for a
 // page loaded through a remote machine's proxy. Other URLs are unchanged.
-func RemoteBrowserURL(u string) string {
-	return swapURLHost(u, func(host string) string {
-		for _, a := range loopbackAliases {
-			if host == a.host {
-				return a.alias
-			}
-		}
-		return ""
-	})
-}
+func RemoteBrowserURL(u string) string { return swapURLHost(u, loopbackAlias) }
 
 // LocalBrowserURL undoes RemoteBrowserURL, for showing the page's address.
+// A spelling the alias stands for in common shows as one: 0.0.0.0 as
+// 127.0.0.1, for one.
 func LocalBrowserURL(u string) string {
 	return swapURLHost(u, func(host string) string {
-		for _, a := range loopbackAliases {
-			if host == a.alias {
-				return a.host
-			}
+		if ip := net.ParseIP(host); ip != nil {
+			return aliasTarget(ip)
 		}
 		return ""
 	})
@@ -64,15 +115,6 @@ func swapURLHost(u string, swap func(string) string) string {
 		parsed.Host = to
 	}
 	return parsed.String()
-}
-
-func aliasTarget(ip net.IP) string {
-	for _, a := range loopbackAliases {
-		if ip.Equal(net.ParseIP(a.alias)) {
-			return a.host
-		}
-	}
-	return ""
 }
 
 // socksFront is a SOCKS5 server on this Mac's loopback that passes each

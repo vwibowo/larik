@@ -17,6 +17,8 @@ func TestBrowserURLLoopbackAliases(t *testing.T) {
 		{"https://localhost/", "https://192.0.2.1/"},
 		{"ws://localhost:24678/", "ws://192.0.2.1:24678/"},
 		{"http://[::1]/", "http://192.0.2.6/"},
+		{"http://127.0.0.2:8000/", "http://198.51.100.2:8000/"},
+		{"http://127.0.1.1:8000/", "http://203.0.113.1:8000/"},
 	} {
 		if got := RemoteBrowserURL(tc.local); got != tc.page {
 			t.Errorf("RemoteBrowserURL(%q) = %q, want %q", tc.local, got, tc.page)
@@ -25,7 +27,27 @@ func TestBrowserURLLoopbackAliases(t *testing.T) {
 			t.Errorf("LocalBrowserURL(%q) = %q, want %q", tc.page, got, tc.local)
 		}
 	}
-	for _, u := range []string{"https://example.com/", "http://localhost.example.com/", "file:///tmp/x", "about:blank", "http://10.0.0.1:3000/"} {
+	// Other spellings of the same loopback load through the same alias and
+	// show as its usual spelling.
+	for _, tc := range []struct{ typed, page, shown string }{
+		{"http://LOCALHOST:3000/", "http://192.0.2.1:3000/", "http://localhost:3000/"},
+		{"http://localhost.:3000/", "http://192.0.2.1:3000/", "http://localhost:3000/"},
+		{"http://0.0.0.0:8000/", "http://192.0.2.4:8000/", "http://127.0.0.1:8000/"},
+		{"http://[::ffff:127.0.0.1]:8000/", "http://192.0.2.4:8000/", "http://127.0.0.1:8000/"},
+		{"http://[::ffff:7f00:1]:8000/", "http://192.0.2.4:8000/", "http://127.0.0.1:8000/"},
+		{"http://[::]:8000/", "http://192.0.2.6:8000/", "http://[::1]:8000/"},
+	} {
+		page := RemoteBrowserURL(tc.typed)
+		if page != tc.page {
+			t.Errorf("RemoteBrowserURL(%q) = %q, want %q", tc.typed, page, tc.page)
+		}
+		if shown := LocalBrowserURL(page); shown != tc.shown {
+			t.Errorf("LocalBrowserURL(%q) = %q, want %q", page, shown, tc.shown)
+		}
+	}
+	// .localhost names need no alias: macOS proxies them and the other
+	// machine resolves them. Other loopback addresses are left alone.
+	for _, u := range []string{"https://example.com/", "http://localhost.example.com/", "file:///tmp/x", "about:blank", "http://10.0.0.1:3000/", "http://app.localhost:3000/", "http://127.1.2.3:3000/"} {
 		if got := RemoteBrowserURL(u); got != u {
 			t.Errorf("RemoteBrowserURL(%q) = %q, want unchanged", u, got)
 		}
@@ -145,6 +167,8 @@ func TestSOCKSFrontMapsLoopbackAliases(t *testing.T) {
 		{1, net.ParseIP("192.0.2.1").To4(), "localhost:3000"},
 		{1, net.ParseIP("192.0.2.4").To4(), "127.0.0.1:3000"},
 		{1, net.ParseIP("192.0.2.6").To4(), "[::1]:3000"},
+		{1, net.ParseIP("198.51.100.7").To4(), "127.0.0.7:3000"},
+		{1, net.ParseIP("203.0.113.1").To4(), "127.0.1.1:3000"},
 		{3, append([]byte{9}, "192.0.2.1"...), "localhost:3000"},
 		{3, append([]byte{11}, "example.com"...), "example.com:3000"},
 		{1, net.ParseIP("10.1.2.3").To4(), "10.1.2.3:3000"},
