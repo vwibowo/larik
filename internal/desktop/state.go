@@ -213,6 +213,11 @@ type App struct {
 	filesTrash       *filesTrash
 	filesTrashItem   func(string) error
 
+	// phone is the server of paired phones (phone.go).
+	phone *phoneServer
+	// pairWin is the open pairing window (phone_window.go).
+	pairWin *pairWindow
+
 	// posted are changes to make in the next frame, from terminals of a
 	// view without a window, as in tests.
 	postMu sync.Mutex

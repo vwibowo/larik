@@ -122,7 +122,12 @@ var (
 			a.startRename()
 		}
 	}}
-	cmdPalette  = command{Title: "Command Palette…", Accel: "CmdOrCtrl+Shift+P", Keys: "⇧⌘P", Other: ctrlShift(ui.KeyP), Run: func(a *App) { a.openPalette() }, Hidden: true}
+	cmdPalette   = command{Title: "Command Palette…", Accel: "CmdOrCtrl+Shift+P", Keys: "⇧⌘P", Other: ctrlShift(ui.KeyP), Run: func(a *App) { a.openPalette() }, Hidden: true}
+	cmdPairPhone = command{Title: "Pair a Phone…", Run: func(a *App) {
+		if err := a.pairPhone(); err != nil {
+			a.err = err.Error()
+		}
+	}}
 	cmdSettings = command{Title: "Settings…", Accel: "Cmd+,", Keys: "⌘,", Other: shortcut{ui.Ctrl, ui.KeyComma}, Run: func(a *App) { a.openSettings() }}
 	cmdPalette2 = command{Title: "Go to Pane…", Accel: "CmdOrCtrl+P", Keys: "⌘P", Run: func(a *App) {
 		if p := a.focusedBrowser(); p != nil && p.browserState().View != nil {
@@ -205,6 +210,7 @@ var paletteCommands = []*command{
 	&cmdBigger, &cmdSmaller, &cmdActualSize, &cmdLight, &cmdDark, &cmdSystem,
 	&cmdSettings, &cmdCheatSheet,
 	&cmdClearScroll, &cmdRestart, &cmdEndAll,
+	&cmdPairPhone,
 }
 
 // commands are all of them.

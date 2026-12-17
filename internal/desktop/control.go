@@ -54,6 +54,8 @@ type controlRequest struct {
 	// Since is the seq of the last event an events request saw; a
 	// negative one asks only for what happens from now.
 	Since int64 `json:"since,omitempty"`
+	// Phone is the id of a paired phone, for phone.revoke.
+	Phone string `json:"phone,omitempty"`
 }
 
 type controlResponse struct {

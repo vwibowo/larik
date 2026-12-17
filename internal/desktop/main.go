@@ -56,6 +56,7 @@ func Run() error {
 	mygo.App.WhenReady(func() {
 		a.open()
 		a.startTray()
+		a.startPhone()
 		if firstLaunch && a.win != nil && runtime.GOOS == "linux" {
 			checks := DoctorChecks()
 			title, detail := doctorOnboardingMessage(checks)

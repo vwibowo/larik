@@ -227,6 +227,26 @@ func (c *Client) Shutdown() error { return c.call(Request{Op: "shutdown"}, nil) 
 
 func (c *Client) Close() error { return c.conn.Close() }
 
+// Watch attaches to session sid at the size it has: unlike a Stream it never
+// resizes the session, so a viewer elsewhere (a phone) leaves the windows'
+// layout alone. Reading the connection gives a snapshot of the screen and
+// scrollback, then what the session prints; what is written to it is typed.
+func (c *Client) Watch(sid string) (net.Conn, error) {
+	conn, err := c.dial()
+	if err != nil {
+		return nil, err
+	}
+	b, _ := json.Marshal(Attach{Op: "attach", SID: sid})
+	if _, err = conn.Write(append(b, '\n')); err == nil {
+		err = readOK(conn)
+	}
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
 // Stream is a session attached to, for a terminal's Conn: it attaches
 // once it knows the size of the screen, from the first Resize, or after
 // a moment at the size it had last.

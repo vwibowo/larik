@@ -144,6 +144,11 @@ func (a *App) handleControl(request controlRequest) controlResponse {
 		}
 		return controlError(revokeGrant(request.Agent))
 	}
+	// Phone pairing needs no agent grant: the code shows only on Desktop's
+	// screen, and revoking asks the person first.
+	if strings.HasPrefix(request.Op, "phone.") {
+		return a.controlPhone(request)
+	}
 	token, err := a.authorizeControl(request)
 	if err != nil {
 		return controlError(err)

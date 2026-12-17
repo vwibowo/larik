@@ -226,6 +226,11 @@ func (a *App) trayMenu(items []trayItem, working int) *mygo.Menu {
 		menu = append(menu, &mygo.MenuItem{Label: "Machines", Submenu: machines})
 	}
 	menu = append(menu, mygo.Separator(),
+		&mygo.MenuItem{Label: "Pair a Phone…", Click: func(*mygo.MenuItem, *mygo.Window) {
+			if err := a.pairPhone(); err != nil {
+				mygo.Dialog.Message(mygo.MessageOptions{Type: mygo.MessageWarning, Title: "Could not pair a phone", Message: err.Error()})
+			}
+		}},
 		&mygo.MenuItem{Label: "Settings…", Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings() }},
 		&mygo.MenuItem{Label: "Quit Larik Desktop", Click: func(*mygo.MenuItem, *mygo.Window) { a.quitDesktop() }},
 		&mygo.MenuItem{Label: "Quit and End " + possessive(thisMachine()) + " Sessions…", Click: func(*mygo.MenuItem, *mygo.Window) { a.confirmQuitAndEnd() }},

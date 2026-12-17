@@ -27,6 +27,8 @@ func runDesktop(args []string) error {
 			return desktop.PrintDoctor(os.Stdout)
 		case "control":
 			return runDesktopControl(args[1:])
+		case "phone":
+			return runDesktopPhone(args[1:])
 		case "remote-ensure":
 			// Run over ssh by another machine's Desktop: make sure a
 			// session server runs here and say where it listens.
@@ -68,7 +70,7 @@ func runDesktop(args []string) error {
 	install := fs.Bool("install", false, "install the Larik Desktop launcher")
 	uninstall := fs.Bool("uninstall", false, "remove the Larik Desktop launcher")
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "Usage: larik desktop [--foreground | --install | --uninstall]\n       larik desktop doctor\n       larik desktop open --database [dir]\n       larik desktop cleanup-classic [--apply [--force-host]]")
+		fmt.Fprintln(fs.Output(), "Usage: larik desktop [--foreground | --install | --uninstall]\n       larik desktop doctor\n       larik desktop open --database [dir]\n       larik desktop phone pair | list | revoke <id>\n       larik desktop cleanup-classic [--apply [--force-host]]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -319,4 +321,52 @@ func followDesktopEvents(req desktop.ControlRequest, once bool) error {
 		}
 		req.Since = batch.Next
 	}
+}
+
+// runDesktopPhone pairs, lists and unpairs the phones that may follow
+// Desktop's sessions. The pairing code shows on Desktop's screen only.
+func runDesktopPhone(args []string) error {
+	const usage = "usage: larik desktop phone pair | list | revoke <id>"
+	if len(args) == 0 {
+		return fmt.Errorf(usage)
+	}
+	switch {
+	case args[0] == "pair" && len(args) == 1:
+		if _, err := desktop.Control(desktop.ControlRequest{Op: "phone.pair"}); err != nil {
+			return err
+		}
+		fmt.Println("Larik Desktop shows the address and code to enter on your phone.")
+		return nil
+	case args[0] == "list" && len(args) == 1:
+		resp, err := desktop.Control(desktop.ControlRequest{Op: "phone.list"})
+		if err != nil {
+			return err
+		}
+		data, _ := json.Marshal(resp.Data)
+		var phones []struct {
+			ID, Name         string
+			Paired, LastSeen string
+		}
+		if err := json.Unmarshal(data, &phones); err != nil {
+			return err
+		}
+		if len(phones) == 0 {
+			fmt.Println("no paired phones")
+		}
+		for _, p := range phones {
+			seen := p.LastSeen
+			if seen == "" {
+				seen = "never"
+			}
+			fmt.Printf("%s\t%s\tpaired %s\tlast seen %s\n", p.ID, p.Name, p.Paired, seen)
+		}
+		return nil
+	case args[0] == "revoke" && len(args) == 2:
+		if _, err := desktop.Control(desktop.ControlRequest{Op: "phone.revoke", Phone: args[1]}); err != nil {
+			return err
+		}
+		fmt.Println("unpaired", args[1])
+		return nil
+	}
+	return fmt.Errorf(usage)
 }

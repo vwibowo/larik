@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Larik sessions</title>
+<meta name="claude:search" content="Phone app for Larik Desktop that lists terminal and agent sessions across connected machines and opens one in a real terminal (Ghostty core) to read and type into it. Dark terminal look with a pink accent for sessions that need you, a bottom tab bar and a composer with quick keys. Like a remote control or inbox for coding agents.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a090d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Larik">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="vendor/wterm/dom/src/terminal.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <header class="top" id="top">
+    <a class="brand" href="#/" aria-label="Larik sessions">
+      <span class="tile larik"><i class="i" style="--i:url(icons/larik.svg)"></i></span>
+      <span>Larik</span>
+    </a>
+    <button class="chip" id="machine-btn" type="button" aria-haspopup="dialog"><i class="i" id="machine-ic" style="--i:url(icons/layout-grid.svg)"></i><span id="machine-name">All machines</span><i class="i caret" style="--i:url(icons/chevron-down.svg)"></i></button>
+  </header>
+  <div class="offline" id="offline" hidden>Offline. Showing the last state your phone saw.</div>
+  <div class="ptr" id="ptr" aria-hidden="true"><span></span></div>
+  <main id="view" tabindex="-1"></main>
+  <nav class="tabs" id="tabs">
+    <a href="#/" data-tab="sessions"><i class="i" style="--i:url(icons/square-terminal.svg)"></i>Sessions</a>
+    <a href="#/needs" data-tab="needs"><i class="i" style="--i:url(icons/circle-dot.svg)"></i>Needs you<b id="badge" hidden></b></a>
+    <a href="#/machines" data-tab="machines"><i class="i" style="--i:url(icons/monitor.svg)"></i>Machines</a>
+  </nav>
+</div>
+<dialog class="sheet" id="sheet" aria-label="Show sessions from"></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="importmap">
+{ "imports": {
+  "@wterm/core": "./vendor/wterm/core/dist/index.js",
+  "@wterm/dom": "./vendor/wterm/dom/dist/index.js",
+  "@wterm/ghostty": "./vendor/wterm/ghostty/dist/index.js"
+} }
+</script>
+<script src="api.js"></script>
+<script src="mock.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
