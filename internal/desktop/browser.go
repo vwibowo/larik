@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	browserplugin "larik/internal/desktop/plugins/browser"
+	"larik/internal/desktop/rex"
 )
 
 // savedBrowser is part of the existing layout, not the terminal server's
@@ -93,8 +94,8 @@ func (a *App) addBrowserTab(p *Pane, saved savedBrowserTab, selectNew bool) *bro
 		tab.ErrorText = webViewUnavailableText("Browser")
 		return tab
 	}
-	opts := mygo.WebViewOptions{URL: saved.URL, Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsEnabled, SessionState: saved.State}}
-	if runtime.GOOS == "darwin" && a.isRemote() {
+	opts := mygo.WebViewOptions{URL: a.pageURL(saved.URL), Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsEnabled, SessionState: saved.State}}
+	if a.browserProxied() {
 		h := a.hosts[a.current]
 		if h == nil || h.tunnel == nil || h.tunnel.ProxyPort == 0 {
 			tab.ErrorText = "The browser proxy for this machine is unavailable. Reconnect to the machine."
@@ -114,6 +115,28 @@ func (a *App) addBrowserTab(p *Pane, saved savedBrowserTab, selectNew bool) *bro
 	}
 	a.bindBrowserView(p, tab, v)
 	return tab
+}
+
+// browserProxied reports whether Browser panes load through the current
+// machine's SOCKS proxy: on macOS, while the window shows another machine.
+func (a *App) browserProxied() bool { return runtime.GOOS == "darwin" && a.isRemote() }
+
+// pageURL is the address a proxied page loads for u: macOS bypasses the
+// proxy for loopback hosts, so those load through aliases the proxy maps
+// back to the other machine's loopback. The pane shows u.
+func (a *App) pageURL(u string) string {
+	if a.browserProxied() {
+		return rex.RemoteBrowserURL(u)
+	}
+	return u
+}
+
+// shownURL undoes pageURL for the address bar and saved layout.
+func (a *App) shownURL(u string) string {
+	if a.browserProxied() {
+		return rex.LocalBrowserURL(u)
+	}
+	return u
 }
 
 func remoteBrowserSession(target string) *mygo.Session {
@@ -156,6 +179,7 @@ func (a *App) bindBrowserView(p *Pane, tab *browserTab, v *mygo.WebView) {
 		if p.closed || tab.View == nil {
 			return
 		}
+		u = a.shownURL(u)
 		tab.URL, tab.ErrorText, tab.ControlRefs = u, "", false
 		if !tab.AddrActive {
 			tab.Address = u
@@ -279,7 +303,7 @@ func (a *App) browserNavigate(p *Pane) {
 	}
 	b.ErrorText = ""
 	b.AddrActive = false
-	if err := b.View.Page().LoadURL(u); err != nil {
+	if err := b.View.Page().LoadURL(a.pageURL(u)); err != nil {
 		b.ErrorText = err.Error()
 		return
 	}
@@ -293,6 +317,16 @@ func browserAllowed(u string) bool { return browserplugin.AllowedURL(u) }
 func (a *App) configureBrowserPage(p *Pane, tab *browserTab, page *mygo.Page) {
 	page.OnWillNavigate(func(e *mygo.NavigateEvent) {
 		if browserAllowed(e.URL) {
+			// A link or redirect to the other machine's loopback goes
+			// through its alias instead of reaching this Mac.
+			if alias := a.pageURL(e.URL); alias != e.URL {
+				e.PreventDefault()
+				a.onMain(func() {
+					if !p.closed && tab.View != nil {
+						_ = tab.View.Page().LoadURL(alias)
+					}
+				})
+			}
 			return
 		}
 		e.PreventDefault()
@@ -320,7 +354,12 @@ func (a *App) configureBrowserPage(p *Pane, tab *browserTab, page *mygo.Page) {
 		if (req.URL != "" && !browserAllowed(req.URL)) || !req.UserInitiated {
 			return nil
 		}
-		return &mygo.WindowOptions{Title: "Larik Browser", Width: max(req.Width, 680), Height: max(req.Height, 500), Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsEnabled}}
+		opts := &mygo.WindowOptions{Title: "Larik Browser", Width: max(req.Width, 680), Height: max(req.Height, 500), Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsEnabled}}
+		if a.browserProxied() {
+			// Keep pages a remote page opens on the same proxied session.
+			opts.Page.Session = remoteBrowserSession(a.currentMachine().Target)
+		}
+		return opts
 	})
 }
 

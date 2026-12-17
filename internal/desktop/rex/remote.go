@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -111,7 +112,8 @@ type Tunnel struct {
 	Target string
 	Local  string
 	Info   EnsureInfo
-	// ProxyPort is the Mac loopback SOCKS5 port that exits through Target.
+	// ProxyPort is the Mac loopback SOCKS5 port that exits through Target,
+	// with loopback aliases (RemoteBrowserURL) mapped to Target's loopback.
 	ProxyPort int
 
 	cmd    *exec.Cmd
@@ -187,21 +189,36 @@ func ConnectRemote(ctx context.Context, target, larik string) (*Client, *Tunnel,
 	}
 	os.Remove(local)
 	t := &Tunnel{Target: target, Local: local, Info: info, stderr: &lockedBuffer{}, done: make(chan struct{})}
+	// On macOS, Browser panes reach target through ssh's SOCKS forward on
+	// sshProxy, behind a front of Larik's own that maps loopback aliases.
+	sshProxy := 0
+	var front *socksFront
 	if runtime.GOOS == "darwin" {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			return nil, nil, fmt.Errorf("allocate remote browser proxy: %w", err)
 		}
-		t.ProxyPort = listener.Addr().(*net.TCPAddr).Port
+		sshProxy = listener.Addr().(*net.TCPAddr).Port
 		listener.Close()
+		front, err = startSOCKSFront(net.JoinHostPort("127.0.0.1", strconv.Itoa(sshProxy)))
+		if err != nil {
+			return nil, nil, fmt.Errorf("start remote browser proxy: %w", err)
+		}
+		t.ProxyPort = front.Port()
 	}
-	t.cmd = exec.Command(sshCommand, tunnelArgs(target, local, info.Socket, t.ProxyPort)...)
+	t.cmd = exec.Command(sshCommand, tunnelArgs(target, local, info.Socket, sshProxy)...)
 	t.cmd.Stdin, t.cmd.Stdout, t.cmd.Stderr = nil, nil, t.stderr
 	if err := t.cmd.Start(); err != nil {
+		if front != nil {
+			front.Close()
+		}
 		return nil, nil, err
 	}
 	go func() {
 		t.cmd.Wait()
+		if front != nil {
+			front.Close()
+		}
 		close(t.done)
 	}()
 	dial := func() (net.Conn, error) { return net.Dial("unix", local) }

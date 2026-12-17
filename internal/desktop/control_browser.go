@@ -6,20 +6,23 @@ import (
 
 	"github.com/egoist/mygo"
 	browserplugin "larik/internal/desktop/plugins/browser"
+	"larik/internal/desktop/rex"
 )
 
 func (a *App) handleControlBrowser(request controlRequest, win *mygo.Window) controlResponse {
 	type target struct {
-		page  *mygo.Page
-		pane  *Pane
-		tab   *browserTab
-		refs  bool
-		token string
-		err   error
+		page *mygo.Page
+		pane *Pane
+		tab  *browserTab
+		refs bool
+		// proxied: the page loads through another machine's proxy.
+		proxied bool
+		token   string
+		err     error
 	}
 	done := make(chan target, 1)
 	win.Update(func() {
-		item := target{}
+		item := target{proxied: a.browserProxied()}
 		item.token, item.err = a.authorizeControl(request)
 		if item.err == nil {
 			item.pane, item.err = a.controlPane(request.Pane)
@@ -50,7 +53,14 @@ func (a *App) handleControlBrowser(request controlRequest, win *mygo.Window) con
 	if (request.Op == "browser.click" || request.Op == "browser.type") && !item.refs {
 		return controlResponse{Error: "take a fresh browser snapshot before using element refs"}
 	}
-	response := controlBrowserPage(item.page, request)
+	pageRequest := request
+	if item.proxied && request.Op == "browser.navigate" {
+		pageRequest.URL = rex.RemoteBrowserURL(browserURL(request.URL))
+	}
+	response := controlBrowserPage(item.page, pageRequest)
+	if item.proxied {
+		localizeControlURL(response.Data)
+	}
 	if request.Op == "browser.snapshot" && response.Error == "" {
 		win.Update(func() {
 			if !item.pane.closed && item.pane.browserState() != nil && item.pane.browserState().Current == item.tab && item.tab.View != nil && item.tab.View.Page() == item.page {
@@ -68,6 +78,21 @@ func (a *App) handleControlBrowser(request controlRequest, win *mygo.Window) con
 	}
 	response.Token = item.token
 	return response
+}
+
+// localizeControlURL shows a proxied page's loopback alias as the
+// loopback address the agent asked for.
+func localizeControlURL(data any) {
+	switch d := data.(type) {
+	case map[string]string:
+		if u, ok := d["url"]; ok {
+			d["url"] = rex.LocalBrowserURL(u)
+		}
+	case map[string]any:
+		if u, ok := d["url"].(string); ok {
+			d["url"] = rex.LocalBrowserURL(u)
+		}
+	}
 }
 
 func controlBrowserPage(page *mygo.Page, request controlRequest) controlResponse {
