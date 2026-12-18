@@ -3,8 +3,11 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"larik-rook/internal/config"
 	"larik-rook/internal/provider"
@@ -59,5 +62,112 @@ func TestLoopRunsBashAndAppendsMeter(t *testing.T) {
 	}
 	if !tool || !meter {
 		t.Fatalf("tool=%v meter=%v items=%q", tool, meter, s.Items)
+	}
+}
+
+// flaky fails with the scripted errors first, then answers.
+type flaky struct {
+	fake
+	errs []error
+}
+
+func (f *flaky) Send(ctx context.Context, r provider.Request, t func(string)) (*provider.Response, error) {
+	if len(f.errs) > 0 {
+		e := f.errs[0]
+		f.errs = f.errs[1:]
+		return nil, e
+	}
+	return f.fake.Send(ctx, r, t)
+}
+
+func newAgent(t *testing.T, p provider.Provider) (*Agent, *int) {
+	t.Helper()
+	s, err := session.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.Workdir = t.TempDir()
+	a := New(cfg, p, s, "p")
+	sleeps := 0
+	a.Sleep = func(context.Context, time.Duration) error { sleeps++; return nil }
+	return a, &sleeps
+}
+
+func TestRetriesTransientStatusThenSucceeds(t *testing.T) {
+	f := &flaky{errs: []error{&provider.Error{Status: 503, Body: `{}`}, &provider.Error{Status: 429, Body: `{}`}},
+		fake: fake{script: []*provider.Response{{Reply: "ok"}}}}
+	a, sleeps := newAgent(t, f)
+	var notices int
+	a.Ev.Retry = func(int, time.Duration, string) { notices++ }
+	reply, err := a.Submit(context.Background(), "x")
+	if err != nil || reply != "ok" || *sleeps != 2 || notices != 2 {
+		t.Fatalf("%q %v sleeps=%d notices=%d", reply, err, *sleeps, notices)
+	}
+}
+
+func TestDoesNotRetryQuotaOrAuth(t *testing.T) {
+	for _, e := range []*provider.Error{
+		{Status: 429, Body: `{"error":{"code":"insufficient_quota"}}`},
+		{Status: 400, Body: `{"error":{"message":"bad"}}`},
+	} {
+		a, sleeps := newAgent(t, &flaky{errs: []error{e}})
+		if _, err := a.Submit(context.Background(), "x"); err == nil || *sleeps != 0 {
+			t.Fatalf("%v sleeps=%d", err, *sleeps)
+		}
+	}
+}
+
+func TestGivesUpAfterMaxRetries(t *testing.T) {
+	errs := make([]error, 10)
+	for i := range errs {
+		errs[i] = &provider.Error{Status: 500, Body: `{}`}
+	}
+	a, sleeps := newAgent(t, &flaky{errs: errs})
+	if _, err := a.Submit(context.Background(), "x"); err == nil || *sleeps != a.Cfg.RequestMaxRetries {
+		t.Fatalf("%v sleeps=%d", err, *sleeps)
+	}
+}
+
+func TestContextFull(t *testing.T) {
+	a, _ := newAgent(t, &flaky{errs: []error{&provider.Error{Status: 400,
+		Body: `{"error":{"code":"context_length_exceeded","message":"too long"}}`}}})
+	if _, err := a.Submit(context.Background(), "x"); !errors.Is(err, ErrContextFull) {
+		t.Fatal(err)
+	}
+}
+
+func TestEmptyRepliesGiveUpAfterThree(t *testing.T) {
+	f := &fake{script: []*provider.Response{{}, {}, {}}}
+	a, _ := newAgent(t, f)
+	if _, err := a.Submit(context.Background(), "x"); err == nil || !strings.Contains(err.Error(), "3 consecutive") {
+		t.Fatal(err)
+	}
+}
+
+func TestRevertsRejectedTranscriptEdit(t *testing.T) {
+	f := &flaky{fake: fake{script: []*provider.Response{{Reply: "ok"}}}}
+	a, _ := newAgent(t, f)
+	if _, err := a.Submit(context.Background(), "first"); err != nil { // writes transcript + last_good
+		t.Fatal(err)
+	}
+	good := len(a.Sess.Items)
+	// The model "edits" the file into garbage-but-valid JSON, then the API rejects it with 400.
+	path := a.Sess.Dir + "/transcript.json"
+	if err := os.WriteFile(path, []byte(`{"items":[{"role":"user","text":"edited"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.errs = []error{&provider.Error{Status: 400, Body: `{"error":{"message":"invalid input"}}`}}
+	f.script = []*provider.Response{{Reply: "recovered"}}
+	reply, err := a.Submit(context.Background(), "second")
+	if err != nil || reply != "recovered" {
+		t.Fatalf("%q %v", reply, err)
+	}
+	var sawNote bool
+	for _, it := range a.Sess.Items {
+		sawNote = sawNote || strings.Contains(string(it), "last accepted one was restored")
+	}
+	if !sawNote || len(a.Sess.Items) < good {
+		t.Fatalf("note=%v items=%d good=%d", sawNote, len(a.Sess.Items), good)
 	}
 }

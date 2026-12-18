@@ -27,7 +27,8 @@ type Responses struct {
 
 // NewResponses builds a provider for baseURL; token is a bearer token (API key or ChatGPT access token).
 func NewResponses(baseURL, token, model string, extra ...option.RequestOption) *Responses {
-	opts := append([]option.RequestOption{option.WithBaseURL(baseURL), option.WithAPIKey(token)}, extra...)
+	opts := append([]option.RequestOption{option.WithBaseURL(baseURL), option.WithAPIKey(token),
+		option.WithMaxRetries(0)}, extra...)
 	return &Responses{Client: openai.NewClient(opts...), Model: model}
 }
 

@@ -36,6 +36,8 @@ type Session struct {
 	Meta     Meta
 	sha      [32]byte
 	savedLen int
+	// EditPending is set when an edit was adopted and the API has not yet accepted a request since.
+	EditPending bool
 }
 
 // Open loads or creates the session in dir.
@@ -113,6 +115,7 @@ func (s *Session) AdoptEdit() (adopted bool, note string) {
 	s.Items = append(doc.Items, tail...)
 	s.sha = sha256.Sum256(b)
 	s.Meta.Edits++
+	s.EditPending = true
 	return true, "[harness] loaded your edited transcript.json (" + itoa(before) + " -> " + itoa(len(doc.Items)) + " items)."
 }
 
@@ -129,6 +132,7 @@ func (s *Session) RestoreGood() error {
 		return err
 	}
 	s.Items = doc.Items
+	s.EditPending = false
 	return s.Save()
 }
 

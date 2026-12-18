@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"larik-rook/internal/config"
@@ -23,6 +24,7 @@ type Events struct {
 	ToolEnd    func(result string)
 	Status     func(line string)
 	Transcript func(note string)
+	Retry      func(attempt int, wait time.Duration, why string)
 }
 
 // Agent runs turns against one provider.
@@ -37,6 +39,8 @@ type Agent struct {
 	pending []string
 	tool    provider.Tool
 	User    string
+	// Sleep replaces time-based waiting; tests set it to avoid real delays.
+	Sleep func(ctx context.Context, d time.Duration) error
 }
 
 // New builds an agent with the bash tool.
@@ -69,6 +73,7 @@ func (a *Agent) StatusLine() string {
 func (a *Agent) Submit(ctx context.Context, text string) (string, error) {
 	a.Sess.Items = append(a.Sess.Items, a.Prov.User(text))
 	start := a.Sess.Meta.Turn
+	empty := 0
 	for {
 		if a.Cfg.MaxTurns > 0 && a.Sess.Meta.Turn-start >= a.Cfg.MaxTurns {
 			return "", fmt.Errorf("max_turns=%d reached", a.Cfg.MaxTurns)
@@ -89,17 +94,40 @@ func (a *Agent) Submit(ctx context.Context, text string) (string, error) {
 		a.pending = nil
 		a.flushNotes()
 		a.Sess.Meta.Turn++
-		resp, err := a.Prov.Send(ctx, provider.Request{Instructions: a.Prompt, Items: a.Sess.Items,
-			Tools: []provider.Tool{a.tool}, SessionID: a.Sess.Meta.SessionID}, a.Ev.Text)
+		resp, err := a.call(ctx, provider.Request{Instructions: a.Prompt, Items: a.Sess.Items,
+			Tools: []provider.Tool{a.tool}, SessionID: a.Sess.Meta.SessionID})
 		if err != nil {
 			var pe *provider.Error
 			// A 400 after a model edit means the edit was invalid: restore the last accepted transcript.
-			if errors.As(err, &pe) && pe.Status == 400 && a.Sess.Meta.Edits > 0 && a.Sess.RestoreGood() == nil {
-				a.notes = append(a.notes, "[harness] the API rejected your edited transcript; the last accepted one was restored. Error: "+pe.Body)
+			if errors.As(err, &pe) && pe.Status == 400 && a.Sess.EditPending && !IsContextFull(err) &&
+				a.Sess.RestoreGood() == nil {
+				a.notes = append(a.notes, "[harness] the API rejected your edited transcript; the last accepted one "+
+					"was restored. Error: "+clip(pe.Body, 1500))
 				continue
 			}
-			return "", err
+			if IsContextFull(err) {
+				return "", fmt.Errorf("%w (last request: %s tokens)", ErrContextFull, comma(a.Sess.Meta.LastContext))
+			}
+			return "", errors.New(a.FailureText(err))
 		}
+		if resp.Refusal != "" && len(resp.Calls) == 0 {
+			a.Sess.Items = append(a.Sess.Items, resp.Items...)
+			_ = a.Sess.Save()
+			return "", fmt.Errorf("the model refused: %s", resp.Refusal)
+		}
+		if len(resp.Calls) == 0 && strings.TrimSpace(resp.Reply) == "" && !resp.Incomplete {
+			// A completed request can contain no answer. Retry without adding empty turns to the context.
+			if empty++; empty >= 3 {
+				return "", errors.New("the model returned no text or tool calls in 3 consecutive responses")
+			}
+			a.account(resp.Usage)
+			if err := a.sleep(ctx, 200*time.Millisecond); err != nil {
+				return "", err
+			}
+			continue
+		}
+		empty = 0
+		a.Sess.EditPending = false // the API accepted what we sent
 		a.account(resp.Usage)
 		a.Sess.Items = append(a.Sess.Items, resp.Items...)
 		for k, c := range resp.Calls {

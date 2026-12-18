@@ -24,7 +24,8 @@ type Completions struct {
 
 // NewCompletions builds a provider for baseURL with a static key.
 func NewCompletions(baseURL, key, model string, opts ...option.RequestOption) *Completions {
-	all := append([]option.RequestOption{option.WithBaseURL(baseURL), option.WithAPIKey(key)}, opts...)
+	all := append([]option.RequestOption{option.WithBaseURL(baseURL), option.WithAPIKey(key),
+		option.WithMaxRetries(0)}, opts...)
 	return &Completions{Client: openai.NewClient(all...), Model: model}
 }
 

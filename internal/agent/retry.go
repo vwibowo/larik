@@ -1,0 +1,210 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand"
+	"net"
+	"regexp"
+	"strings"
+	"time"
+
+	"larik-rook/internal/provider"
+)
+
+// Codes that retrying cannot fix (sign-in errors-and-recovery, plus quota exhaustion).
+var nonRetryable = map[string]bool{
+	"subscription_sharing_usage_limit_exceeded": true, "subscription_sharing_user_not_eligible": true,
+	"subscription_sharing_unsupported_capability": true, "subscription_sharing_route_not_supported": true,
+	"subscription_sharing_invalid_user": true, "chatpass_v2_scope_not_authorized": true,
+	"chatpass_v2_invalid_authorization_context": true, "insufficient_quota": true, "quota_exceeded": true,
+	"usage_limit_reached": true, "billing_hard_limit_reached": true, "invalid_api_key": true,
+	"authentication_error": true, "permission_error": true, "invalid_request_error": true,
+	"context_length_exceeded": true, "model_not_found": true, "content_policy_violation": true,
+}
+
+const usageLimitCode = "subscription_sharing_usage_limit_exceeded"
+
+// ErrContextFull means the conversation no longer fits the model's window.
+var ErrContextFull = errors.New("the context no longer fits the model's window")
+
+var contextRe = regexp.MustCompile(`(?i)context (length|window)|maximum context|prompt is too long|` +
+	`input token count.*exceeds|exceeded the model's context size`)
+
+// errorCode extracts {"error":{"code"|"type"}} or {"error":"x"} or {"code"} from an API error body.
+func errorCode(body string) string {
+	var d map[string]any
+	if json.Unmarshal([]byte(body), &d) != nil {
+		return ""
+	}
+	switch e := d["error"].(type) {
+	case string:
+		return e
+	case map[string]any:
+		if c, ok := e["code"].(string); ok && c != "" {
+			return c
+		}
+		s, _ := e["type"].(string)
+		return s
+	}
+	s, _ := d["code"].(string)
+	return s
+}
+
+// errorDetail is the human message inside an API error body, cut short.
+func errorDetail(body string) string {
+	var d struct {
+		Error   json.RawMessage `json:"error"`
+		Message string          `json:"message"`
+		Detail  string          `json:"detail"`
+	}
+	if json.Unmarshal([]byte(body), &d) == nil {
+		var inner struct{ Message string }
+		if json.Unmarshal(d.Error, &inner) == nil && inner.Message != "" {
+			return clip(inner.Message, 400)
+		}
+		var s string
+		if json.Unmarshal(d.Error, &s) == nil && s != "" {
+			return clip(s, 400)
+		}
+		if d.Message != "" {
+			return clip(d.Message, 400)
+		}
+		if d.Detail != "" {
+			return clip(d.Detail, 400)
+		}
+	}
+	return clip(strings.Join(strings.Fields(body), " "), 400)
+}
+
+func clip(s string, n int) string {
+	if len(s) > n {
+		return s[:n] + "…"
+	}
+	return s
+}
+
+// delay is 0.2s·2^attempt with ±10% jitter, capped so a long outage does not wait for minutes between tries.
+func delay(attempt int) time.Duration {
+	d := 200 * time.Millisecond * time.Duration(1<<min(attempt, 8))
+	d = min(d, 30*time.Second)
+	return time.Duration(float64(d) * (0.9 + 0.2*rand.Float64()))
+}
+
+// verdict says whether an error is worth retrying, and why not if it is not.
+func retryable(err error) bool {
+	var pe *provider.Error
+	if errors.As(err, &pe) {
+		switch {
+		case nonRetryable[errorCode(pe.Body)]:
+			return false
+		case pe.Status == 408 || pe.Status == 409 || pe.Status == 425 || pe.Status == 429 || pe.Status >= 500:
+			return true
+		case pe.Status == 200: // a gateway can fail inside the stream
+			switch errorCode(pe.Body) {
+			case "server_error", "overloaded_error", "rate_limit_exceeded", "api_error":
+				return true
+			}
+		}
+		return false
+	}
+	var ne net.Error
+	return errors.As(err, &ne) || strings.Contains(err.Error(), "unexpected EOF") ||
+		strings.Contains(err.Error(), "connection reset") || strings.Contains(err.Error(), "stream ended")
+}
+
+// refusedHere is a connection refused by an address on this machine: nothing listens there.
+func refusedHere(err error) bool {
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "connection refused") && (strings.Contains(s, "127.0.0.1") ||
+		strings.Contains(s, "localhost") || strings.Contains(s, "[::1]"))
+}
+
+// call sends one request, retrying transient failures. Status errors get cfg.RequestMaxRetries tries; connection
+// failures retry until the context is cancelled, since a lost network usually comes back.
+func (a *Agent) call(ctx context.Context, req provider.Request) (*provider.Response, error) {
+	statusTries, connTries := 0, 0
+	for attempt := 0; ; attempt++ {
+		resp, err := a.Prov.Send(ctx, req, a.Ev.Text)
+		if err == nil {
+			return resp, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var pe *provider.Error
+		isStatus := errors.As(err, &pe)
+		if !retryable(err) {
+			return nil, err
+		}
+		if isStatus {
+			if statusTries++; statusTries > a.Cfg.RequestMaxRetries {
+				return nil, err
+			}
+		} else {
+			if connTries++; refusedHere(err) && connTries >= 3 {
+				return nil, err
+			}
+		}
+		wait := delay(attempt)
+		if a.Ev.Retry != nil {
+			a.Ev.Retry(attempt+1, wait, a.FailureText(err))
+		}
+		if err := a.sleep(ctx, wait); err != nil {
+			return nil, err
+		}
+	}
+}
+
+func (a *Agent) sleep(ctx context.Context, d time.Duration) error {
+	if a.Sleep != nil {
+		return a.Sleep(ctx, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// FailureText explains a failure in words, with what to do about it.
+func (a *Agent) FailureText(err error) string {
+	var pe *provider.Error
+	if !errors.As(err, &pe) {
+		s := err.Error()
+		switch {
+		case refusedHere(err):
+			return "the connection was refused (is the service running at that address?)"
+		case strings.Contains(s, "no such host"):
+			return "the service's address could not be found (DNS); check the network or api_base"
+		case strings.Contains(s, "deadline") || strings.Contains(s, "timeout"):
+			return "the service did not answer in time"
+		}
+		return s
+	}
+	code := errorCode(pe.Body)
+	switch {
+	case code == usageLimitCode || code == "usage_limit_reached":
+		return "Usage limit reached on your ChatGPT plan. Manage usage: https://chatgpt.com/settings/usage"
+	case pe.Status == 401:
+		return fmt.Sprintf("the service did not accept the credentials (HTTP 401): %s. Run `larik-rook login` "+
+			"to sign in again.", errorDetail(pe.Body))
+	case pe.Status == 429:
+		return "rate limited (HTTP 429): " + errorDetail(pe.Body)
+	}
+	return fmt.Sprintf("HTTP %d: %s", pe.Status, errorDetail(pe.Body))
+}
+
+// IsContextFull reports whether err means the context overflowed the window.
+func IsContextFull(err error) bool {
+	var pe *provider.Error
+	if !errors.As(err, &pe) {
+		return false
+	}
+	return errorCode(pe.Body) == "context_length_exceeded" || contextRe.MatchString(pe.Body)
+}

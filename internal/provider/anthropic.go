@@ -21,7 +21,7 @@ type Anthropic struct {
 
 // NewAnthropic builds a provider for baseURL (default api.anthropic.com).
 func NewAnthropic(baseURL, key, model string, opts ...option.RequestOption) *Anthropic {
-	all := []option.RequestOption{option.WithAPIKey(key)}
+	all := []option.RequestOption{option.WithAPIKey(key), option.WithMaxRetries(0)} // the agent owns retries
 	if baseURL != "" {
 		all = append(all, option.WithBaseURL(baseURL))
 	}
