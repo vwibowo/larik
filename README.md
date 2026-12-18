@@ -91,3 +91,7 @@ All keys are optional.
 
 The design follows FreeHand (MIT, Microsoft); its compaction approach is in turn adapted from
 [pi](https://github.com/badlogic/pi-mono) (MIT). This is a fresh implementation, not a copy of their code.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
