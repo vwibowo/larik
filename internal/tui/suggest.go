@@ -21,6 +21,7 @@ var commands = []command{
 	{"/resume", "[N]", "pick or continue an earlier session in this folder"},
 	{"/fork", "", "go on in a copy of this session"},
 	{"/undo", "", "take back the last turn's file changes"},
+	{"/rewind", "", "go back to an earlier message (also: esc esc)"},
 	{"/skills", "", "list the skills you can run as /name"},
 	{"/trust", "", "load this folder's AGENTS.md and skills"},
 	{"/quit", "", "leave"},

@@ -34,6 +34,15 @@ func (p *Completions) User(text string) Item {
 	return b
 }
 
+func (p *Completions) UserImages(text string, imgs []Image) Item {
+	c := []map[string]any{{"type": "text", "text": text}}
+	for _, im := range imgs {
+		c = append(c, map[string]any{"type": "image_url", "image_url": map[string]string{"url": dataURL(im)}})
+	}
+	b, _ := json.Marshal(map[string]any{"role": "user", "content": c})
+	return b
+}
+
 func (p *Completions) ToolResult(callID, text string) Item {
 	b, _ := json.Marshal(map[string]any{"role": "tool", "tool_call_id": callID, "content": text})
 	return b
@@ -184,6 +193,14 @@ func (p *Completions) Text(it Item) (string, string) {
 		return "", ""
 	}
 	text, _ := m.Content.(string)
+	if parts, ok := m.Content.([]any); ok { // a message with images: its text parts
+		for _, x := range parts {
+			if pm, ok := x.(map[string]any); ok && pm["type"] == "text" {
+				t, _ := pm["text"].(string)
+				text += t
+			}
+		}
+	}
 	if text == "" || harnessLine(text) {
 		return "", ""
 	}

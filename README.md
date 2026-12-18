@@ -25,6 +25,16 @@ The interface is full-screen: a scrollable message view (mouse wheel, PgUp/PgDn)
 box (Enter sends, Shift+Enter or Alt+Enter adds a line, ↑/↓ browse earlier input) and the meter. Because it uses the
 alternate screen, select text with Shift-drag (Option-drag in some macOS terminals).
 
+Images: write `@shot.png` (or `@"my shot.png"`, `@~/Desktop/a.png`) in a message, or drop an image file on the
+terminal, and the file goes to the model as an image (png, jpeg, gif or webp, up to 5 MB). It is stored inline in
+`transcript.json` in the API's own format. If the catalog says the model has no vision the path is sent as text instead;
+set `"vision": true` in config.json for a model the catalog does not know. Works with `-p` too.
+
+Rewind: `/rewind`, or Esc twice on an empty input, lists your earlier messages. Choosing one takes the conversation back
+to before it and puts the message in the input to edit. If that turn changed files you can restore them too (the turn
+and every later one are taken back, around edits you made since, like `/undo`) or keep them as they are; the model is
+told which. Rewind and `/undo` use the same snapshots, so a turn already undone is not undone twice.
+
 Skills: a folder `~/.larik-rook/skills/<name>/SKILL.md` (a `---` header with `name` and `description`, then the
 instructions) is listed to the model by name, description and path in the first message; it reads the file with bash
 when a task matches, so an unused skill costs one line. A project's `.larik-rook/skills` loads only from a trusted

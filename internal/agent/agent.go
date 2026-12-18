@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"larik-rook/internal/attach"
 	"larik-rook/internal/compaction"
 	"larik-rook/internal/config"
 	"larik-rook/internal/provider"
@@ -58,7 +59,9 @@ type Agent struct {
 	Snap Snapshotter
 	// FirstContext is added before the first message of a new session (which MCP servers exist, ...).
 	FirstContext string
-	gate         chan struct{} // closed once the turn's checkpoint is taken; commands wait for it
+	// Vision: the model takes images. Without it, an @image reference stays a path in the text.
+	Vision bool
+	gate   chan struct{} // closed once the turn's checkpoint is taken; commands wait for it
 }
 
 // New builds an agent with the bash tool.
@@ -137,8 +140,9 @@ func (a *Agent) Rebind(s *session.Session, prompt string, snap Snapshotter) {
 func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 	if len(a.Sess.Items) == 0 && a.FirstContext != "" {
 		a.Sess.Items = append(a.Sess.Items, a.Prov.User(a.FirstContext))
+		a.Sess.Info.ContextSum = sum(a.FirstContext)
 	}
-	a.Sess.Items = append(a.Sess.Items, a.Prov.User(text))
+	a.Sess.Items = append(a.Sess.Items, a.userItem(text))
 	start := a.Sess.Meta.Turn
 	empty, compacted := 0, false
 	for {
@@ -162,7 +166,7 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 		a.pendingNotes = nil
 		a.mu.Unlock()
 		for _, p := range pending {
-			a.Sess.Items = append(a.Sess.Items, a.Prov.User(p))
+			a.Sess.Items = append(a.Sess.Items, a.userItem(p))
 		}
 		a.flushNotes()
 		a.Sess.Meta.Turn++
@@ -394,4 +398,31 @@ func (a *Agent) failureOf(err error) string {
 		return a.FailureText(err)
 	}
 	return err.Error()
+}
+
+// userItem makes the transcript item for a message from the person, attaching the images it refers to.
+func (a *Agent) userItem(text string) provider.Item {
+	imgs, problems := attach.Find(text, a.Cfg.Workdir)
+	say := func(t string) {
+		if a.Ev.Notice != nil {
+			a.Ev.Notice(t)
+		}
+	}
+	for _, p := range problems {
+		say("not attached: " + p)
+	}
+	if len(imgs) == 0 {
+		return a.Prov.User(text)
+	}
+	iu, ok := a.Prov.(provider.ImageUser)
+	if !ok || !a.Vision {
+		say("this model does not take images; the path is sent as text and it can look at the file with bash")
+		return a.Prov.User(text)
+	}
+	names := make([]string, len(imgs))
+	for i, im := range imgs {
+		names[i] = fmt.Sprintf("%s (%d KB)", im.Name, (len(im.Data)+1023)/1024)
+	}
+	say("attached " + strings.Join(names, ", "))
+	return iu.UserImages(text, imgs)
 }

@@ -35,13 +35,15 @@ type Meta struct {
 
 // Info identifies a session in the resume list.
 type Info struct {
-	Workdir  string    `json:"workdir"`
-	APIType  string    `json:"api_type"`
-	Provider string    `json:"provider"`
-	Model    string    `json:"model"`
-	Title    string    `json:"title"`
-	Created  time.Time `json:"created"`
-	Updated  time.Time `json:"updated"`
+	Workdir  string `json:"workdir"`
+	APIType  string `json:"api_type"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Title    string `json:"title"`
+	// ContextSum is the sha256 of the first-message context (AGENTS.md, skills, ...), so history views skip it.
+	ContextSum string    `json:"context_sum,omitempty"`
+	Created    time.Time `json:"created"`
+	Updated    time.Time `json:"updated"`
 }
 
 // Session owns the files under Dir.

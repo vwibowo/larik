@@ -21,6 +21,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"larik-rook/internal/agent"
+	"larik-rook/internal/attach"
 	"larik-rook/internal/provider"
 	"larik-rook/internal/session"
 	"larik-rook/internal/setup"
@@ -135,8 +136,9 @@ type model struct {
 	idx     []string // paths under the working folder, for "@" search
 	idxAt   time.Time
 	idxRoot string
-	bang    bool   // a "!" command is running
-	draft   string // what was typed before browsing history
+	bang    bool      // a "!" command is running
+	escAt   time.Time // the last esc on an empty input: a second one soon after opens /rewind
+	draft   string    // what was typed before browsing history
 	// send delivers a message to the program from the agent goroutine; tests replace it.
 	send func(tea.Msg)
 	root context.Context
@@ -398,6 +400,13 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 			m.add(kError, msg.err.Error())
 		}
 		return nil
+	case tea.PasteMsg:
+		if m.pick == nil {
+			if p, ok := pastedImage(msg.Content, m.cwd()); ok {
+				m.ta.InsertString(attach.Quote(p) + " ") // a dropped image file becomes an attachment
+				return nil
+			}
+		}
 	case tea.KeyPressMsg:
 		return m.key(msg)
 	case tea.MouseMsg:
@@ -437,6 +446,17 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.ctrlC = time.Now()
 			m.add(kInfo, "press ctrl+c again to quit")
 		}
+		return nil
+	case "esc":
+		// esc on an empty input, twice quickly, goes back in the conversation; once only hints at it
+		if m.running || m.ta.Value() != "" {
+			break
+		}
+		if time.Since(m.escAt) < 1500*time.Millisecond {
+			m.escAt = time.Time{}
+			return m.rewind()
+		}
+		m.escAt = time.Now()
 		return nil
 	case "ctrl+d":
 		if !m.running && m.ta.Value() == "" {
@@ -570,6 +590,7 @@ func (m *model) command(text string) tea.Cmd {
 		}
 		w := int(r.Target.Model.ContextWindow)
 		m.ag.Switch(r.Provider, r.Prices, &w)
+		m.ag.Vision = r.Vision
 		m.opt.Title = r.Target.ProviderID + "/" + r.Target.Model.ID
 		return say("model: " + m.opt.Title)
 	case "/undo":
@@ -594,6 +615,8 @@ func (m *model) command(text string) tea.Cmd {
 		}
 		m.meta = m.ag.Sess.Meta
 		return say("forked: you are now in a copy of this session; the original is unchanged (/resume goes back)")
+	case "/rewind":
+		return m.rewind()
 	case "/skills":
 		list := m.skills()
 		if len(list) == 0 {
@@ -722,6 +745,8 @@ func (m *model) View() tea.View {
 			a = "thinking…"
 		}
 		act = m.sp.View() + " " + dim.Render(a+"  (ctrl+c to interrupt)")
+	} else if time.Since(m.escAt) < 1500*time.Millisecond {
+		act = dim.Render("esc again to go back to an earlier message")
 	} else if !m.vp.AtBottom() {
 		act = dim.Render(fmt.Sprintf("↓ scrolled up · %d%% · pgdn / wheel to follow", int(m.vp.ScrollPercent()*100)))
 	}
@@ -857,7 +882,11 @@ func (m *model) accept(it item) {
 		if it.dir {
 			tail = "" // keep completing inside the folder
 		}
-		m.ta.SetValue(v[:m.sug.from] + "@" + it.insert + tail)
+		ref := "@" + it.insert
+		if !it.dir {
+			ref = attach.Quote(it.insert) // a path with spaces needs quotes to stay one reference
+		}
+		m.ta.SetValue(v[:m.sug.from] + ref + tail)
 	}
 	m.sug, m.sugVal, m.sugOff = nil, "", ""
 }
@@ -905,4 +934,86 @@ next:
 		out = append(out, k)
 	}
 	return out
+}
+
+// pastedImage recognizes what a terminal pastes when an image file is dropped on it: its path, possibly quoted,
+// backslash-escaped or as a file:// address.
+func pastedImage(content, cwd string) (string, bool) {
+	p := strings.TrimSpace(content)
+	if p == "" || strings.Contains(p, "\n") {
+		return "", false
+	}
+	p = strings.TrimPrefix(p, "file://")
+	if len(p) > 1 && (p[0] == '\'' || p[0] == '"') && p[len(p)-1] == p[0] {
+		p = p[1 : len(p)-1]
+	} else {
+		p = strings.NewReplacer("\\ ", " ", "\\(", "(", "\\)", ")").Replace(p)
+	}
+	if !attach.IsImagePath(p) {
+		return "", false
+	}
+	abs := p
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(cwd, abs)
+	}
+	if st, err := os.Stat(abs); err != nil || st.IsDir() {
+		return "", false
+	}
+	return abs, true
+}
+
+// rewind opens the list of earlier messages; choosing one takes the conversation (and, if wanted, the files) back to
+// before it and puts the message in the input to be edited.
+func (m *model) rewind() tea.Cmd {
+	if m.running {
+		m.add(kInfo, "wait until the turn ends (ctrl+c interrupts it)")
+		return nil
+	}
+	turns := m.ag.Turns()
+	if len(turns) == 0 {
+		m.add(kInfo, "nothing to go back to yet")
+		return nil
+	}
+	byID := map[string]agent.Turn{}
+	var choices []Choice
+	for i := len(turns) - 1; i >= 0; i-- { // newest first
+		t := turns[i]
+		id := fmt.Sprintf("#%d %s", i+1, clipText(strings.Join(strings.Fields(t.Text), " "), 60))
+		byID[id] = t
+		detail := "conversation"
+		if t.Commit != "" {
+			detail = "conversation + files"
+		}
+		choices = append(choices, Choice{Spec: id, Detail: detail})
+	}
+	m.pick = &picker{title: "go back to before…", all: choices, onPick: func(c Choice) {
+		t := byID[c.Spec]
+		if t.Commit == "" {
+			m.doRewind(t, false)
+			return
+		}
+		m.pick = &picker{title: "restore", all: []Choice{
+			{Spec: "conversation and files", Detail: "undo the file changes of this turn and every later one"},
+			{Spec: "conversation only", Detail: "keep the files as they are now"},
+		}, onPick: func(c Choice) { m.doRewind(t, c.Spec == "conversation and files") }}
+	}}
+	return nil
+}
+
+func (m *model) doRewind(t agent.Turn, files bool) {
+	res, err := m.ag.Rewind(t, files)
+	if err != nil {
+		m.add(kError, err.Error())
+		return
+	}
+	m.meta = m.ag.Sess.Meta
+	m.blocks, m.dirty = nil, true
+	m.replay()
+	msg := "went back to before that message; it is in the input, ready to edit"
+	if res != nil {
+		msg += fmt.Sprintf(" (files: %d restored, %d kept around your edits, %d left alone)",
+			len(res.Restored), len(res.Kept), len(res.Conflicts))
+	}
+	m.add(kInfo, "⟲ "+msg)
+	m.ta.SetValue(t.Text)
 }

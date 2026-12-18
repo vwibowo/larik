@@ -34,7 +34,13 @@ func (s *slow) Send(ctx context.Context, _ provider.Request, onText func(string)
 	}
 	return &provider.Response{Reply: "done"}, nil
 }
-func (s *slow) Text(provider.Item) (string, string) { return "", "" }
+func (s *slow) Text(it provider.Item) (string, string) {
+	var m struct{ T, ID string }
+	if json.Unmarshal(it, &m) == nil && m.T != "" && m.ID == "" && !strings.HasPrefix(m.T, "[harness]") {
+		return "user", m.T
+	}
+	return "", ""
+}
 func (s *slow) Shape(provider.Item) provider.Shape  { return provider.Shape{Kind: provider.KindOther} }
 func (s *slow) User(t string) provider.Item {
 	b, _ := json.Marshal(map[string]string{"t": t})
@@ -528,5 +534,64 @@ func TestSkillIsListedAndRunsAsASlashCommand(t *testing.T) {
 	}
 	if got := len(m.skills()); got != 1 {
 		t.Fatalf("a skill named like a built-in must be dropped, got %d", got)
+	}
+}
+
+func TestDroppedImagePathBecomesAReference(t *testing.T) {
+	dir := t.TempDir()
+	img := filepath.Join(dir, "my shot.png")
+	os.WriteFile(img, []byte("x"), 0o644)
+	m, _, _ := newTestModel(t)
+	m.opt.Cwd = dir
+	for _, drop := range []string{strings.ReplaceAll(img, " ", `\ `), "'" + img + "'", "file://" + img} {
+		m.ta.Reset()
+		m.Update(tea.PasteMsg{Content: drop + "\n"})
+		if want := `@"` + img + `" `; m.ta.Value() != want {
+			t.Fatalf("drop %q gave %q, want %q", drop, m.ta.Value(), want)
+		}
+	}
+	m.ta.Reset()
+	m.Update(tea.PasteMsg{Content: "just some text"})
+	if m.ta.Value() != "just some text" {
+		t.Fatalf("ordinary paste must go through: %q", m.ta.Value())
+	}
+}
+
+func TestEscEscOpensRewindAndPutsTheMessageBack(t *testing.T) {
+	m, ch, pr := newTestModel(t)
+	close(pr.release)
+	for _, msg := range []string{"first task", "second task"} {
+		typeEnter(m, msg)
+		waitFor[doneMsg](t, ch)
+		m.Update(doneMsg{})
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.pick != nil {
+		t.Fatal("one esc only hints")
+	}
+	if !strings.Contains(m.View().Content, "esc again") {
+		t.Fatal("the hint should show")
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.pick == nil || len(m.pick.all) != 2 || !strings.Contains(m.pick.all[0].Spec, "second task") {
+		t.Fatalf("the list should offer both messages, newest first: %+v", m.pick)
+	}
+	typeText(m, "first")
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.pick != nil || m.ta.Value() != "first task" {
+		t.Fatalf("the message should be back in the input: pick=%v value=%q", m.pick, m.ta.Value())
+	}
+	if n := len(m.ag.Turns()); n != 0 {
+		t.Fatalf("both turns are after the cut: %d", n)
+	}
+}
+
+func TestEscDoesNothingWhileTyping(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	typeText(m, "abc")
+	press(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	press(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.pick != nil {
+		t.Fatal("esc must not rewind with text in the input")
 	}
 }

@@ -13,24 +13,26 @@ import (
 
 // Config mirrors FreeHand's DEFAULT_CONFIG. Zero pointers mean "unlimited" or "unset".
 type Config struct {
-	Model              string         `json:"model"`
-	Provider           string         `json:"provider"` // catwalk provider id, e.g. openai, anthropic
-	APIType            string         `json:"api_type"` // responses | completions | messages
-	APIBase            string         `json:"api_base"`
-	APIKeyEnv          string         `json:"api_key_env"`
-	Auth               string         `json:"auth"` // auto | chatgpt | api_key | none
-	Stream             bool           `json:"stream"`
-	ReasoningEffort    string         `json:"reasoning_effort"`
-	MaxOutputTokens    *int           `json:"max_output_tokens"`
-	Workdir            string         `json:"workdir"`
-	BashTimeoutS       int            `json:"bash_timeout_s"`
-	ToolOutputMaxChars int            `json:"tool_output_max_chars"`
-	StatusLine         bool           `json:"status_line"`
-	MaxTurns           int            `json:"max_turns"`
-	MaxCostUSD         *float64       `json:"max_cost_usd"`
-	ContextWindow      *int           `json:"context_window"`
-	RequestExtra       map[string]any `json:"request_extra"`
-	RequestMaxRetries  int            `json:"request_max_retries"`
+	Model              string   `json:"model"`
+	Provider           string   `json:"provider"` // catwalk provider id, e.g. openai, anthropic
+	APIType            string   `json:"api_type"` // responses | completions | messages
+	APIBase            string   `json:"api_base"`
+	APIKeyEnv          string   `json:"api_key_env"`
+	Auth               string   `json:"auth"` // auto | chatgpt | api_key | none
+	Stream             bool     `json:"stream"`
+	ReasoningEffort    string   `json:"reasoning_effort"`
+	MaxOutputTokens    *int     `json:"max_output_tokens"`
+	Workdir            string   `json:"workdir"`
+	BashTimeoutS       int      `json:"bash_timeout_s"`
+	ToolOutputMaxChars int      `json:"tool_output_max_chars"`
+	StatusLine         bool     `json:"status_line"`
+	MaxTurns           int      `json:"max_turns"`
+	MaxCostUSD         *float64 `json:"max_cost_usd"`
+	ContextWindow      *int     `json:"context_window"`
+	// Vision overrides whether the model takes images (the catalog says; set it for a model the catalog lacks).
+	Vision            *bool          `json:"vision"`
+	RequestExtra      map[string]any `json:"request_extra"`
+	RequestMaxRetries int            `json:"request_max_retries"`
 	// MCPServers are the person's own: they come from config.json only, never from a repository.
 	Compaction compaction.Settings   `json:"compaction"`
 	MCPServers map[string]mcp.Server `json:"mcp_servers"`

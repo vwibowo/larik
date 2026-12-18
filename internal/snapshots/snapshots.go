@@ -354,6 +354,41 @@ func (s *Snapshots) Undo() (*Result, error) {
 	return res, s.save(es)
 }
 
+// UndoFrom takes back every finished turn from the one that began at commit through the newest, newest first, so the
+// files end up as they were before that turn. Turns already undone are skipped.
+func (s *Snapshots) UndoFrom(commit string) (*Result, error) {
+	total := &Result{}
+	for {
+		es := s.Entries()
+		target := -1
+		for i, e := range es {
+			if e.Commit == commit {
+				target = i
+			}
+		}
+		if target < 0 {
+			return total, errors.New("no checkpoint for that turn")
+		}
+		more := false
+		for i := target; i < len(es); i++ {
+			more = more || (es[i].End != "" && !es[i].Undone)
+		}
+		if !more {
+			return total, nil
+		}
+		r, err := s.Undo()
+		if err != nil {
+			return total, err
+		}
+		if total.Label == "" {
+			total.Label = r.Label
+		}
+		total.Restored = append(total.Restored, r.Restored...)
+		total.Kept = append(total.Kept, r.Kept...)
+		total.Conflicts = append(total.Conflicts, r.Conflicts...)
+	}
+}
+
 // ver is a file's version in a commit: mode and object id; the zero value means no file.
 type ver struct{ mode, oid string }
 

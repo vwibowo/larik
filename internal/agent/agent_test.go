@@ -2,10 +2,12 @@ package agent
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"larik-rook/internal/config"
 	"larik-rook/internal/provider"
 	"larik-rook/internal/session"
+	"larik-rook/internal/snapshots"
 )
 
 // fake scripts model replies: each Send pops the next response.
@@ -407,5 +410,95 @@ func TestFirstContextComesOnceBeforeTheFirstMessage(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("the context was added %d times", n)
+	}
+}
+
+// pics is a fake provider that takes images.
+type pics struct{ fake }
+
+func (p *pics) UserImages(t string, imgs []provider.Image) provider.Item {
+	b, _ := json.Marshal(map[string]any{"role": "user", "text": t, "images": len(imgs)})
+	return b
+}
+
+func TestImagesAreAttachedOnlyWhenTheModelTakesThem(t *testing.T) {
+	png, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+	a, _ := newAgent(t, &pics{})
+	if err := os.WriteFile(filepath.Join(a.Cfg.Workdir, "a.png"), png, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	a.Ev.Notice = func(s string) { notes = append(notes, s) }
+	a.Vision = true
+	if it := string(a.userItem("look @a.png")); !strings.Contains(it, `"images":1`) || len(notes) != 1 ||
+		!strings.Contains(notes[0], "attached a.png") {
+		t.Fatalf("%s %v", it, notes)
+	}
+	a.Vision, notes = false, nil
+	if it := string(a.userItem("look @a.png")); strings.Contains(it, "images") || len(notes) != 1 ||
+		!strings.Contains(notes[0], "does not take images") {
+		t.Fatalf("a model without vision gets text: %s %v", it, notes)
+	}
+	notes = nil
+	if it := string(a.userItem("no pictures here")); strings.Contains(it, "images") || len(notes) != 0 {
+		t.Fatalf("%s %v", it, notes)
+	}
+}
+
+// talky reads user items back, which rewinding needs.
+type talky struct{ fake }
+
+func (f *talky) Text(it provider.Item) (string, string) {
+	var m struct{ Role, Text string }
+	_ = json.Unmarshal(it, &m)
+	if m.Role == "user" && !strings.HasPrefix(m.Text, "[harness]") {
+		return "user", m.Text
+	}
+	return "", ""
+}
+
+func bashCall(id, cmd string) *provider.Response {
+	return &provider.Response{Items: []provider.Item{json.RawMessage(`{"role":"assistant","call":"` + id + `"}`)},
+		Calls: []provider.Call{{ID: id, Name: "bash", Arguments: `{"command":"` + cmd + `","description":"d"}`}}}
+}
+
+func TestRewindCutsTheConversationAndRestoresFiles(t *testing.T) {
+	f := &talky{fake{script: []*provider.Response{
+		bashCall("c1", "echo 1 > a.txt"), {Reply: "ok"}, bashCall("c2", "echo 2 > b.txt"), {Reply: "ok"},
+		bashCall("c3", "echo 3 > c.txt"), {Reply: "ok"},
+	}}}
+	a, _ := newAgent(t, f)
+	a.FirstContext = "<agents_md>rules</agents_md>"
+	a.Snap = snapshots.New(t.TempDir(), a.Sess.Dir, a.Cfg.Workdir)
+	for _, msg := range []string{"make a", "make b", "make c"} {
+		if _, err := a.Submit(context.Background(), msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turns := a.Turns()
+	if len(turns) != 3 || turns[0].Text != "make a" || turns[2].Commit == "" {
+		t.Fatalf("the context item must not be a turn, and each turn needs its checkpoint: %+v", turns)
+	}
+	exists := func(n string) bool { _, err := os.Stat(filepath.Join(a.Cfg.Workdir, n)); return err == nil }
+	// conversation only: files stay, the model is told
+	if _, err := a.Rewind(turns[2], false); err != nil {
+		t.Fatal(err)
+	}
+	if !exists("c.txt") || len(a.Turns()) != 2 || len(a.pendingNotes) != 1 || !strings.Contains(a.pendingNotes[0], "make c") {
+		t.Fatalf("conversation only: c=%v turns=%d notes=%v", exists("c.txt"), len(a.Turns()), a.pendingNotes)
+	}
+	// with files: this turn and every later one are taken back
+	turns = a.Turns()
+	if turns[1].Commit == "" {
+		t.Fatalf("make b should still have its checkpoint: %+v", turns)
+	}
+	if _, err := a.Rewind(turns[1], true); err != nil {
+		t.Fatal(err)
+	}
+	if exists("b.txt") || exists("c.txt") || !exists("a.txt") || len(a.Turns()) != 1 {
+		t.Fatalf("files: a=%v b=%v c=%v turns=%d", exists("a.txt"), exists("b.txt"), exists("c.txt"), len(a.Turns()))
+	}
+	if first := string(a.Sess.Items[0]); !strings.Contains(first, "agents_md") {
+		t.Fatalf("the first-message context must survive a rewind: %s", first)
 	}
 }

@@ -25,6 +25,7 @@ type Result struct {
 	Prices   *agent.Prices
 	Target   catalog.Target
 	Plan     bool // signed in with ChatGPT
+	Vision   bool // the model takes images
 }
 
 // Build resolves cfg.Provider/cfg.Model. Credentials: the ChatGPT sign-in for OpenAI's own address when there is
@@ -64,7 +65,10 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	if !plan && key == "" {
 		return nil, fmt.Errorf("no credentials for %s: run `larik-rook login`%s", t.ProviderName, keyHint(keyEnv))
 	}
-	r := &Result{Target: t, Plan: plan}
+	r := &Result{Target: t, Plan: plan, Vision: t.Model.Capabilities.Vision}
+	if cfg.Vision != nil {
+		r.Vision = *cfg.Vision
+	}
 	if in, cached, out := t.Prices(); in > 0 || out > 0 {
 		r.Prices = &agent.Prices{In: in, Cached: cached, Out: out}
 	}

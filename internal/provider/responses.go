@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -36,6 +37,19 @@ func (p *Responses) User(text string) Item {
 	b, _ := json.Marshal(map[string]any{"type": "message", "role": "user",
 		"content": []map[string]string{{"type": "input_text", "text": text}}})
 	return b
+}
+
+func (p *Responses) UserImages(text string, imgs []Image) Item {
+	c := []map[string]string{{"type": "input_text", "text": text}}
+	for _, im := range imgs {
+		c = append(c, map[string]string{"type": "input_image", "image_url": dataURL(im)})
+	}
+	b, _ := json.Marshal(map[string]any{"type": "message", "role": "user", "content": c})
+	return b
+}
+
+func dataURL(im Image) string {
+	return "data:" + im.MIME + ";base64," + base64.StdEncoding.EncodeToString(im.Data)
 }
 
 func (p *Responses) ToolResult(callID, text string) Item {

@@ -58,6 +58,18 @@ type Provider interface {
 	Shape(item Item) Shape
 }
 
+// Image is a picture attached to a message.
+type Image struct {
+	Name, MIME string
+	Data       []byte
+}
+
+// ImageUser is implemented by providers that can put images in a user message. The images are stored inline in
+// the transcript item, in the API's own format, like everything else in it.
+type ImageUser interface {
+	UserImages(text string, imgs []Image) Item
+}
+
 // Kind classifies a transcript item for cutting and summarizing.
 type Kind string
 

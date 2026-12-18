@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -30,6 +31,17 @@ func NewAnthropic(baseURL, key, model string, opts ...option.RequestOption) *Ant
 
 func (p *Anthropic) User(text string) Item {
 	b, _ := json.Marshal(map[string]any{"role": "user", "content": []map[string]any{{"type": "text", "text": text}}})
+	return b
+}
+
+func (p *Anthropic) UserImages(text string, imgs []Image) Item {
+	c := []map[string]any{}
+	for _, im := range imgs { // images before the text, as Anthropic recommends
+		c = append(c, map[string]any{"type": "image", "source": map[string]string{
+			"type": "base64", "media_type": im.MIME, "data": base64.StdEncoding.EncodeToString(im.Data)}})
+	}
+	c = append(c, map[string]any{"type": "text", "text": text})
+	b, _ := json.Marshal(map[string]any{"role": "user", "content": c})
 	return b
 }
 
