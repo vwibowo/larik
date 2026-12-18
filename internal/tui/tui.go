@@ -46,6 +46,9 @@ type Options struct {
 	// Startup is a hint shown under the header; Trust trusts the folder's AGENTS.md and says what happened.
 	Startup string
 	Trust   func() (string, error)
+	// Models lists what /model can switch to (same API type); Fork copies the session and moves into the copy.
+	Models func() []Choice
+	Fork   func() error
 }
 
 // Messages delivered from the agent goroutine.
@@ -112,8 +115,9 @@ type model struct {
 	meta    session.Meta
 	ctrlC   time.Time
 	hist    []string
-	hi      int    // position in hist while browsing; len(hist) when not
-	draft   string // what was typed before browsing history
+	pick    *picker // an open list that replaces the input box
+	hi      int     // position in hist while browsing; len(hist) when not
+	draft   string  // what was typed before browsing history
 	// send delivers a message to the program from the agent goroutine; tests replace it.
 	send func(tea.Msg)
 	root context.Context
@@ -195,6 +199,9 @@ func (m *model) resize(w, h int) {
 func (m *model) layout() {
 	m.ta.SetWidth(m.width - 6) // border and padding
 	box := m.ta.Height() + 2
+	if m.pick != nil {
+		box = m.pick.height()
+	}
 	m.vp.SetWidth(m.width)
 	m.vp.SetHeight(max(3, m.height-box-2)) // an activity line above the box, the meter below
 	m.refresh()
@@ -372,6 +379,15 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 }
 
 func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
+	if m.pick != nil {
+		p := m.pick
+		if p.key(msg) {
+			if m.pick == p { // onPick may have opened another list
+				m.pick = nil
+			}
+		}
+		return nil
+	}
 	switch msg.String() {
 	case "ctrl+c":
 		switch {
@@ -481,12 +497,17 @@ func (m *model) command(text string) tea.Cmd {
 	case "/quit", "/exit":
 		return tea.Quit
 	case "/help":
-		return say("/model <provider/model>  switch model (same API type)\n/undo  take back the last turn's file changes\n" +
-			"/resume [N]  list or continue an earlier session here\n/trust  load this folder's AGENTS.md\n/quit  leave   ctrl+c  interrupt a turn\n" +
+		return say("/model [provider/model]  pick or switch model (same API type)\n/undo  take back the last turn's file changes\n" +
+			"/resume [N]  pick or continue an earlier session here\n/fork  go on in a copy of this session\n/trust  load this folder's AGENTS.md\n/quit  leave   ctrl+c  interrupt a turn\n" +
 			"While the model works, anything you type is queued and delivered before its next call.")
 	case "/model":
 		if len(f) < 2 {
-			return say("current: " + m.opt.Title + "\nusage: /model <provider/model>")
+			if m.opt.Models == nil {
+				return say("current: " + m.opt.Title + "\nusage: /model <provider/model>")
+			}
+			m.pick = &picker{title: "model (now " + m.opt.Title + ")", all: m.opt.Models(),
+				onPick: func(c Choice) { m.command("/model " + c.Spec) }}
+			return nil
 		}
 		if m.opt.Build == nil {
 			return say("model switching is not available here")
@@ -516,6 +537,15 @@ func (m *model) command(text string) tea.Cmd {
 		return say(undoMessage(res))
 	case "/resume":
 		return m.resume(f[1:])
+	case "/fork":
+		if m.opt.Fork == nil {
+			return say("fork is not available here")
+		}
+		if err := m.opt.Fork(); err != nil {
+			return fail(err.Error())
+		}
+		m.meta = m.ag.Sess.Meta
+		return say("forked: you are now in a copy of this session; the original is unchanged (/resume goes back)")
 	case "/trust":
 		if m.opt.Trust == nil {
 			return say("trust is not available here")
@@ -540,11 +570,11 @@ func (m *model) resume(args []string) tea.Cmd {
 			m.add(kInfo, "no earlier sessions in this folder")
 			return nil
 		}
-		var b strings.Builder
+		choices := make([]Choice, len(list))
 		for i, l := range list {
-			fmt.Fprintf(&b, "%2d  %-9s %s\n", i+1, ago(l.Info.Updated), clipText(l.Info.Title, 70))
+			choices[i] = Choice{Spec: fmt.Sprint(i + 1), Detail: ago(l.Info.Updated) + "  " + clipText(l.Info.Title, 70)}
 		}
-		m.add(kInfo, strings.TrimRight(b.String(), "\n")+"\n/resume N to continue one")
+		m.pick = &picker{title: "resume", all: choices, onPick: func(c Choice) { m.resume([]string{c.Spec}) }}
 		return nil
 	}
 	var n int
@@ -626,6 +656,9 @@ func (m *model) View() tea.View {
 		act = dim.Render(fmt.Sprintf("↓ scrolled up · %d%% · pgdn / wheel to follow", int(m.vp.ScrollPercent()*100)))
 	}
 	box := boxSty.Width(m.width).Render(m.ta.View())
+	if m.pick != nil {
+		box = m.pick.view(m.width)
+	}
 	v := tea.NewView(strings.Join([]string{m.vp.View(), act, box, m.meter()}, "\n"))
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion

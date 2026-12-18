@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -229,4 +230,50 @@ func NewDir(home string) (string, error) {
 		}
 	}
 	return "", errors.New("could not create a session directory")
+}
+
+// Fork copies the session in src into a new session directory under home and returns it. The copy has its own
+// session id (so its prompt cache is its own) and a title marking it as a fork; the original is not touched.
+func Fork(home, src string) (string, error) {
+	dst, err := NewDir(home)
+	if err != nil {
+		return "", err
+	}
+	err = filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if !d.Type().IsRegular() { // sockets, links: not part of a session's state
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, b, 0o600)
+	})
+	if err != nil {
+		_ = os.RemoveAll(dst)
+		return "", err
+	}
+	s, err := Open(dst)
+	if err != nil {
+		_ = os.RemoveAll(dst)
+		return "", err
+	}
+	s.Meta.SessionID = uuid.NewString()
+	if !strings.HasPrefix(s.Info.Title, "fork: ") {
+		s.Info.Title = "fork: " + s.Info.Title
+	}
+	s.Info.Created = time.Now()
+	if err := s.Save(); err != nil {
+		_ = os.RemoveAll(dst)
+		return "", err
+	}
+	return dst, nil
 }

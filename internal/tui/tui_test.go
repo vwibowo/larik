@@ -283,3 +283,92 @@ func TestStartupHintAndTrustCommand(t *testing.T) {
 		t.Fatalf("%+v", last)
 	}
 }
+
+func press(m *model, k tea.KeyPressMsg) { m.Update(k) }
+
+func typeText(m *model, s string) {
+	for _, r := range s {
+		press(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+}
+
+func TestModelPickerFiltersAndSwitches(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	var built []string
+	m.opt.Models = func() []Choice {
+		return []Choice{{"openai/gpt-a", "1M ctx"}, {"openai/gpt-b", "1M ctx"}, {"openrouter/x/y", "200k ctx"}}
+	}
+	m.opt.Build = func(spec string) (*setup.Result, error) {
+		built = append(built, spec)
+		return &setup.Result{Target: catalog.Target{APIType: catwalk.TypeResponses, ProviderID: "openai"}}, nil
+	}
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m.command("/model")
+	m.Update(nil) // commands run inside Update in the program, which re-lays-out the screen
+	if m.pick == nil || len(m.pick.visible()) != 3 {
+		t.Fatal("/model with no argument should open the list")
+	}
+	if strings.Count(m.View().Content, "\n")+1 != 24 || !strings.Contains(m.View().Content, "gpt-a") {
+		t.Fatal("the picker must replace the input box and still fill the screen")
+	}
+	typeText(m, "gpt-b")
+	if v := m.pick.visible(); len(v) != 1 || m.pick.all[v[0]].Spec != "openai/gpt-b" {
+		t.Fatalf("filter: %v", v)
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.pick != nil || len(built) != 1 || built[0] != "openai/gpt-b" {
+		t.Fatalf("pick=%v built=%v", m.pick, built)
+	}
+	if !strings.Contains(m.opt.Title, "gpt-b") && m.opt.Title == "t/m" {
+		t.Fatal("the title should follow the switch")
+	}
+}
+
+func TestPickerMovesAndCancels(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	var picked []string
+	m.pick = &picker{title: "t", all: []Choice{{"a", ""}, {"b", ""}, {"c", ""}},
+		onPick: func(c Choice) { picked = append(picked, c.Spec) }}
+	press(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	press(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	press(m, tea.KeyPressMsg{Code: tea.KeyDown}) // past the end: stays on the last
+	press(m, tea.KeyPressMsg{Code: tea.KeyUp})
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(picked) != 1 || picked[0] != "b" {
+		t.Fatalf("%v", picked)
+	}
+	m.pick = &picker{title: "t", all: []Choice{{"a", ""}}, onPick: func(Choice) { t.Fatal("must not pick") }}
+	press(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.pick != nil {
+		t.Fatal("esc should close the list")
+	}
+	if m.ta.Value() != "" {
+		t.Fatal("keys typed in the picker must not leak into the input")
+	}
+}
+
+func TestResumePickerResumesTheChosenSession(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	var resumed []string
+	m.opt.Sessions = func() []session.Listed {
+		return []session.Listed{{Dir: "/a", Info: session.Info{Title: "first", Updated: time.Now()}},
+			{Dir: "/b", Info: session.Info{Title: "second", Updated: time.Now()}}}
+	}
+	m.opt.Resume = func(l session.Listed) error { resumed = append(resumed, l.Dir); return nil }
+	m.command("/resume")
+	press(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(resumed) != 1 || resumed[0] != "/b" {
+		t.Fatalf("%v", resumed)
+	}
+}
+
+func TestForkCommand(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	called := false
+	m.opt.Fork = func() error { called = true; return nil }
+	m.command("/fork")
+	if !called || !strings.Contains(m.blocks[len(m.blocks)-1].text, "forked") {
+		t.Fatal("fork should run and say so")
+	}
+}

@@ -17,11 +17,19 @@ larik-rook -c                    # continue the newest session in this folder
 larik-rook -p "fix the test"     # headless: activity on stderr, final reply on stdout
 larik-rook models [provider]     # catwalk's catalog
 larik-rook undo                  # take back the last turn's file changes
+larik-rook trust | untrust       # let this folder's AGENTS.md load (or stop)
 larik-rook mcp list|tools|call   # MCP servers, reached by the model through bash
 ```
 
-In the interface: `/model provider/model` (same API type only), `/undo`, `/resume [N]`, `/help`, `/quit`.
-Ctrl+C interrupts a turn. Typing while the model works queues a message for its next call.
+The interface is full-screen: a scrollable message view (mouse wheel, PgUp/PgDn), and below it a bordered input
+box (Enter sends, Shift+Enter or Alt+Enter adds a line, ↑/↓ browse earlier input) and the meter. Because it uses the
+alternate screen, select text with Shift-drag (Option-drag in some macOS terminals).
+
+Commands: `/model [provider/model]` (a picker; same API type only), `/resume [N]` (a picker), `/fork`, `/undo`,
+`/trust`, `/help`, `/quit`. Ctrl+C interrupts a turn. Typing while the model works queues a message for its next call.
+
+`~/.larik-rook/AGENTS.md` is always read. A project's `AGENTS.md` is repository content, so it loads only from a
+folder you trusted with `trust` or `/trust`; trusting a folder does not trust its parents or subfolders.
 
 Providers come from [catwalk](https://github.com/charmbracelet/catwalk) (embedded, offline): OpenAI Responses and
 Chat Completions through `openai-go`, Anthropic Messages through `anthropic-sdk-go`.
