@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -252,5 +253,130 @@ func TestNoteIsDeliveredBeforeNextCall(t *testing.T) {
 	}
 	if !strings.Contains(string(f.seen[0][len(f.seen[0])-1]), "files were restored") {
 		t.Fatalf("%q", f.seen[0])
+	}
+}
+
+func (f *fake) Shape(it provider.Item) provider.Shape {
+	var m struct{ Role, ID, Call string }
+	_ = json.Unmarshal(it, &m)
+	switch m.Role {
+	case "user":
+		return provider.Shape{Kind: provider.KindUser}
+	case "tool":
+		return provider.Shape{Kind: provider.KindResult, Results: []string{m.ID}}
+	case "assistant":
+		sh := provider.Shape{Kind: provider.KindAssistant}
+		if m.Call != "" {
+			sh.Calls = []string{m.Call}
+		}
+		return sh
+	}
+	return provider.Shape{Kind: provider.KindOther}
+}
+
+// summarizer answers a request without tools as the summary, and the others from the script.
+type summarizer struct {
+	fake
+	mainErrs   []error
+	summary    *provider.Response
+	summaryErr error
+	summaries  int
+}
+
+func (s *summarizer) Send(ctx context.Context, r provider.Request, t func(string)) (*provider.Response, error) {
+	if len(r.Tools) == 0 {
+		s.summaries++
+		return s.summary, s.summaryErr
+	}
+	if len(s.mainErrs) > 0 {
+		e := s.mainErrs[0]
+		s.mainErrs = s.mainErrs[1:]
+		return nil, e
+	}
+	return s.fake.Send(ctx, r, t)
+}
+
+// longHistory is a task with many finished tool calls and no later user message.
+func longHistory(a *Agent, n int) {
+	a.Sess.Items = []provider.Item{a.Prov.User("fix the bug")}
+	for i := 0; i < n; i++ {
+		id := fmt.Sprint("c", i)
+		a.Sess.Items = append(a.Sess.Items,
+			provider.Item(fmt.Sprintf(`{"role":"assistant","call":%q}`, id)),
+			a.Prov.ToolResult(id, strings.Repeat("log line\n", 400)))
+	}
+}
+
+var ctxFull = &provider.Error{Status: 400, Body: `{"error":{"code":"context_length_exceeded","message":"too long"}}`}
+
+func TestOverflowCompactsOnceAndRetries(t *testing.T) {
+	s := &summarizer{mainErrs: []error{ctxFull}, summary: &provider.Response{Reply: "Goal: fix the bug. Done: read logs."},
+		fake: fake{script: []*provider.Response{{Reply: "fixed"}}}}
+	a, _ := newAgent(t, s)
+	longHistory(a, 40)
+	before := len(a.Sess.Items)
+	var notices []string
+	a.Ev.Notice = func(n string) { notices = append(notices, n) }
+	reply, err := a.Submit(context.Background(), "continue")
+	if err != nil || reply != "fixed" || s.summaries != 1 {
+		t.Fatalf("%q %v summaries=%d", reply, err, s.summaries)
+	}
+	if len(a.Sess.Items) >= before {
+		t.Fatalf("transcript did not shrink: %d -> %d", before, len(a.Sess.Items))
+	}
+	first := string(a.Sess.Items[0])
+	if !strings.Contains(first, "compacted into the following summary") || !strings.Contains(first, "Goal: fix the bug") ||
+		!strings.Contains(first, "outputs/compaction-") {
+		t.Fatal(first)
+	}
+	if ents, _ := os.ReadDir(a.Sess.Dir + "/outputs"); len(ents) == 0 {
+		t.Fatal("the full earlier conversation should be archived")
+	}
+	if len(notices) != 2 || !strings.Contains(notices[1], "compacted") {
+		t.Fatalf("%q", notices)
+	}
+}
+
+func TestOverflowWithFailingSummaryLeavesContextAndReportsFullError(t *testing.T) {
+	s := &summarizer{mainErrs: []error{ctxFull}, summaryErr: &provider.Error{Status: 400, Body: `{}`}}
+	a, _ := newAgent(t, s)
+	longHistory(a, 40)
+	before := len(a.Sess.Items)
+	_, err := a.Submit(context.Background(), "continue")
+	if !errors.Is(err, ErrContextFull) {
+		t.Fatal(err)
+	}
+	if len(a.Sess.Items) < before {
+		t.Fatal("a failed compaction must not change the transcript")
+	}
+}
+
+func TestCompactsOnlyOnceThenGivesUp(t *testing.T) {
+	s := &summarizer{mainErrs: []error{ctxFull, ctxFull}, summary: &provider.Response{Reply: "S"}}
+	a, _ := newAgent(t, s)
+	longHistory(a, 40)
+	if _, err := a.Submit(context.Background(), "go"); !errors.Is(err, ErrContextFull) || s.summaries != 1 {
+		t.Fatalf("err=%v summaries=%d", err, s.summaries)
+	}
+}
+
+func TestOptInThresholdCompactsBeforeTheCall(t *testing.T) {
+	s := &summarizer{summary: &provider.Response{Reply: "S"}, fake: fake{script: []*provider.Response{{Reply: "ok"}}}}
+	a, _ := newAgent(t, s)
+	a.Cfg.Compaction.Enabled = true
+	win := 30_000
+	a.Cfg.ContextWindow = &win
+	longHistory(a, 60) // far more than the window minus the reserve
+	if _, err := a.Submit(context.Background(), "go"); err != nil || s.summaries != 1 {
+		t.Fatalf("%v summaries=%d", err, s.summaries)
+	}
+}
+
+func TestNoCompactionByDefaultBelowOverflow(t *testing.T) {
+	s := &summarizer{summary: &provider.Response{Reply: "S"}, fake: fake{script: []*provider.Response{{Reply: "ok"}}}}
+	a, _ := newAgent(t, s)
+	longHistory(a, 60)
+	if _, err := a.Submit(context.Background(), "go"); err != nil || s.summaries != 0 {
+		t.Fatalf("%v summaries=%d: nothing may compact behind the model's back", err, s.summaries)
 	}
 }

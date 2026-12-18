@@ -219,3 +219,35 @@ func (p *Anthropic) Text(it Item) (string, string) {
 	}
 	return m.Role, b.String()
 }
+
+func (p *Anthropic) Shape(it Item) Shape {
+	var m struct {
+		Role    string
+		Content []struct {
+			Type      string
+			ID        string `json:"id"`
+			ToolUseID string `json:"tool_use_id"`
+		}
+	}
+	_ = json.Unmarshal(it, &m)
+	sh := Shape{}
+	for _, c := range m.Content {
+		switch c.Type {
+		case "tool_use":
+			sh.Calls = append(sh.Calls, c.ID)
+		case "tool_result":
+			sh.Results = append(sh.Results, c.ToolUseID)
+		}
+	}
+	switch {
+	case m.Role == "assistant":
+		sh.Kind = KindAssistant
+	case len(sh.Results) > 0:
+		sh.Kind = KindResult
+	case m.Role == "user":
+		sh.Kind = KindUser
+	default:
+		sh.Kind = KindOther
+	}
+	return sh
+}

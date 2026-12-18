@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"larik-rook/internal/compaction"
 	"larik-rook/internal/mcp"
 )
 
@@ -31,6 +32,7 @@ type Config struct {
 	RequestExtra       map[string]any `json:"request_extra"`
 	RequestMaxRetries  int            `json:"request_max_retries"`
 	// MCPServers are the person's own: they come from config.json only, never from a repository.
+	Compaction compaction.Settings   `json:"compaction"`
 	MCPServers map[string]mcp.Server `json:"mcp_servers"`
 }
 

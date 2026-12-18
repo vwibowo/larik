@@ -189,3 +189,21 @@ func (p *Responses) Text(it Item) (string, string) {
 	}
 	return m.Role, b.String()
 }
+
+func (p *Responses) Shape(it Item) Shape {
+	var m struct{ Type, Role, CallID string }
+	_ = json.Unmarshal(it, &m)
+	switch {
+	case m.Type == "function_call":
+		return Shape{Kind: KindAssistant, Calls: []string{m.CallID}}
+	case m.Type == "function_call_output":
+		return Shape{Kind: KindResult, Results: []string{m.CallID}}
+	case m.Type == "reasoning":
+		return Shape{Kind: KindAssistant, Opaque: true}
+	case m.Type == "message" && m.Role == "assistant":
+		return Shape{Kind: KindAssistant}
+	case m.Type == "message" && m.Role == "user":
+		return Shape{Kind: KindUser}
+	}
+	return Shape{Kind: KindOther}
+}

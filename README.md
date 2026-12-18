@@ -1,0 +1,57 @@
+# larik-rook
+
+A Go port of the ideas in [microsoft/FreeHand](https://github.com/microsoft/FreeHand): an agent harness that leaves
+the decisions to the model. One `bash` tool, a ~100-word runtime prompt, a context the model edits itself
+(`transcript.json`), and a meter after every turn. No plan mode, todo tool, sub-agents or approval prompts.
+
+> **No sandbox.** The model's commands run with your permissions and nothing asks first. Use a container or VM
+> for code you do not trust.
+
+## Use
+
+```bash
+go build -o bin/larik-rook ./cmd/larik-rook
+larik-rook login                 # Sign in with ChatGPT (plan usage); or: login key OPENAI_API_KEY
+larik-rook                       # interactive (Bubble Tea)
+larik-rook -c                    # continue the newest session in this folder
+larik-rook -p "fix the test"     # headless: activity on stderr, final reply on stdout
+larik-rook models [provider]     # catwalk's catalog
+larik-rook undo                  # take back the last turn's file changes
+larik-rook mcp list|tools|call   # MCP servers, reached by the model through bash
+```
+
+In the interface: `/model provider/model` (same API type only), `/undo`, `/resume [N]`, `/help`, `/quit`.
+Ctrl+C interrupts a turn. Typing while the model works queues a message for its next call.
+
+Providers come from [catwalk](https://github.com/charmbracelet/catwalk) (embedded, offline): OpenAI Responses and
+Chat Completions through `openai-go`, Anthropic Messages through `anthropic-sdk-go`.
+
+## Files
+
+`~/.larik-rook/` (or `$LARIK_ROOK_HOME`): `auth.json` (0600), `config.json`, `sessions/<id>/` (transcript, meta, info,
+outputs, snapshots list), `snapshots/` (private git repos for undo), `mcp-out/`.
+
+## config.json
+
+All keys are optional.
+
+```json
+{
+  "provider": "openai", "model": "", "reasoning_effort": "high",
+  "bash_timeout_s": 120, "tool_output_max_chars": 40000, "max_turns": 1000, "max_cost_usd": null,
+  "compaction": {"enabled": false, "threshold_tokens": null, "reserve_tokens": 16384, "keep_recent_tokens": 20000},
+  "mcp_servers": {
+    "files": {"command": "npx", "args": ["-y", "some-mcp-server"], "env": {"TOKEN": "${MY_TOKEN}"}},
+    "docs":  {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ${DOCS_TOKEN}"}}
+  }
+}
+```
+
+- **Compaction** is a last resort: it summarizes older context once when a request would overflow the window.
+  `enabled: true` also compacts at the threshold. The full earlier conversation is archived under `outputs/`.
+- **MCP servers** are only read from your own config, never from a repository. HTTP redirects are not followed.
+
+## Credit
+
+The design follows FreeHand (MIT, Microsoft); its compaction approach is in turn adapted from
+[pi](https://github.com/badlogic/pi-mono) (MIT). This is a fresh implementation, not a copy of their code.

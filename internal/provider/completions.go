@@ -189,3 +189,25 @@ func (p *Completions) Text(it Item) (string, string) {
 	}
 	return m.Role, text
 }
+
+func (p *Completions) Shape(it Item) Shape {
+	var m struct {
+		Role       string
+		ToolCallID string `json:"tool_call_id"`
+		ToolCalls  []struct{ ID string }
+	}
+	_ = json.Unmarshal(it, &m)
+	switch m.Role {
+	case "user":
+		return Shape{Kind: KindUser}
+	case "tool":
+		return Shape{Kind: KindResult, Results: []string{m.ToolCallID}}
+	case "assistant":
+		sh := Shape{Kind: KindAssistant}
+		for _, c := range m.ToolCalls {
+			sh.Calls = append(sh.Calls, c.ID)
+		}
+		return sh
+	}
+	return Shape{Kind: KindOther}
+}

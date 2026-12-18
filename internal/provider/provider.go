@@ -54,7 +54,30 @@ type Provider interface {
 	// Text is the visible text of an item for replaying history: role "user" or "assistant", or "" to skip
 	// (tool plumbing, reasoning, harness meter lines).
 	Text(item Item) (role, text string)
+	// Shape classifies an item for compaction.
+	Shape(item Item) Shape
 }
+
+// Kind classifies a transcript item for cutting and summarizing.
+type Kind string
+
+const (
+	KindUser      Kind = "user"      // a message from the person or the framework
+	KindAssistant Kind = "assistant" // model output: text, reasoning, tool calls
+	KindResult    Kind = "result"    // a tool result
+	KindOther     Kind = "other"
+)
+
+// Shape is what compaction needs to know about an item.
+type Shape struct {
+	Kind    Kind
+	Calls   []string // ids of tool calls the item makes
+	Results []string // ids of tool calls the item answers
+	Opaque  bool     // reasoning only: nothing a summary can use
+}
+
+// SummaryPrefix starts the user message that stands in for compacted history.
+const SummaryPrefix = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n"
 
 // harnessLine reports whether text is a framework note rather than something the person wrote.
 func harnessLine(text string) bool { return len(text) >= 9 && text[:9] == "[harness]" }

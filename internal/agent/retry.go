@@ -124,10 +124,10 @@ func refusedHere(err error) bool {
 
 // call sends one request, retrying transient failures. Status errors get cfg.RequestMaxRetries tries; connection
 // failures retry until the context is cancelled, since a lost network usually comes back.
-func (a *Agent) call(ctx context.Context, req provider.Request) (*provider.Response, error) {
+func (a *Agent) call(ctx context.Context, req provider.Request, onText func(string)) (*provider.Response, error) {
 	statusTries, connTries := 0, 0
 	for attempt := 0; ; attempt++ {
-		resp, err := a.Prov.Send(ctx, req, a.Ev.Text)
+		resp, err := a.Prov.Send(ctx, req, onText)
 		if err == nil {
 			return resp, nil
 		}

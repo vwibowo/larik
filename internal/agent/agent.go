@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"larik-rook/internal/compaction"
 	"larik-rook/internal/config"
 	"larik-rook/internal/provider"
 	"larik-rook/internal/session"
@@ -26,6 +29,7 @@ type Events struct {
 	Status     func(line string)
 	Transcript func(note string)
 	Retry      func(attempt int, wait time.Duration, why string)
+	Notice     func(text string) // framework news for the person: a compaction, ...
 }
 
 // Snapshotter records the files around a turn so it can be undone.
@@ -136,7 +140,7 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 	}
 	a.Sess.Items = append(a.Sess.Items, a.Prov.User(text))
 	start := a.Sess.Meta.Turn
-	empty := 0
+	empty, compacted := 0, false
 	for {
 		if a.Cfg.MaxTurns > 0 && a.Sess.Meta.Turn-start >= a.Cfg.MaxTurns {
 			return "", fmt.Errorf("max_turns=%d reached", a.Cfg.MaxTurns)
@@ -162,8 +166,13 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 		}
 		a.flushNotes()
 		a.Sess.Meta.Turn++
+		if !compacted && a.overThreshold() {
+			if _, err := a.compact(ctx, "threshold"); err != nil && ctx.Err() != nil {
+				return "", err
+			} // a failed compaction is told and the call goes on with the context as it is
+		}
 		resp, err := a.call(ctx, provider.Request{Instructions: a.Prompt, Items: a.Sess.Items,
-			Tools: []provider.Tool{a.tool}, SessionID: a.Sess.Meta.SessionID})
+			Tools: []provider.Tool{a.tool}, SessionID: a.Sess.Meta.SessionID}, a.Ev.Text)
 		if err != nil {
 			var pe *provider.Error
 			// A 400 after a model edit means the edit was invalid: restore the last accepted transcript.
@@ -172,6 +181,15 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 				a.notes = append(a.notes, "[harness] the API rejected your edited transcript; the last accepted one "+
 					"was restored. Error: "+clip(pe.Body, 1500))
 				continue
+			}
+			if IsContextFull(err) && !compacted {
+				// Last resort: summarize the older context once and try again.
+				compacted = true
+				if ok, cerr := a.compact(ctx, "overflow"); ok {
+					continue
+				} else if cerr != nil && ctx.Err() != nil {
+					return "", cerr
+				}
 			}
 			if IsContextFull(err) {
 				return "", fmt.Errorf("%w (last request: %s tokens)", ErrContextFull, comma(a.Sess.Meta.LastContext))
@@ -196,6 +214,7 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 		}
 		empty = 0
 		a.Sess.EditPending = false // the API accepted what we sent
+		compacted = false
 		a.account(resp.Usage)
 		a.Sess.Items = append(a.Sess.Items, resp.Items...)
 		for k, c := range resp.Calls {
@@ -304,4 +323,75 @@ func comma(n int) string {
 		s = s[:i] + "," + s[i:]
 	}
 	return s
+}
+
+func (a *Agent) notice(text string) {
+	if a.Ev.Notice != nil {
+		a.Ev.Notice(text)
+	}
+}
+
+// overThreshold is the opt-in check: compaction at a size, not only at overflow.
+func (a *Agent) overThreshold() bool {
+	if !a.Cfg.Compaction.Enabled {
+		return false
+	}
+	limit, ok := a.Cfg.Compaction.Threshold(a.Cfg.ContextWindow)
+	return ok && max(a.Sess.Meta.LastContext, compaction.Estimate(a.Sess.Items)) > limit
+}
+
+// compact replaces the older part of the transcript with a summary the model writes. It reports whether it did.
+// On failure the transcript is left exactly as it was and the person is told why.
+func (a *Agent) compact(ctx context.Context, reason string) (bool, error) {
+	set := a.Cfg.Compaction.Fill()
+	plan := compaction.Prepare(a.Prov, a.Sess.Items, set.KeepRecentTokens)
+	if plan == nil {
+		return false, nil
+	}
+	budget := 400_000 // characters; with a known window, what fits after the reply and the instructions
+	if w := a.Cfg.ContextWindow; w != nil && *w > 0 {
+		budget = max(20_000, (*w-set.ReserveTokens-4000)*3)
+	}
+	before := compaction.Estimate(a.Sess.Items)
+	a.notice(fmt.Sprintf("compacting context (%s): about %s tokens…", reason, comma(before)))
+	ctxTokens, meta := a.Sess.Meta.LastContext, a.Sess.Meta
+	resp, err := a.call(ctx, compaction.Request(a.Prov, plan, budget), nil) // the summary is not shown as it streams
+	if err == nil {
+		a.account(resp.Usage) // billed like any call
+		if len(resp.Calls) > 0 || strings.TrimSpace(resp.Reply) == "" || resp.Refusal != "" || resp.Incomplete {
+			err = errors.New("the summary was empty, cut off, refused or contained tool calls")
+		}
+	}
+	a.Sess.Meta.LastContext = ctxTokens // the summary call's size is not the conversation's
+	if err != nil {
+		a.Sess.Meta.Turn = meta.Turn
+		a.notice("compaction failed: " + a.failureOf(err) + ". The context is unchanged.")
+		return false, err
+	}
+	archive := filepath.Join(a.Sess.Dir, "outputs", fmt.Sprintf("compaction-%04d.json", a.Sess.Meta.Turn))
+	if b, merr := json.Marshal(map[string]any{"items": a.Sess.Items}); merr == nil {
+		_ = os.WriteFile(archive, b, 0o600)
+	} else {
+		archive = ""
+	}
+	repl := compaction.Replacement(a.Prov, plan, resp.Reply, archive)
+	if after := compaction.Estimate(repl); after >= before {
+		a.notice("compaction failed: the summary would not make the context smaller. The context is unchanged.")
+		return false, errors.New("the summary would not reduce the context")
+	}
+	a.Sess.Items = repl
+	a.Sess.Meta.LastContext = compaction.Estimate(repl) // until the next request reports the real size
+	if err := a.Sess.Save(); err != nil {
+		return false, err
+	}
+	a.notice(fmt.Sprintf("context compacted: about %s → %s tokens", comma(before), comma(a.Sess.Meta.LastContext)))
+	return true, nil
+}
+
+func (a *Agent) failureOf(err error) string {
+	var pe *provider.Error
+	if errors.As(err, &pe) {
+		return a.FailureText(err)
+	}
+	return err.Error()
 }

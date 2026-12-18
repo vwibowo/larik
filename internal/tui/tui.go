@@ -15,6 +15,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"larik-rook/internal/agent"
+	"larik-rook/internal/provider"
 	"larik-rook/internal/session"
 	"larik-rook/internal/setup"
 	"larik-rook/internal/snapshots"
@@ -42,6 +43,7 @@ type (
 	deltaMsg     string
 	toolStartMsg struct{ cmd, desc string }
 	toolEndMsg   string
+	noticeMsg    string
 	meterMsg     session.Meta
 	retryMsg     struct {
 		n    int
@@ -109,6 +111,7 @@ func (m *model) hook() {
 		Text:      func(s string) { m.send(deltaMsg(s)) },
 		ToolStart: func(cmd, desc string) { m.send(toolStartMsg{cmd, desc}) },
 		ToolEnd:   func(r string) { m.send(toolEndMsg(r)) },
+		Notice:    func(t string) { m.send(noticeMsg(t)) },
 		Status:    func(string) { m.send(meterMsg(m.ag.Sess.Meta)) }, // called on the agent goroutine
 		Retry: func(n int, wait time.Duration, why string) {
 			m.send(retryMsg{n, wait, why})
@@ -138,6 +141,10 @@ func (m *model) replay() tea.Cmd {
 	var all []line
 	for _, it := range m.ag.Sess.Items {
 		if role, text := m.ag.Prov.Text(it); role != "" && strings.TrimSpace(text) != "" {
+			if strings.HasPrefix(text, provider.SummaryPrefix) {
+				all = append(all, line{"note", "earlier conversation was compacted into a summary"})
+				continue
+			}
 			all = append(all, line{role, text})
 		}
 	}
@@ -151,9 +158,12 @@ func (m *model) replay() tea.Cmd {
 		all = all[len(all)-keep:]
 	}
 	for _, l := range all {
-		if l.role == "user" {
+		switch l.role {
+		case "note":
+			out = append(out, dim.Render("⟲ "+l.text))
+		case "user":
 			out = append(out, accent.Render("› ")+l.text)
-		} else {
+		default:
 			out = append(out, m.render(l.text))
 		}
 	}
@@ -199,6 +209,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Sequence(m.flush(), tea.Println(toolSt.Render("• "+msg.desc)+"\n"+dim.Render("  $ "+firstLines(msg.cmd, 3))))
 	case toolEndMsg:
 		return m, tea.Println(dim.Render(indent(tail(string(msg), 8))))
+	case noticeMsg:
+		return m, tea.Println(dim.Render("⟲ " + string(msg)))
 	case meterMsg:
 		m.meta = session.Meta(msg)
 		return m, nil
