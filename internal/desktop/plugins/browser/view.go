@@ -27,6 +27,8 @@ type ViewOptions struct {
 	CloseTab    func(*Tab)
 	NewTab      func()
 	Later       func(func())
+	// ShownURL maps the page's own address to the one the pane shows.
+	ShownURL func(string) string
 }
 
 func View(c *ui.Context, options ViewOptions) {
@@ -40,6 +42,21 @@ func View(c *ui.Context, options ViewOptions) {
 	page := (*mygo.Page)(nil)
 	if b.View != nil {
 		page = b.View.Page()
+	}
+	if page != nil && b.URL != "" && !page.IsLoading() {
+		// A hash link or history.pushState changes the address without a
+		// navigation event: follow the page's own address.
+		if u := page.URL(); u != "" {
+			if options.ShownURL != nil {
+				u = options.ShownURL(u)
+			}
+			if u != b.URL {
+				b.URL = u
+				if !b.AddrActive {
+					b.Address = u
+				}
+			}
+		}
 	}
 	ui.Column(c).Fill().MinWidth(0).MinHeight(0).Children(func() {
 		if runtime.GOOS == "darwin" {
@@ -67,6 +84,13 @@ func View(c *ui.Context, options ViewOptions) {
 				Padding(4, 9).Radius(6).Background(options.Colors.Hover)
 			addressInput = in
 			b.AddrActive = in.Focused()
+			if in.Shortcut(0, ui.KeyEscape) {
+				// Escape gives up the edit: the bar shows the page again.
+				b.Address, b.AddrActive = b.URL, false
+				if page != nil {
+					b.View.Focus()
+				}
+			}
 			if in.Submitted() {
 				options.Navigate()
 				if page != nil {
@@ -154,6 +178,12 @@ func View(c *ui.Context, options ViewOptions) {
 			if options.ShouldFocus() {
 				b.View.Focus()
 				options.ClearFocus()
+			}
+			if web.Focused() {
+				// The native view took the keyboard from the address bar,
+				// which the bar's own focus flag does not learn: let the
+				// bar follow the page again.
+				b.AddrActive = false
 			}
 			if web.Focused() && !options.IsFocused() {
 				options.OnWebFocus()

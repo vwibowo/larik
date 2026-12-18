@@ -19,14 +19,26 @@ func (b *State) Shortcuts(c *ui.Context, options ShortcutOptions) {
 		return
 	}
 	page, cmd := b.View.Page(), ui.Cmd
+	if c.Shortcut(0, ui.KeyEscape) && page.IsLoading() && !b.AddrActive && !b.FindOpen {
+		page.Stop()
+	}
+	if runtime.GOOS == "darwin" {
+		// The Browser menu runs the other keys; handling them again
+		// would reload, find or reopen twice. Its Back and Forward
+		// accelerators do not fire for the bracket keys, so these stay.
+		if c.Shortcut(cmd, ui.KeyBracketLeft) {
+			page.GoBack()
+		}
+		if c.Shortcut(cmd, ui.KeyBracketRight) {
+			page.GoForward()
+		}
+		return
+	}
 	if c.Shortcut(cmd, ui.KeyL) {
 		b.AddrFocus = true
 	}
 	if c.Shortcut(cmd, ui.KeyR) {
 		page.Reload()
-	}
-	if c.Shortcut(0, ui.KeyEscape) && page.IsLoading() {
-		page.Stop()
 	}
 	if options.ReloadIgnoringCache && c.Shortcut(cmd|ui.Shift, ui.KeyR) {
 		page.ReloadIgnoringCache()

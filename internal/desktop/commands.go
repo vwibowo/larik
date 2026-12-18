@@ -447,11 +447,34 @@ func (a *App) closeActiveTab() {
 
 // showTab shows the nth tab, from 1; 9 is the last.
 func (a *App) showTab(n int) {
+	// In a Browser pane with page tabs (macOS), the keys pick a page tab,
+	// as in a browser; Cmd-9 is the last one.
+	if p := a.focusedBrowser(); p != nil && runtime.GOOS == "darwin" {
+		if b := p.browserState(); len(b.Tabs) > 1 {
+			if n == 9 || n > len(b.Tabs) {
+				n = len(b.Tabs)
+			}
+			a.selectBrowserTab(p, n-1)
+			return
+		}
+	}
 	if n == 9 {
 		a.selectTab(len(a.tabs) - 1)
 	} else {
 		a.selectTab(n - 1)
 	}
+}
+
+// cycleBrowserOrTab moves between the page tabs of a focused Browser pane
+// that has several (macOS), and otherwise between the window's tabs.
+func (a *App) cycleBrowserOrTab(d int) {
+	if p := a.focusedBrowser(); p != nil && runtime.GOOS == "darwin" {
+		if b := p.browserState(); len(b.Tabs) > 1 {
+			a.selectBrowserTab(p, ((b.Selected+d)%len(b.Tabs)+len(b.Tabs))%len(b.Tabs))
+			return
+		}
+	}
+	a.cycleTab(d)
 }
 
 func (a *App) cycleTab(d int) {
@@ -608,10 +631,10 @@ func (a *App) shortcuts(c *ui.Context) {
 		}
 	}
 	if c.Shortcut(ui.Ctrl, ui.KeyTab) {
-		a.cycleTab(1)
+		a.cycleBrowserOrTab(1)
 	}
 	if c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
-		a.cycleTab(-1)
+		a.cycleBrowserOrTab(-1)
 	}
 	if runtime.GOOS != "windows" {
 		for _, cmd := range commands {

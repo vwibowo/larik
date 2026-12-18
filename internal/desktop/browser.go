@@ -192,6 +192,9 @@ func (a *App) bindBrowserView(p *Pane, tab *browserTab, v *mygo.WebView) {
 		a.win.Invalidate()
 	})
 	page.OnDidFailLoad(func(err *mygo.LoadError) {
+		if browserLoadCanceled(err) {
+			return
+		}
 		tab.ErrorText = fmt.Sprintf("%s (error %d)", err.Description, err.Code)
 		a.win.Invalidate()
 	})
@@ -335,6 +338,43 @@ func (a *App) configureBrowserPage(p *Pane, tab *browserTab, page *mygo.Page) {
 		}
 	})
 	page.OnWillDownload(func(*mygo.DownloadEvent) {}) // enables trusted user downloads
+	page.OnContextMenu(func(e *mygo.ContextMenuEvent) {
+		// Both link items load the link here, in the pane: the web view's
+		// own would open a native window or do nothing in this page.
+		if e.LinkURL == "" || !browserAllowed(e.LinkURL) {
+			return
+		}
+		link := e.LinkURL
+		if item := e.Menu.ItemByID(mygo.ContextMenuOpenLink); item != nil {
+			item.Click = func(*mygo.MenuItem, *mygo.Window) {
+				a.onMain(func() {
+					if !p.closed && tab.View != nil {
+						_ = tab.View.Page().LoadURL(a.pageURL(link))
+					}
+				})
+			}
+		}
+		if item := e.Menu.ItemByID(mygo.ContextMenuOpenLinkInNewWindow); item != nil {
+			if runtime.GOOS == "darwin" {
+				item.SetLabel("Open Link in New Tab")
+			}
+			item.Click = func(*mygo.MenuItem, *mygo.Window) {
+				a.onMain(func() { a.openBrowserLink(p, tab, link) })
+			}
+		}
+	})
+	page.OnRenderProcessGone(func(reason string) {
+		// A crashed page stays blank until it loads again.
+		tab.ErrorText = "The page stopped working (" + reason + "). Reloading it."
+		a.onMain(func() {
+			if !p.closed && tab.View != nil {
+				tab.View.Page().Reload()
+			}
+		})
+		if a.win != nil {
+			a.win.Invalidate()
+		}
+	})
 	page.OnDownloadDone(func(d *mygo.Download) {
 		message := "Downloaded " + filepath.Base(d.Path)
 		if d.Err != nil {
@@ -354,6 +394,13 @@ func (a *App) configureBrowserPage(p *Pane, tab *browserTab, page *mygo.Page) {
 		if (req.URL != "" && !browserAllowed(req.URL)) || !req.UserInitiated {
 			return nil
 		}
+		if req.URL != "" {
+			// A link to a new window opens as a page tab on macOS and in
+			// this page elsewhere: a separate native window has none of
+			// this page's navigation, download and permission handling.
+			a.onMain(func() { a.openBrowserLink(p, tab, req.URL) })
+			return nil
+		}
 		opts := &mygo.WindowOptions{Title: "Larik Browser", Width: max(req.Width, 680), Height: max(req.Height, 500), Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsEnabled}}
 		if a.browserProxied() {
 			// Keep pages a remote page opens on the same proxied session.
@@ -361,6 +408,31 @@ func (a *App) configureBrowserPage(p *Pane, tab *browserTab, page *mygo.Page) {
 		}
 		return opts
 	})
+}
+
+// browserLoadCanceled reports a load that something else interrupted, as
+// another link clicked or Stop: the page is fine, so no error shows.
+func browserLoadCanceled(err *mygo.LoadError) bool {
+	return err.Code == -999 || strings.Contains(strings.ToLower(err.Description), "cancel")
+}
+
+// openBrowserLink opens a link that asked for a new window: in a new page
+// tab where Browser panes have them (macOS), otherwise in the page itself.
+func (a *App) openBrowserLink(p *Pane, from *browserTab, u string) {
+	b := p.browserState()
+	if p.closed || b == nil {
+		return
+	}
+	if runtime.GOOS == "darwin" {
+		a.addBrowserTab(p, savedBrowserTab{URL: a.shownURL(u), Zoom: from.Zoom, DownloadFolder: from.DownloadFolder}, true)
+		a.focusReq = p
+		a.changed()
+	} else if from.View != nil {
+		_ = from.View.Page().LoadURL(a.pageURL(u))
+	}
+	if a.win != nil {
+		a.win.Invalidate()
+	}
 }
 
 func permissionNames(ps []mygo.Permission) []string {
@@ -386,6 +458,7 @@ func (a *App) browserView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 		CloseTab:    func(tab *browserTab) { a.closeBrowserTab(p, tab) },
 		NewTab:      func() { a.openBrowserTab(p) },
 		Later:       func(fn func()) { a.later(c, fn) },
+		ShownURL:    a.shownURL,
 	})
 }
 
