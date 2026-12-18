@@ -318,6 +318,11 @@ func (s *Session) SetTitle(title string) error {
 		return err
 	}
 	s.Info.Title = title
+	return s.SaveInfo()
+}
+
+// SaveInfo writes info.json now, without waiting for the next turn's save and without touching the last-updated time.
+func (s *Session) SaveInfo() error {
 	if s.Info.Updated.IsZero() {
 		s.Info.Updated = time.Now()
 	}

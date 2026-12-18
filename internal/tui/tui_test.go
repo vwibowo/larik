@@ -681,3 +681,20 @@ func TestSessionLineShowsTheModel(t *testing.T) {
 		t.Fatalf("an older session with no model recorded: %q", got)
 	}
 }
+
+func TestSwitchingModelUpdatesTheSessionRecord(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.opt.Build = func(spec string) (*setup.Result, error) {
+		return &setup.Result{Target: catalog.Target{APIType: catwalk.TypeResponses, ProviderID: "openai",
+			Model: catwalk.Model{ID: "gpt-b"}}}, nil
+	}
+	m.ag.Sess.Info.Title, m.ag.Sess.Info.Model = "a task", "gpt-a"
+	m.command("/model openai/gpt-b")
+	if m.ag.Sess.Info.Model != "gpt-b" {
+		t.Fatalf("in memory: %q", m.ag.Sess.Info.Model)
+	}
+	b, err := os.ReadFile(filepath.Join(m.ag.Sess.Dir, "info.json"))
+	if err != nil || !strings.Contains(string(b), `"model":"gpt-b"`) {
+		t.Fatalf("it should be saved at once: %v %s", err, b)
+	}
+}

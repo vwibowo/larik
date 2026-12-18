@@ -604,6 +604,11 @@ func (m *model) command(text string) tea.Cmd {
 		m.ag.Switch(r.Provider, r.Prices, &w)
 		m.ag.Vision = r.Vision
 		m.opt.Title = r.Target.ProviderID + "/" + r.Target.Model.ID
+		// Lists and -c go by what the session last used, so record the switch now rather than at the next turn.
+		m.ag.Sess.Info.Provider, m.ag.Sess.Info.Model = r.Target.ProviderID, r.Target.Model.ID
+		if m.ag.Sess.Info.Title != "" {
+			_ = m.ag.Sess.SaveInfo()
+		}
 		return say("model: " + m.opt.Title)
 	case "/undo":
 		if m.opt.Undo == nil {
