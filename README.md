@@ -80,7 +80,10 @@ All keys are optional.
 }
 ```
 
-- **Compaction** is a last resort: it summarizes older context once when a request would overflow the window.
+- **Compaction** is a last resort: it summarizes older context once when a request would overflow the window. When there is
+  nothing to cut at (one message and one huge result), or what is kept is itself bigger than the window, oversized texts are
+  cut down instead: the head and tail stay, the middle goes, and the full text is saved in `outputs/cut-*.txt` for the
+  model to read with bash. No model call is needed for that.
   `enabled: true` also compacts at the threshold. The full earlier conversation is archived under `outputs/`.
 - **MCP servers** are only read from your own config, never from a repository. HTTP redirects are not followed.
 

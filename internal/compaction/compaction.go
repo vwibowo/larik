@@ -52,13 +52,13 @@ func (s Settings) Threshold(window *int) (int, bool) {
 	return 0, false
 }
 
-// Estimate is a rough token count: about four bytes of JSON per token.
+// Estimate is a rough token count: about four bytes of JSON per token, images counted by size class not by bytes.
 func Estimate(items []provider.Item) int {
 	n := 0
 	for _, it := range items {
-		n += len(it)
+		n += estimateItem(it)
 	}
-	return n / 4
+	return n
 }
 
 // Plan is what to summarize and what to keep.
@@ -105,7 +105,7 @@ func Prepare(p provider.Provider, items []provider.Item, keepTokens int) *Plan {
 	// The newest items worth keepTokens stay; the cut is the last valid point at or before where that budget ends.
 	total, target := 0, len(items)
 	for i := len(items) - 1; i >= start; i-- {
-		total += len(items[i]) / 4
+		total += estimateItem(items[i])
 		target = i
 		if total >= keepTokens {
 			break

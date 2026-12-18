@@ -502,3 +502,30 @@ func TestRewindCutsTheConversationAndRestoresFiles(t *testing.T) {
 		t.Fatalf("the first-message context must survive a rewind: %s", first)
 	}
 }
+
+func TestOverflowWithNowhereToCutShortensTheOversizedText(t *testing.T) {
+	s := &summarizer{mainErrs: []error{ctxFull}, fake: fake{script: []*provider.Response{{Reply: "read it"}}}}
+	a, _ := newAgent(t, s)
+	win := 100_000
+	a.Cfg.ContextWindow = &win
+	huge := "START" + strings.Repeat("0123456789", 130_000) + "END" // far more than the window
+	a.Sess.Items = []provider.Item{a.Prov.User(huge)}
+	var notices []string
+	a.Ev.Notice = func(n string) { notices = append(notices, n) }
+	reply, err := a.Submit(context.Background(), "summarize it")
+	if err != nil || reply != "read it" || s.summaries != 0 {
+		t.Fatalf("%q %v summaries=%d", reply, err, s.summaries)
+	}
+	first := string(a.Sess.Items[0])
+	if len(first) > 2*win || !strings.Contains(first, "START") || !strings.Contains(first, "END") ||
+		!strings.Contains(first, "characters cut") || !strings.Contains(first, "outputs/cut-") {
+		t.Fatalf("head and tail stay, the middle goes, the file is named: %d bytes", len(first))
+	}
+	full, err := os.ReadFile(strings.TrimSuffix(strings.SplitAfter(first, "the full text is in ")[1][:strings.Index(strings.SplitAfter(first, "the full text is in ")[1], " …")], ""))
+	if err != nil || len(full) != len(huge) {
+		t.Fatalf("the full text must be kept whole: %v %d", err, len(full))
+	}
+	if len(notices) < 1 || !strings.Contains(notices[len(notices)-1], "shortened") {
+		t.Fatalf("%q", notices)
+	}
+}

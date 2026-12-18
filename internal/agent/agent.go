@@ -350,7 +350,9 @@ func (a *Agent) compact(ctx context.Context, reason string) (bool, error) {
 	set := a.Cfg.Compaction.Fill()
 	plan := compaction.Prepare(a.Prov, a.Sess.Items, set.KeepRecentTokens)
 	if plan == nil {
-		return false, nil
+		// Nowhere to cut (one message and one huge result, say): what can still be done is to cut down the
+		// oversized texts themselves.
+		return a.shrink(reason), nil
 	}
 	budget := 400_000 // characters; with a known window, what fits after the reply and the instructions
 	if w := a.Cfg.ContextWindow; w != nil && *w > 0 {
@@ -382,6 +384,12 @@ func (a *Agent) compact(ctx context.Context, reason string) (bool, error) {
 	if after := compaction.Estimate(repl); after >= before {
 		a.notice("compaction failed: the summary would not make the context smaller. The context is unchanged.")
 		return false, errors.New("the summary would not reduce the context")
+	}
+	// The part kept as it was can itself be too big for the window; then the summary alone would not help.
+	if w := a.Cfg.ContextWindow; w != nil && *w > 0 && compaction.Estimate(repl) > *w-set.ReserveTokens {
+		if cut, n := a.shrinkItems(repl, *w); n > 0 {
+			repl = cut
+		}
 	}
 	a.Sess.Items = repl
 	a.Sess.Meta.LastContext = compaction.Estimate(repl) // until the next request reports the real size
@@ -425,4 +433,51 @@ func (a *Agent) userItem(text string) provider.Item {
 	}
 	say("attached " + strings.Join(names, ", "))
 	return iu.UserImages(text, imgs)
+}
+
+// shrink cuts oversized texts out of the transcript when there is no point to summarize at. It reports whether it
+// changed anything; the person is told either way.
+func (a *Agent) shrink(reason string) bool {
+	w := 0
+	if a.Cfg.ContextWindow != nil {
+		w = *a.Cfg.ContextWindow
+	}
+	before := compaction.Estimate(a.Sess.Items)
+	items, n := a.shrinkItems(a.Sess.Items, w)
+	if n == 0 {
+		a.notice("compaction is not possible: there is nothing to cut at and no single text is oversized.")
+		return false
+	}
+	a.Sess.Items = items
+	a.Sess.Meta.LastContext = compaction.Estimate(items)
+	if err := a.Sess.Save(); err != nil {
+		return false
+	}
+	a.notice(fmt.Sprintf("context shortened (%s): %d oversized text(s) cut, about %s → %s tokens; the full texts are in outputs/",
+		reason, n, comma(before), comma(a.Sess.Meta.LastContext)))
+	return true
+}
+
+// shrinkItems cuts texts longer than a quarter of the window, or, if none is, longer than a sixteenth. The full text
+// of each goes to outputs/, where the model can read it with bash.
+func (a *Agent) shrinkItems(items []provider.Item, window int) ([]provider.Item, int) {
+	limit := 200_000 // characters, when the window is not known
+	if window > 0 {
+		limit = window // a window of N tokens is about 4N characters: this is a quarter of it
+	}
+	k := 0
+	save := func(full string) string {
+		k++
+		p := filepath.Join(a.Sess.Dir, "outputs", fmt.Sprintf("cut-%04d-%d.txt", a.Sess.Meta.Turn, k))
+		if os.WriteFile(p, []byte(full), 0o600) != nil {
+			return ""
+		}
+		return p
+	}
+	for _, lim := range []int{limit, max(4000, limit/4)} {
+		if out, n := compaction.Shrink(items, lim, save); n > 0 {
+			return out, n
+		}
+	}
+	return items, 0
 }
