@@ -52,7 +52,12 @@ type Options struct {
 	// Models lists what /model can switch to (same API type); Fork copies the session and moves into the copy.
 	Models func() []Choice
 	Fork   func() error
+	// Skills lists the skills the person can invoke as /name; read each time so a trust given meanwhile shows.
+	Skills func() []Skill
 }
+
+// Skill is one invocable skill: /Name [task] asks the model to read Path and then do the task.
+type Skill struct{ Name, Desc, Path string }
 
 // Messages delivered from the agent goroutine.
 type (
@@ -589,6 +594,16 @@ func (m *model) command(text string) tea.Cmd {
 		}
 		m.meta = m.ag.Sess.Meta
 		return say("forked: you are now in a copy of this session; the original is unchanged (/resume goes back)")
+	case "/skills":
+		list := m.skills()
+		if len(list) == 0 {
+			return say("no skills. Put one in ~/.larik-rook/skills/<name>/SKILL.md (a project's .larik-rook/skills needs /trust)")
+		}
+		var sb strings.Builder
+		for _, k := range list {
+			fmt.Fprintf(&sb, "/%-20s %s\n", k.Name, clipText(k.Desc, 90))
+		}
+		return say(strings.TrimRight(sb.String(), "\n"))
 	case "/trust":
 		if m.opt.Trust == nil {
 			return say("trust is not available here")
@@ -598,6 +613,18 @@ func (m *model) command(text string) tea.Cmd {
 			return fail(err.Error())
 		}
 		return say(msg)
+	}
+	for _, k := range m.skills() {
+		if f[0] == "/"+k.Name {
+			task := strings.TrimSpace(strings.TrimPrefix(text, f[0]))
+			msg := fmt.Sprintf("Use the %q skill: read %s first.", k.Name, k.Path)
+			if task != "" {
+				msg += " " + task
+			}
+			m.add(kUser, text)
+			m.vp.GotoBottom()
+			return m.start(msg)
+		}
 	}
 	return say("unknown command " + f[0] + " (try /help)")
 }
@@ -860,4 +887,22 @@ func (m *model) shell(cmd string) tea.Cmd {
 		send(bangMsg{cmd: cmd, out: text, err: err})
 	}()
 	return nil
+}
+
+// skills are the invocable skills, minus any whose name a built-in command already uses.
+func (m *model) skills() []Skill {
+	if m.opt.Skills == nil {
+		return nil
+	}
+	var out []Skill
+next:
+	for _, k := range m.opt.Skills() {
+		for _, c := range commands {
+			if c.name == "/"+k.Name {
+				continue next
+			}
+		}
+		out = append(out, k)
+	}
+	return out
 }

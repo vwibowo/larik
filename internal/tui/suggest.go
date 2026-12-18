@@ -21,7 +21,8 @@ var commands = []command{
 	{"/resume", "[N]", "pick or continue an earlier session in this folder"},
 	{"/fork", "", "go on in a copy of this session"},
 	{"/undo", "", "take back the last turn's file changes"},
-	{"/trust", "", "load this folder's AGENTS.md"},
+	{"/skills", "", "list the skills you can run as /name"},
+	{"/trust", "", "load this folder's AGENTS.md and skills"},
 	{"/quit", "", "leave"},
 }
 
@@ -94,6 +95,11 @@ func (m *model) slash(v string) *suggest {
 				label += " " + c.args
 			}
 			s.items = append(s.items, item{label: label, detail: c.desc, insert: c.name, run: c.args == ""})
+		}
+	}
+	for _, k := range m.skills() {
+		if strings.HasPrefix("/"+k.Name, strings.ToLower(v)) {
+			s.items = append(s.items, item{label: "/" + k.Name + " [task]", detail: "skill · " + k.Desc, insert: "/" + k.Name})
 		}
 	}
 	if len(s.items) == 0 {

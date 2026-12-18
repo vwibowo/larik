@@ -499,3 +499,34 @@ func TestBangRunsAShellCommandAndTellsTheModel(t *testing.T) {
 		t.Fatal("the output should be shown")
 	}
 }
+
+func TestSkillIsListedAndRunsAsASlashCommand(t *testing.T) {
+	m, ch, pr := newTestModel(t)
+	m.opt.Skills = func() []Skill {
+		return []Skill{{"review", "Review a diff", "/s/review/SKILL.md"}, {"undo", "clashes with a built-in", "/s/undo/SKILL.md"}}
+	}
+	typeText(m, "/rev")
+	if m.sug == nil || len(m.sug.items) != 1 || !strings.Contains(m.sug.items[0].detail, "Review a diff") {
+		t.Fatalf("%+v", m.sug)
+	}
+	typeText(m, "")
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // fills "/review " and waits for the task
+	if m.ta.Value() != "/review " || m.running {
+		t.Fatalf("%q running=%v", m.ta.Value(), m.running)
+	}
+	typeText(m, "the last commit")
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !m.running {
+		t.Fatal("the skill should start a turn")
+	}
+	close(pr.release)
+	waitFor[doneMsg](t, ch) // read the transcript only once the turn is over
+	items := m.ag.Sess.Items
+	last := string(items[len(items)-2])
+	if !strings.Contains(last, "/s/review/SKILL.md") || !strings.Contains(last, "the last commit") {
+		t.Fatalf("the model should be told which file to read: %s", last)
+	}
+	if got := len(m.skills()); got != 1 {
+		t.Fatalf("a skill named like a built-in must be dropped, got %d", got)
+	}
+}

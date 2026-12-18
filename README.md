@@ -25,6 +25,12 @@ The interface is full-screen: a scrollable message view (mouse wheel, PgUp/PgDn)
 box (Enter sends, Shift+Enter or Alt+Enter adds a line, ↑/↓ browse earlier input) and the meter. Because it uses the
 alternate screen, select text with Shift-drag (Option-drag in some macOS terminals).
 
+Skills: a folder `~/.larik-rook/skills/<name>/SKILL.md` (a `---` header with `name` and `description`, then the
+instructions) is listed to the model by name, description and path in the first message; it reads the file with bash
+when a task matches, so an unused skill costs one line. A project's `.larik-rook/skills` loads only from a trusted
+folder (`larik-rook trust`, `/trust`), like its AGENTS.md. You can also run one yourself: `/name [task]` in the
+interface. `larik-rook skills` lists what a session here would offer.
+
 Typing helps you along: `/` lists the commands (and `/model ` lists models), `@` searches files and folders under the
 working folder (or complete a path like `@src/`), and `!cmd` runs a shell command yourself and tells the model what it
 printed. ↑↓ choose, Tab completes, Enter accepts, Esc closes.
