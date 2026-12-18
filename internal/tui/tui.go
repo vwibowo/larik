@@ -692,7 +692,7 @@ func (m *model) resume(args []string) tea.Cmd {
 		}
 		choices := make([]Choice, len(list))
 		for i, l := range list {
-			choices[i] = Choice{Spec: fmt.Sprint(i + 1), Detail: ago(l.Info.Updated) + "  " + clipText(l.Info.Title, 70)}
+			choices[i] = Choice{Spec: fmt.Sprint(i + 1), Detail: sessionDetail(l)}
 		}
 		m.pick = &picker{title: "resume", all: choices, onPick: func(c Choice) { m.resume([]string{c.Spec}) }}
 		return nil
@@ -1059,7 +1059,7 @@ func (m *model) deleteSession() tea.Cmd {
 	}
 	choices := make([]Choice, len(list))
 	for i, l := range list {
-		choices[i] = Choice{Spec: fmt.Sprint(i + 1), Detail: ago(l.Info.Updated) + "  " + clipText(l.Info.Title, 70)}
+		choices[i] = Choice{Spec: fmt.Sprint(i + 1), Detail: sessionDetail(l)}
 	}
 	m.pick = &picker{title: "delete which session?", all: choices, onPick: func(c Choice) {
 		var n int
@@ -1089,4 +1089,13 @@ func (m *model) refocus() tea.Cmd {
 		return nil
 	}
 	return m.ta.Focus()
+}
+
+// sessionDetail is a session's line in the resume and delete lists: when, which model, and what it was about.
+func sessionDetail(l session.Listed) string {
+	parts := []string{ago(l.Info.Updated)}
+	if l.Info.Model != "" {
+		parts = append(parts, l.Info.Model)
+	}
+	return strings.Join(parts, "  ") + "  " + clipText(l.Info.Title, 70)
 }

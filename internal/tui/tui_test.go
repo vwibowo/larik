@@ -670,3 +670,14 @@ func TestBlurHidesTheCursorAndInputStillWorks(t *testing.T) {
 		t.Fatal("focus should restore the cursor")
 	}
 }
+
+func TestSessionLineShowsTheModel(t *testing.T) {
+	l := session.Listed{Info: session.Info{Title: "fix the bug", Model: "gpt-5", Updated: time.Now()}}
+	if got := sessionDetail(l); got != "just now  gpt-5  fix the bug" {
+		t.Fatalf("%q", got)
+	}
+	l.Info.Model = ""
+	if got := sessionDetail(l); got != "just now  fix the bug" {
+		t.Fatalf("an older session with no model recorded: %q", got)
+	}
+}
