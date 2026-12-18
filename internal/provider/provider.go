@@ -51,7 +51,13 @@ type Provider interface {
 	Send(ctx context.Context, req Request, onText func(string)) (*Response, error)
 	User(text string) Item
 	ToolResult(callID, text string) Item
+	// Text is the visible text of an item for replaying history: role "user" or "assistant", or "" to skip
+	// (tool plumbing, reasoning, harness meter lines).
+	Text(item Item) (role, text string)
 }
+
+// harnessLine reports whether text is a framework note rather than something the person wrote.
+func harnessLine(text string) bool { return len(text) >= 9 && text[:9] == "[harness]" }
 
 // Error is an HTTP-level failure with the body the API returned.
 type Error struct {

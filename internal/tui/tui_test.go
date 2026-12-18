@@ -30,6 +30,7 @@ func (s *slow) Send(ctx context.Context, _ provider.Request, onText func(string)
 	}
 	return &provider.Response{Reply: "done"}, nil
 }
+func (s *slow) Text(provider.Item) (string, string) { return "", "" }
 func (s *slow) User(t string) provider.Item {
 	b, _ := json.Marshal(map[string]string{"t": t})
 	return b

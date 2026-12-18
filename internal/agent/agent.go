@@ -28,21 +28,31 @@ type Events struct {
 	Retry      func(attempt int, wait time.Duration, why string)
 }
 
+// Snapshotter records the files around a turn so it can be undone.
+type Snapshotter interface {
+	Checkpoint(label string) (string, error)
+	Finish(commit string) error
+}
+
 // Agent runs turns against one provider.
 type Agent struct {
-	Cfg     config.Config
-	Prov    provider.Provider
-	Sess    *session.Session
-	Prompt  string
-	Prices  *Prices
-	Ev      Events
-	notes   []string
-	pending []string
-	mu      sync.Mutex // guards pending and Prov/Prices, which the UI touches from another goroutine
-	tool    provider.Tool
-	User    string
+	Cfg          config.Config
+	Prov         provider.Provider
+	Sess         *session.Session
+	Prompt       string
+	Prices       *Prices
+	Ev           Events
+	notes        []string
+	pending      []string
+	pendingNotes []string
+	mu           sync.Mutex // guards pending and Prov/Prices, which the UI touches from another goroutine
+	tool         provider.Tool
+	User         string
 	// Sleep replaces time-based waiting; tests set it to avoid real delays.
 	Sleep func(ctx context.Context, d time.Duration) error
+	// Snap, when set, checkpoints the files at the start of each Submit and records its end.
+	Snap Snapshotter
+	gate chan struct{} // closed once the turn's checkpoint is taken; commands wait for it
 }
 
 // New builds an agent with the bash tool.
@@ -84,6 +94,41 @@ func (a *Agent) StatusLine() string {
 // Submit appends the user's message and runs turns until the model replies without a tool call.
 // It returns the final reply.
 func (a *Agent) Submit(ctx context.Context, text string) (string, error) {
+	if a.Sess.Info.Title == "" {
+		a.Sess.Info.Title = clip(strings.Join(strings.Fields(text), " "), 80)
+	}
+	if a.Snap != nil {
+		// The checkpoint runs while the model is first called, so it does not hold the model up; the first
+		// command waits for it, so it can never run before the files are recorded.
+		gate, commit := make(chan struct{}), ""
+		a.gate = gate
+		go func() {
+			commit, _ = a.Snap.Checkpoint(text)
+			close(gate)
+		}()
+		defer func() {
+			<-gate
+			_ = a.Snap.Finish(commit) // also after an interrupt or an error: the turn's edits are still the turn's
+		}()
+	}
+	return a.submit(ctx, text)
+}
+
+// Note queues a framework note, delivered to the model before its next call.
+func (a *Agent) Note(text string) {
+	a.mu.Lock()
+	a.pendingNotes = append(a.pendingNotes, text)
+	a.mu.Unlock()
+}
+
+// Rebind points the agent at another session (the UI's /resume).
+func (a *Agent) Rebind(s *session.Session, prompt string, snap Snapshotter) {
+	a.mu.Lock()
+	a.Sess, a.Prompt, a.Snap, a.pending, a.pendingNotes, a.notes = s, prompt, snap, nil, nil, nil
+	a.mu.Unlock()
+}
+
+func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 	a.Sess.Items = append(a.Sess.Items, a.Prov.User(text))
 	start := a.Sess.Meta.Turn
 	empty := 0
@@ -104,6 +149,8 @@ func (a *Agent) Submit(ctx context.Context, text string) (string, error) {
 		a.mu.Lock()
 		pending := a.pending
 		a.pending = nil
+		a.notes = append(a.notes, a.pendingNotes...)
+		a.pendingNotes = nil
 		a.mu.Unlock()
 		for _, p := range pending {
 			a.Sess.Items = append(a.Sess.Items, a.Prov.User(p))
@@ -204,6 +251,13 @@ func (a *Agent) runCall(ctx context.Context, k int, c provider.Call) string {
 	}
 	if timeout < 1 || timeout > 86400 {
 		return fmt.Sprintf("bash: timeout_s must be between 1 and 86400 seconds, got %d; the command was not run", timeout)
+	}
+	if g := a.gate; g != nil {
+		select {
+		case <-g:
+		case <-ctx.Done():
+			return "[interrupted]"
+		}
 	}
 	if a.Ev.ToolStart != nil {
 		a.Ev.ToolStart(args.Command, args.Description)

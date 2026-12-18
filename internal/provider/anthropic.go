@@ -199,3 +199,23 @@ func (p *Anthropic) Send(ctx context.Context, req Request, onText func(string)) 
 	out.Usage = Usage{Input: u.Input + u.CacheRead + u.CacheWrite, Cached: u.CacheRead, CacheWrite: u.CacheWrite, Output: u.Output}
 	return out, nil
 }
+
+func (p *Anthropic) Text(it Item) (string, string) {
+	var m struct {
+		Role    string
+		Content []struct{ Type, Text string }
+	}
+	if json.Unmarshal(it, &m) != nil || (m.Role != "user" && m.Role != "assistant") {
+		return "", ""
+	}
+	var b strings.Builder
+	for _, c := range m.Content {
+		if c.Type == "text" {
+			b.WriteString(c.Text)
+		}
+	}
+	if b.Len() == 0 || harnessLine(b.String()) {
+		return "", ""
+	}
+	return m.Role, b.String()
+}

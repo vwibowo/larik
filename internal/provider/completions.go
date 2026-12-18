@@ -174,3 +174,18 @@ func (p *Completions) Send(ctx context.Context, req Request, onText func(string)
 	out.Items = []Item{raw}
 	return out, nil
 }
+
+func (p *Completions) Text(it Item) (string, string) {
+	var m struct {
+		Role    string
+		Content any
+	}
+	if json.Unmarshal(it, &m) != nil || (m.Role != "user" && m.Role != "assistant") {
+		return "", ""
+	}
+	text, _ := m.Content.(string)
+	if text == "" || harnessLine(text) {
+		return "", ""
+	}
+	return m.Role, text
+}

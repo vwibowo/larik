@@ -171,3 +171,21 @@ func digestResponses(raw string) (*Response, error) {
 	out.Reply = reply.String()
 	return out, nil
 }
+
+func (p *Responses) Text(it Item) (string, string) {
+	var m struct {
+		Type, Role string
+		Content    []struct{ Type, Text string }
+	}
+	if json.Unmarshal(it, &m) != nil || m.Type != "message" || (m.Role != "user" && m.Role != "assistant") {
+		return "", ""
+	}
+	var b strings.Builder
+	for _, c := range m.Content {
+		b.WriteString(c.Text)
+	}
+	if harnessLine(b.String()) {
+		return "", ""
+	}
+	return m.Role, b.String()
+}

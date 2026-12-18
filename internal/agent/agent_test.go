@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -191,5 +192,65 @@ func TestInterruptLeavesPairedToolResults(t *testing.T) {
 	}
 	if results != 2 {
 		t.Fatalf("want a result for both calls, got %d", results)
+	}
+}
+
+func (f *fake) Text(provider.Item) (string, string) { return "", "" }
+
+// snap records the order of events; Checkpoint is slow, so a command that did not wait would run first.
+type snap struct {
+	mu     sync.Mutex
+	events []string
+}
+
+func (s *snap) add(e string) { s.mu.Lock(); s.events = append(s.events, e); s.mu.Unlock() }
+func (s *snap) Checkpoint(label string) (string, error) {
+	time.Sleep(300 * time.Millisecond)
+	s.add("checkpoint:" + label)
+	return "c1", nil
+}
+func (s *snap) Finish(c string) error { s.add("finish:" + c); return nil }
+
+func TestCommandWaitsForCheckpointAndTurnIsFinished(t *testing.T) {
+	f := &fake{script: []*provider.Response{
+		{Calls: []provider.Call{{ID: "a", Name: "bash", Arguments: `{"command":"true","description":"x"}`}}},
+		{Reply: "ok"}}}
+	a, _ := newAgent(t, f)
+	sn := &snap{}
+	a.Snap = sn
+	a.Ev.ToolStart = func(string, string) { sn.add("command") }
+	if _, err := a.Submit(context.Background(), "do it"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(sn.events, ","); got != "checkpoint:do it,command,finish:c1" {
+		t.Fatal(got)
+	}
+	if a.Sess.Info.Title != "do it" {
+		t.Fatalf("title %q", a.Sess.Info.Title)
+	}
+}
+
+func TestFinishRunsAfterInterrupt(t *testing.T) {
+	f := &flaky{errs: []error{context.Canceled}}
+	a, _ := newAgent(t, f)
+	sn := &snap{}
+	a.Snap = sn
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, _ = a.Submit(ctx, "x")
+	if got := strings.Join(sn.events, ","); !strings.HasSuffix(got, "finish:c1") {
+		t.Fatal(got)
+	}
+}
+
+func TestNoteIsDeliveredBeforeNextCall(t *testing.T) {
+	f := &fake{script: []*provider.Response{{Reply: "ok"}}}
+	a, _ := newAgent(t, f)
+	a.Note("[harness] files were restored")
+	if _, err := a.Submit(context.Background(), "next"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(f.seen[0][len(f.seen[0])-1]), "files were restored") {
+		t.Fatalf("%q", f.seen[0])
 	}
 }

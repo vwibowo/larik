@@ -91,3 +91,22 @@ func TestResponsesRefreshesOn401(t *testing.T) {
 		t.Fatal("plan route must not send max_output_tokens")
 	}
 }
+
+func TestTextReplaysOnlyConversation(t *testing.T) {
+	r := NewResponses("http://x", "k", "m")
+	cases := []struct {
+		item       string
+		role, text string
+	}{
+		{string(r.User("hello")), "user", "hello"},
+		{string(r.User("[harness] turn 1 | context 5")), "", ""},
+		{`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi"}]}`, "assistant", "hi"},
+		{`{"type":"function_call","call_id":"c","name":"bash","arguments":"{}"}`, "", ""},
+		{`{"type":"reasoning","encrypted_content":"x"}`, "", ""},
+	}
+	for _, c := range cases {
+		if role, text := r.Text(Item(c.item)); role != c.role || text != c.text {
+			t.Fatalf("%s -> %q %q", c.item, role, text)
+		}
+	}
+}

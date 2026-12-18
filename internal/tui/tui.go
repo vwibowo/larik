@@ -17,6 +17,7 @@ import (
 	"larik-rook/internal/agent"
 	"larik-rook/internal/session"
 	"larik-rook/internal/setup"
+	"larik-rook/internal/snapshots"
 )
 
 // Options configures the UI.
@@ -27,6 +28,13 @@ type Options struct {
 	// APIType of the running provider: switching across API types would break the native transcript.
 	APIType string
 	Title   string
+	// Undo takes back the last turn's file changes; nil when undo is unavailable.
+	Undo func() (*snapshots.Result, error)
+	// Sessions lists resumable sessions for this folder, newest first; Resume switches to one.
+	Sessions func() []session.Listed
+	Resume   func(session.Listed) error
+	// ShowHistory replays the conversation on start (a continued session).
+	ShowHistory bool
 }
 
 // Messages delivered from the agent goroutine.
@@ -116,7 +124,41 @@ func (m *model) resize(w int) {
 	}
 }
 
-func (m *model) Init() tea.Cmd { return tea.Batch(textinput.Blink, m.sp.Tick) }
+func (m *model) Init() tea.Cmd {
+	cmds := []tea.Cmd{textinput.Blink, m.sp.Tick}
+	if m.opt.ShowHistory {
+		cmds = append(cmds, m.replay())
+	}
+	return tea.Batch(cmds...)
+}
+
+// replay prints the end of the conversation so a continued session shows where it left off.
+func (m *model) replay() tea.Cmd {
+	type line struct{ role, text string }
+	var all []line
+	for _, it := range m.ag.Sess.Items {
+		if role, text := m.ag.Prov.Text(it); role != "" && strings.TrimSpace(text) != "" {
+			all = append(all, line{role, text})
+		}
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	const keep = 8
+	var out []string
+	if len(all) > keep {
+		out = append(out, dim.Render(fmt.Sprintf("… %d earlier messages", len(all)-keep)))
+		all = all[len(all)-keep:]
+	}
+	for _, l := range all {
+		if l.role == "user" {
+			out = append(out, accent.Render("› ")+l.text)
+		} else {
+			out = append(out, m.render(l.text))
+		}
+	}
+	return tea.Println(strings.Join(out, "\n") + "\n" + dim.Render("— continuing —"))
+}
 
 // render turns markdown into styled terminal text for the scrollback.
 func (m *model) render(s string) string {
@@ -207,6 +249,9 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if text == "" {
 			return m, nil
 		}
+		if m.running && strings.HasPrefix(text, "/") {
+			return m, tea.Println(dim.Render("commands wait until the turn ends (ctrl+c interrupts it)"))
+		}
 		if m.running {
 			m.ag.Steer(text) // delivered before the model's next call
 			return m, tea.Println(dim.Render("↳ queued: " + text))
@@ -240,7 +285,8 @@ func (m *model) command(text string) (tea.Model, tea.Cmd) {
 	case "/quit", "/exit":
 		return m, tea.Quit
 	case "/help":
-		return say("/model <provider/model>  switch model (same API type)\n/quit  leave   ctrl+c  interrupt a turn\n" +
+		return say("/model <provider/model>  switch model (same API type)\n/undo  take back the last turn's file changes\n" +
+			"/resume [N]  list or continue an earlier session here\n/quit  leave   ctrl+c  interrupt a turn\n" +
 			"While the model works, anything you type is queued and delivered before its next call.")
 	case "/model":
 		if len(f) < 2 {
@@ -261,10 +307,97 @@ func (m *model) command(text string) (tea.Model, tea.Cmd) {
 		m.ag.Switch(r.Provider, r.Prices, &w)
 		m.opt.Title = r.Target.ProviderID + "/" + r.Target.Model.ID
 		return say("model: " + m.opt.Title)
-	case "/undo", "/resume":
-		return say(f[0] + " is not built yet")
+	case "/undo":
+		if m.opt.Undo == nil {
+			return say("undo is not available here")
+		}
+		res, err := m.opt.Undo()
+		if err != nil {
+			return m, tea.Println(errSty.Render("✗ " + err.Error()))
+		}
+		msg := undoMessage(res)
+		// The model must know its edits are gone, or its next command works from files that no longer exist.
+		m.ag.Note("[harness] the person undid your last turn (" + clipText(res.Label, 60) + "): " + undoFacts(res))
+		return say(msg)
+	case "/resume":
+		return m.resume(f[1:])
 	}
 	return say("unknown command " + f[0] + " (try /help)")
+}
+
+func (m *model) resume(args []string) (tea.Model, tea.Cmd) {
+	if m.opt.Sessions == nil || m.opt.Resume == nil {
+		return m, tea.Println(dim.Render("resume is not available here"))
+	}
+	list := m.opt.Sessions()
+	if len(args) == 0 {
+		if len(list) == 0 {
+			return m, tea.Println(dim.Render("no earlier sessions in this folder"))
+		}
+		var b strings.Builder
+		for i, l := range list {
+			fmt.Fprintf(&b, "%2d  %-9s %s\n", i+1, ago(l.Info.Updated), clipText(l.Info.Title, 70))
+		}
+		return m, tea.Println(dim.Render(strings.TrimRight(b.String(), "\n") + "\n/resume N to continue one"))
+	}
+	var n int
+	if _, err := fmt.Sscan(args[0], &n); err != nil || n < 1 || n > len(list) {
+		return m, tea.Println(errSty.Render("✗ no session " + args[0] + " (see /resume)"))
+	}
+	if err := m.opt.Resume(list[n-1]); err != nil {
+		return m, tea.Println(errSty.Render("✗ " + err.Error()))
+	}
+	m.meta = m.ag.Sess.Meta
+	return m, tea.Sequence(tea.Println(dim.Render("resumed: "+clipText(list[n-1].Info.Title, 70))), m.replay())
+}
+
+func undoFacts(r *snapshots.Result) string {
+	var parts []string
+	if len(r.Restored) > 0 {
+		parts = append(parts, "restored to before it: "+strings.Join(limit(r.Restored, 20), ", "))
+	}
+	if len(r.Kept) > 0 {
+		parts = append(parts, "taken back around the person's later edits: "+strings.Join(limit(r.Kept, 20), ", "))
+	}
+	if len(r.Conflicts) > 0 {
+		parts = append(parts, "left as they are because the person changed them afterwards: "+strings.Join(limit(r.Conflicts, 20), ", "))
+	}
+	if len(parts) == 0 {
+		return "no files had changed."
+	}
+	return strings.Join(parts, "; ") + "."
+}
+
+func undoMessage(r *snapshots.Result) string {
+	return fmt.Sprintf("undid “%s”: %d restored, %d kept around your edits, %d left alone\n%s",
+		clipText(r.Label, 50), len(r.Restored), len(r.Kept), len(r.Conflicts), undoFacts(r))
+}
+
+func limit(s []string, n int) []string {
+	if len(s) <= n {
+		return s
+	}
+	return append(append([]string(nil), s[:n]...), fmt.Sprintf("and %d more", len(s)-n))
+}
+
+func clipText(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+func ago(t time.Time) string {
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 }
 
 func (m *model) View() tea.View {

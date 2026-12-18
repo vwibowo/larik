@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,11 +30,23 @@ type Meta struct {
 	Edits        int       `json:"transcript_edits"`
 }
 
+// Info identifies a session in the resume list.
+type Info struct {
+	Workdir  string    `json:"workdir"`
+	APIType  string    `json:"api_type"`
+	Provider string    `json:"provider"`
+	Model    string    `json:"model"`
+	Title    string    `json:"title"`
+	Created  time.Time `json:"created"`
+	Updated  time.Time `json:"updated"`
+}
+
 // Session owns the files under Dir.
 type Session struct {
 	Dir      string
 	Items    []provider.Item
 	Meta     Meta
+	Info     Info
 	sha      [32]byte
 	savedLen int
 	// EditPending is set when an edit was adopted and the API has not yet accepted a request since.
@@ -47,6 +60,10 @@ func Open(dir string) (*Session, error) {
 		return nil, err
 	}
 	s.Meta = Meta{T0: time.Now(), CostKnown: true, SessionID: uuid.NewString()}
+	s.Info = Info{Created: time.Now()}
+	if b, err := os.ReadFile(filepath.Join(dir, "info.json")); err == nil {
+		_ = json.Unmarshal(b, &s.Info)
+	}
 	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
 		if err := json.Unmarshal(b, &s.Meta); err != nil {
 			return nil, err
@@ -82,7 +99,12 @@ func (s *Session) Save() error {
 	}
 	s.sha, s.savedLen = sha256.Sum256(b), len(s.Items)
 	m, _ := json.Marshal(s.Meta)
-	return atomicWrite(filepath.Join(s.Dir, "meta.json"), m)
+	if err := atomicWrite(filepath.Join(s.Dir, "meta.json"), m); err != nil {
+		return err
+	}
+	s.Info.Updated = time.Now()
+	in, _ := json.Marshal(s.Info)
+	return atomicWrite(filepath.Join(s.Dir, "info.json"), in)
 }
 
 // MarkGood records the current transcript as one the API accepted, for revert after a bad edit.
@@ -149,3 +171,38 @@ func pad(n int) string {
 	return string([]byte{byte('0' + n/100%10), byte('0' + n/10%10), byte('0' + n%10)})
 }
 func pad1(n int) string { return itoa(n) }
+
+// Listed is a saved session as the resume list shows it.
+type Listed struct {
+	Dir  string
+	Info Info
+}
+
+// List returns the sessions under home/sessions, newest first. Sessions without info.json are skipped.
+func List(home string) []Listed {
+	ents, _ := os.ReadDir(filepath.Join(home, "sessions"))
+	var out []Listed
+	for _, e := range ents {
+		dir := filepath.Join(home, "sessions", e.Name())
+		b, err := os.ReadFile(filepath.Join(dir, "info.json"))
+		if err != nil {
+			continue
+		}
+		var in Info
+		if json.Unmarshal(b, &in) == nil && in.Title != "" {
+			out = append(out, Listed{dir, in})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Info.Updated.After(out[j].Info.Updated) })
+	return out
+}
+
+// Latest is the newest session started in workdir.
+func Latest(home, workdir string) (Listed, bool) {
+	for _, l := range List(home) {
+		if l.Info.Workdir == workdir {
+			return l, true
+		}
+	}
+	return Listed{}, false
+}
