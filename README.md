@@ -25,6 +25,10 @@ The interface is full-screen: a scrollable message view (mouse wheel, PgUp/PgDn)
 box (Enter sends, Shift+Enter or Alt+Enter adds a line, ↑/↓ browse earlier input) and the meter. Because it uses the
 alternate screen, select text with Shift-drag (Option-drag in some macOS terminals).
 
+Typing helps you along: `/` lists the commands (and `/model ` lists models), `@` searches files and folders under the
+working folder (or complete a path like `@src/`), and `!cmd` runs a shell command yourself and tells the model what it
+printed. ↑↓ choose, Tab completes, Enter accepts, Esc closes.
+
 Commands: `/model [provider/model]` (a picker; same API type only), `/resume [N]` (a picker), `/fork`, `/undo`,
 `/trust`, `/help`, `/quit`. Ctrl+C interrupts a turn. Typing while the model works queues a message for its next call.
 

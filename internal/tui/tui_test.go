@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -370,5 +372,130 @@ func TestForkCommand(t *testing.T) {
 	m.command("/fork")
 	if !called || !strings.Contains(m.blocks[len(m.blocks)-1].text, "forked") {
 		t.Fatal("fork should run and say so")
+	}
+}
+
+func TestSlashListFiltersAndEnterRunsNoArgCommand(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	typeText(m, "/")
+	if m.sug == nil || len(m.sug.items) != len(commands) {
+		t.Fatalf("a bare / should list every command: %+v", m.sug)
+	}
+	if v := m.View().Content; !strings.Contains(v, "/undo") || strings.Count(v, "\n")+1 != 24 {
+		t.Fatalf("list must show and the screen must stay full height:\n%s", v)
+	}
+	typeText(m, "fo")
+	if len(m.sug.items) != 1 || m.sug.items[0].insert != "/fork" {
+		t.Fatalf("filter: %+v", m.sug.items)
+	}
+	m.opt.Fork = func() error { return nil }
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.ta.Value() != "" || m.sug != nil {
+		t.Fatal("enter on a no-argument command should run it")
+	}
+	if !strings.Contains(m.blocks[len(m.blocks)-1].text, "forked") {
+		t.Fatalf("fork did not run: %q", m.blocks[len(m.blocks)-1].text)
+	}
+}
+
+func TestSlashWithArgumentFillsNameAndTabCompletes(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	typeText(m, "/res")
+	press(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.ta.Value() != "/resume " {
+		t.Fatalf("tab: %q", m.ta.Value())
+	}
+	m.ta.Reset()
+	typeText(m, "/mod")
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // takes an argument: only fills the name in
+	if m.ta.Value() != "/model " || len(m.blocks) != 1 {
+		t.Fatalf("enter should wait for the argument: %q", m.ta.Value())
+	}
+}
+
+func TestEscClosesSuggestionsUntilTheTextChanges(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	typeText(m, "/he")
+	press(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.sug != nil {
+		t.Fatal("esc should close the list")
+	}
+	typeText(m, "l")
+	if m.sug == nil {
+		t.Fatal("typing again should bring it back")
+	}
+}
+
+func TestModelArgumentSuggestsModels(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.opt.Models = func() []Choice { return []Choice{{"openai/gpt-a", "x"}, {"openai/gpt-b", "y"}} }
+	typeText(m, "/model gpt-b")
+	if m.sug == nil || len(m.sug.items) != 1 {
+		t.Fatalf("%+v", m.sug)
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.ta.Value() != "/model openai/gpt-b" {
+		t.Fatalf("%q", m.ta.Value())
+	}
+}
+
+func TestAtCompletesFilesAndFolders(t *testing.T) {
+	dir := t.TempDir()
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.MkdirAll(filepath.Join(dir, "src", "deep"), 0o755))
+	must(os.MkdirAll(filepath.Join(dir, "node_modules", "x"), 0o755))
+	must(os.WriteFile(filepath.Join(dir, "README.md"), []byte("hi"), 0o644))
+	must(os.WriteFile(filepath.Join(dir, "src", "deep", "main.go"), []byte("x"), 0o644))
+	must(os.WriteFile(filepath.Join(dir, ".secret"), []byte("x"), 0o644))
+	m, _, _ := newTestModel(t)
+	m.opt.Cwd = dir
+	typeText(m, "look at @")
+	var labels []string
+	for _, it := range m.sug.items {
+		labels = append(labels, it.label)
+	}
+	if strings.Join(labels, " ") != "src/ README.md" {
+		t.Fatalf("top level: folders first, no dotfiles, no node_modules: %v", labels)
+	}
+	typeText(m, "sr")
+	press(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.ta.Value() != "look at @src/" || m.sug == nil || m.sug.items[0].label != "src/deep/" {
+		t.Fatalf("a folder keeps completing inside: %q %+v", m.ta.Value(), m.sug)
+	}
+	m.ta.SetValue("look at @main")
+	m.Update(nil)
+	if m.sug == nil || m.sug.items[0].insert != "src/deep/main.go" {
+		t.Fatalf("a name with no slash searches below: %+v", m.sug)
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.ta.Value() != "look at @src/deep/main.go " {
+		t.Fatalf("%q", m.ta.Value())
+	}
+}
+
+func TestBangRunsAShellCommandAndTellsTheModel(t *testing.T) {
+	m, ch, _ := newTestModel(t)
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	typeText(m, "!")
+	if m.sug == nil || !strings.Contains(m.View().Content, "shell command yourself") {
+		t.Fatal("! should explain itself")
+	}
+	typeText(m, "echo hello-from-bang")
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !m.running || !m.bang {
+		t.Fatal("the command should be running")
+	}
+	msg := waitFor[bangMsg](t, ch)
+	m.Update(msg)
+	if m.running || !strings.Contains(msg.out, "hello-from-bang") || !strings.Contains(msg.out, "[exit 0") {
+		t.Fatalf("%+v", msg)
+	}
+	if !strings.Contains(m.blocks[len(m.blocks)-1].text, "hello-from-bang") {
+		t.Fatal("the output should be shown")
 	}
 }

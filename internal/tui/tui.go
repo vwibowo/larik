@@ -5,7 +5,10 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -66,6 +69,10 @@ type (
 	doneMsg struct {
 		err error
 	}
+	bangMsg struct {
+		cmd, out string
+		err      error
+	}
 )
 
 var (
@@ -115,9 +122,16 @@ type model struct {
 	meta    session.Meta
 	ctrlC   time.Time
 	hist    []string
-	pick    *picker // an open list that replaces the input box
-	hi      int     // position in hist while browsing; len(hist) when not
-	draft   string  // what was typed before browsing history
+	pick    *picker  // an open list that replaces the input box
+	hi      int      // position in hist while browsing; len(hist) when not
+	sug     *suggest // completions for "/", "@" and "!" shown above the input
+	sugVal  string   // the input the suggestions were computed for
+	sugOff  string   // the input whose suggestions the person closed with esc
+	idx     []string // paths under the working folder, for "@" search
+	idxAt   time.Time
+	idxRoot string
+	bang    bool   // a "!" command is running
+	draft   string // what was typed before browsing history
 	// send delivers a message to the program from the agent goroutine; tests replace it.
 	send func(tea.Msg)
 	root context.Context
@@ -131,7 +145,7 @@ func newModel(root context.Context, o Options) *model {
 		}
 		return "  " // continuation lines of a multi-line message
 	})
-	ta.Placeholder = "Ask for something, or /help"
+	ta.Placeholder = "Ask for something · / commands · @ files · ! shell"
 	ta.ShowLineNumbers = false
 	ta.DynamicHeight, ta.MinHeight, ta.MaxHeight = true, 1, 8
 	ta.SetVirtualCursor(true)
@@ -148,7 +162,7 @@ func newModel(root context.Context, o Options) *model {
 		width: 80, height: 24, meta: o.Agent.Sess.Meta, root: root, hist: append([]string(nil), o.History...)}
 	m.hi = len(m.hist)
 	m.resize(80, 24)
-	m.add(kInfo, fmt.Sprintf("larik-rook · %s%s\nenter send · shift+enter newline · pgup/pgdn scroll · /help",
+	m.add(kInfo, fmt.Sprintf("larik-rook · %s%s\nenter send · shift+enter newline · / commands · @ files · ! shell · /help",
 		o.Title, map[bool]string{true: " · " + o.Cwd}[o.Cwd != ""]))
 	if o.Startup != "" {
 		m.add(kInfo, "⚠ "+o.Startup)
@@ -201,6 +215,8 @@ func (m *model) layout() {
 	box := m.ta.Height() + 2
 	if m.pick != nil {
 		box = m.pick.height()
+	} else {
+		box += m.sug.height()
 	}
 	m.vp.SetWidth(m.width)
 	m.vp.SetHeight(max(3, m.height-box-2)) // an activity line above the box, the meter below
@@ -322,6 +338,7 @@ func (m *model) replay() {
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
+	m.suggest()
 	m.layout() // the input may have grown or shrunk, and content may have changed
 	return m, cmd
 }
@@ -355,6 +372,16 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 	case retryMsg:
 		m.add(kInfo, fmt.Sprintf("↻ retry %d in %.1fs: %s", msg.n, msg.wait.Seconds(), msg.why))
 		return nil
+	case bangMsg:
+		m.running, m.bang, m.act, m.cancel = false, false, "", nil
+		m.add(kOutput, msg.out)
+		if msg.err != nil {
+			m.add(kError, msg.err.Error())
+		}
+		// The model did not see this command run; without a note it would not know what changed.
+		m.ag.Note("[harness] the person ran `" + clipText(msg.cmd, 200) + "` in the shell themselves (not you); it printed:\n" +
+			clipText(msg.out, 4000))
+		return nil
 	case doneMsg:
 		m.running, m.act, m.cancel = false, "", nil
 		m.flush()
@@ -387,6 +414,9 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 			}
 		}
 		return nil
+	}
+	if c, ok := m.sugKey(msg); ok {
+		return c
 	}
 	switch msg.String() {
 	case "ctrl+c":
@@ -460,6 +490,13 @@ func (m *model) submit() tea.Cmd {
 		}
 	}
 	m.hi = len(m.hist)
+	if m.bang {
+		m.add(kInfo, "wait for your shell command to finish (ctrl+c stops it)")
+		return nil
+	}
+	if strings.HasPrefix(text, "!") {
+		return m.shell(strings.TrimSpace(text[1:]))
+	}
 	if m.running && strings.HasPrefix(text, "/") {
 		m.add(kInfo, "commands wait until the turn ends (ctrl+c interrupts it)")
 		return nil
@@ -497,9 +534,15 @@ func (m *model) command(text string) tea.Cmd {
 	case "/quit", "/exit":
 		return tea.Quit
 	case "/help":
-		return say("/model [provider/model]  pick or switch model (same API type)\n/undo  take back the last turn's file changes\n" +
-			"/resume [N]  pick or continue an earlier session here\n/fork  go on in a copy of this session\n/trust  load this folder's AGENTS.md\n/quit  leave   ctrl+c  interrupt a turn\n" +
+		var sb strings.Builder
+		for _, c := range commands {
+			fmt.Fprintf(&sb, "%-24s %s\n", strings.TrimSpace(c.name+" "+c.args), c.desc)
+		}
+		sb.WriteString("@path                    name a file or folder (type @ to search)\n" +
+			"!command                 run a shell command yourself; the model is told its output\n" +
+			"ctrl+c interrupts a turn · ↑/↓ earlier input · pgup/pgdn scroll\n" +
 			"While the model works, anything you type is queued and delivered before its next call.")
+		return say(sb.String())
 	case "/model":
 		if len(f) < 2 {
 			if m.opt.Models == nil {
@@ -658,6 +701,8 @@ func (m *model) View() tea.View {
 	box := boxSty.Width(m.width).Render(m.ta.View())
 	if m.pick != nil {
 		box = m.pick.view(m.width)
+	} else if m.sug != nil {
+		box = m.sug.view(m.width) + "\n" + box
 	}
 	v := tea.NewView(strings.Join([]string{m.vp.View(), act, box, m.meter()}, "\n"))
 	v.AltScreen = true
@@ -716,3 +761,103 @@ func firstLines(s string, n int) string {
 }
 
 func indent(s string) string { return "  " + strings.ReplaceAll(s, "\n", "\n  ") }
+
+// ---- suggestions and "!" ---------------------------------------------------------------------------------- //
+
+// suggest recomputes the list when the input changed; the choice restarts at the top for new text.
+func (m *model) suggest() {
+	v := m.ta.Value()
+	if m.pick != nil || v == m.sugOff {
+		m.sug, m.sugVal = nil, v
+		return
+	}
+	if v == m.sugVal && m.sug != nil {
+		return
+	}
+	if v != m.sugOff {
+		m.sugOff = ""
+	}
+	m.sug, m.sugVal = m.compute(), v
+}
+
+// sugKey handles the keys that act on the open list; ok is false when the key is for the input.
+func (m *model) sugKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	s := m.sug
+	if s == nil || len(s.items) == 0 {
+		return nil, false
+	}
+	switch msg.String() {
+	case "up", "ctrl+p":
+		s.sel = (s.sel + len(s.items) - 1) % len(s.items)
+	case "down", "ctrl+n":
+		s.sel = (s.sel + 1) % len(s.items)
+	case "esc":
+		m.sugOff = m.ta.Value()
+		m.sug = nil
+	case "tab":
+		m.accept(s.items[s.sel])
+	case "enter":
+		it := s.items[s.sel]
+		switch {
+		case s.kind == '!':
+			return nil, false // enter runs what was typed; tab takes an earlier command
+		case it.run:
+			m.accept(it)
+			return m.submit(), true
+		case s.kind == '/':
+			m.accept(it) // a command with arguments: fill in the name and wait for them
+		default:
+			m.accept(it) // a file: put it in the text; a second enter sends
+		}
+	default:
+		return nil, false
+	}
+	return nil, true
+}
+
+// accept puts the chosen item into the input in place of the token being completed.
+func (m *model) accept(it item) {
+	v := m.ta.Value()
+	switch m.sug.kind {
+	case '/':
+		m.ta.SetValue(it.insert + " ")
+	case 'm':
+		m.ta.SetValue(v[:m.sug.from] + it.insert)
+	case '!':
+		m.ta.SetValue(it.insert)
+	default:
+		tail := " "
+		if it.dir {
+			tail = "" // keep completing inside the folder
+		}
+		m.ta.SetValue(v[:m.sug.from] + "@" + it.insert + tail)
+	}
+	m.sug, m.sugVal, m.sugOff = nil, "", ""
+}
+
+// shell runs a command the person typed after "!", shows what it printed, and tells the model about it.
+func (m *model) shell(cmd string) tea.Cmd {
+	if cmd == "" {
+		m.add(kInfo, "usage: !<command>  runs it in "+m.cwd()+" and tells the model what it printed")
+		return nil
+	}
+	if m.running {
+		m.add(kInfo, "wait until the turn ends (ctrl+c interrupts it)")
+		return nil
+	}
+	m.add(kTool, "you ran").extra = cmd
+	ctx, cancel := context.WithCancel(m.root)
+	m.cancel, m.running, m.bang, m.act = cancel, true, true, "running !"+clipText(cmd, 40)
+	send, dir := m.send, m.ag.Cfg.Workdir
+	out := filepath.Join(m.ag.Sess.Dir, "outputs", fmt.Sprintf("user_%d.txt", time.Now().UnixNano()))
+	go func() {
+		defer cancel()
+		_ = os.MkdirAll(filepath.Dir(out), 0o700)
+		text, err := agent.RunBash(ctx, cmd, dir, out, 2*time.Minute, 20000)
+		if errors.Is(err, context.Canceled) {
+			text, err = "[stopped]", nil
+		}
+		send(bangMsg{cmd: cmd, out: text, err: err})
+	}()
+	return nil
+}
