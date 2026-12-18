@@ -650,3 +650,23 @@ func TestAltEscFromTwoMergedEscapesOpensRewind(t *testing.T) {
 		t.Fatal("alt+esc is two escapes that arrived together")
 	}
 }
+
+func TestBlurHidesTheCursorAndInputStillWorks(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	if !m.View().ReportFocus {
+		t.Fatal("the program must ask the terminal to report focus")
+	}
+	m.Update(tea.BlurMsg{})
+	if m.ta.Focused() {
+		t.Fatal("a blurred window must not keep a blinking cursor")
+	}
+	typeText(m, "hi") // keys can still arrive in a window reported as unfocused
+	if m.ta.Value() != "hi" || !m.ta.Focused() {
+		t.Fatalf("input must keep working: %q focused=%v", m.ta.Value(), m.ta.Focused())
+	}
+	m.Update(tea.BlurMsg{})
+	m.Update(tea.FocusMsg{})
+	if !m.ta.Focused() {
+		t.Fatal("focus should restore the cursor")
+	}
+}

@@ -403,7 +403,14 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 			m.add(kError, msg.err.Error())
 		}
 		return nil
+	case tea.BlurMsg:
+		// The window lost focus: stop the cursor blinking and hide it, as other terminal programs do.
+		m.ta.Blur()
+		return nil
+	case tea.FocusMsg:
+		return m.ta.Focus()
 	case tea.PasteMsg:
+		m.refocus()
 		if m.pick == nil {
 			if p, ok := pastedImage(msg.Content, m.cwd()); ok {
 				m.ta.InsertString(attach.Quote(p) + " ") // a dropped image file becomes an attachment
@@ -411,7 +418,8 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 			}
 		}
 	case tea.KeyPressMsg:
-		return m.key(msg)
+		blink := m.refocus()
+		return tea.Batch(blink, m.key(msg))
 	case tea.MouseMsg:
 		var c tea.Cmd
 		m.vp, c = m.vp.Update(msg) // wheel scrolling
@@ -777,6 +785,7 @@ func (m *model) View() tea.View {
 	}
 	v := tea.NewView(strings.Join([]string{m.vp.View(), act, box, m.meter()}, "\n"))
 	v.AltScreen = true
+	v.ReportFocus = true
 	v.MouseMode = tea.MouseModeCellMotion
 	return v
 }
@@ -1071,4 +1080,13 @@ func (m *model) deleteSession() tea.Cmd {
 			}}
 	}}
 	return nil
+}
+
+// refocus undoes a blur when input arrives anyway: some terminals, and programs that type into a pane, deliver keys to a
+// window they report as unfocused, and the input must keep working then.
+func (m *model) refocus() tea.Cmd {
+	if m.ta.Focused() {
+		return nil
+	}
+	return m.ta.Focus()
 }
