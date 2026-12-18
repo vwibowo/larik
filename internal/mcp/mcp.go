@@ -79,6 +79,7 @@ type stdio struct {
 	done   chan struct{}
 	mu     sync.Mutex
 	stderr bytes.Buffer
+	reaped sync.Once
 }
 
 func newStdio(s Server) (*stdio, error) {
@@ -157,6 +158,7 @@ func (t *stdio) receive(ctx context.Context) (msg, error) {
 			return m, nil
 		default:
 		}
+		t.reap() // stderr is copied by a goroutine that only Wait joins: without it the message can be cut short
 		return nil, errf("the server ended without answering%s", suffix(t.said()))
 	case <-ctx.Done():
 		return nil, errf("no answer from the server in time")
@@ -170,8 +172,11 @@ func (t *stdio) close() {
 	case <-time.After(2 * time.Second):
 		_ = t.cmd.Process.Kill()
 	}
-	_ = t.cmd.Wait()
+	t.reap()
 }
+
+// reap waits for the process and for its stderr to be fully copied. It is safe to call twice.
+func (t *stdio) reap() { t.reaped.Do(func() { _ = t.cmd.Wait() }) }
 
 func suffix(s string) string {
 	if s == "" {

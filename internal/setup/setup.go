@@ -4,6 +4,8 @@ package setup
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 
 	"charm.land/catwalk/v3/pkg/catwalk"
@@ -67,6 +69,9 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 		r.Prices = &agent.Prices{In: in, Cached: cached, Out: out}
 	}
 	extra := []oaopt.RequestOption{}
+	if loopbackHTTP(t.BaseURL) { // a gateway on this machine: the SDK refuses a key over plain HTTP otherwise
+		extra = append(extra, oaopt.WithUnsafeAllowHTTP())
+	}
 	for k, v := range t.Headers {
 		extra = append(extra, oaopt.WithHeader(k, v))
 	}
@@ -108,4 +113,18 @@ func keyHint(env string) string {
 		return ""
 	}
 	return " or set " + env
+}
+
+// loopbackHTTP reports whether u is a plain-HTTP address on this machine. Only those may skip TLS.
+func loopbackHTTP(u string) bool {
+	pu, err := url.Parse(u)
+	if err != nil || pu.Scheme != "http" {
+		return false
+	}
+	h := pu.Hostname()
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }

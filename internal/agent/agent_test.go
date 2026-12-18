@@ -380,3 +380,32 @@ func TestNoCompactionByDefaultBelowOverflow(t *testing.T) {
 		t.Fatalf("%v summaries=%d: nothing may compact behind the model's back", err, s.summaries)
 	}
 }
+
+func TestFirstContextComesOnceBeforeTheFirstMessage(t *testing.T) {
+	f := &fake{script: []*provider.Response{{Reply: "a"}, {Reply: "b"}}}
+	a, _ := newAgent(t, f)
+	a.FirstContext = "<agents_md>be kind</agents_md>"
+	for _, msg := range []string{"one", "two"} {
+		if _, err := a.Submit(context.Background(), msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var texts []string
+	for _, it := range a.Sess.Items {
+		if strings.Contains(string(it), `"role":"user"`) {
+			texts = append(texts, string(it))
+		}
+	}
+	if !strings.Contains(texts[0], "be kind") || !strings.Contains(texts[1], "one") {
+		t.Fatalf("context must precede the first message: %q", texts)
+	}
+	n := 0
+	for _, s := range texts {
+		if strings.Contains(s, "be kind") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the context was added %d times", n)
+	}
+}

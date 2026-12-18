@@ -2,7 +2,9 @@
 package session
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -205,4 +207,26 @@ func Latest(home, workdir string) (Listed, bool) {
 		}
 	}
 	return Listed{}, false
+}
+
+// NewDir creates a fresh session directory under home/sessions. The name is the time plus a random suffix, and the
+// directory is created exclusively, so two sessions started in the same second never share a transcript.
+func NewDir(home string) (string, error) {
+	root := filepath.Join(home, "sessions")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", err
+	}
+	for i := 0; i < 20; i++ {
+		var b [3]byte
+		_, _ = rand.Read(b[:])
+		dir := filepath.Join(root, time.Now().Format("20060102-150405")+"-"+hex.EncodeToString(b[:]))
+		err := os.Mkdir(dir, 0o755)
+		if err == nil {
+			return dir, nil
+		}
+		if !os.IsExist(err) {
+			return "", err
+		}
+	}
+	return "", errors.New("could not create a session directory")
 }

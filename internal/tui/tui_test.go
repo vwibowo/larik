@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -251,5 +252,34 @@ func TestSentInputIsSavedToHistory(t *testing.T) {
 	typeEnter(m, "remember me")
 	if len(saved) != 1 || saved[0] != "remember me" || m.hist[len(m.hist)-1] != "remember me" {
 		t.Fatalf("%v %v", saved, m.hist)
+	}
+}
+
+func TestStartupHintAndTrustCommand(t *testing.T) {
+	s, err := session.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.Workdir = t.TempDir()
+	a := agent.New(cfg, &slow{release: make(chan struct{})}, s, "p")
+	calls := 0
+	m := newModel(context.Background(), Options{Agent: a, Title: "t/m", Startup: "/x/AGENTS.md was found but is not loaded",
+		Trust: func() (string, error) {
+			if calls++; calls == 2 {
+				return "", errors.New("no AGENTS.md found")
+			}
+			return "trusted /x", nil
+		}})
+	if !strings.Contains(m.blocks[len(m.blocks)-1].text, "not loaded") {
+		t.Fatal("the hint about an untrusted AGENTS.md should be on screen")
+	}
+	m.command("/trust")
+	if last := m.blocks[len(m.blocks)-1]; last.k != kInfo || last.text != "trusted /x" {
+		t.Fatalf("%+v", last)
+	}
+	m.command("/trust")
+	if last := m.blocks[len(m.blocks)-1]; last.k != kError {
+		t.Fatalf("%+v", last)
 	}
 }

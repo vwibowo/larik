@@ -43,6 +43,9 @@ type Options struct {
 	// History is earlier input, oldest first; SaveHistory is called with each message sent.
 	History     []string
 	SaveHistory func(string)
+	// Startup is a hint shown under the header; Trust trusts the folder's AGENTS.md and says what happened.
+	Startup string
+	Trust   func() (string, error)
 }
 
 // Messages delivered from the agent goroutine.
@@ -143,6 +146,9 @@ func newModel(root context.Context, o Options) *model {
 	m.resize(80, 24)
 	m.add(kInfo, fmt.Sprintf("larik-rook · %s%s\nenter send · shift+enter newline · pgup/pgdn scroll · /help",
 		o.Title, map[bool]string{true: " · " + o.Cwd}[o.Cwd != ""]))
+	if o.Startup != "" {
+		m.add(kInfo, "⚠ "+o.Startup)
+	}
 	return m
 }
 
@@ -476,7 +482,7 @@ func (m *model) command(text string) tea.Cmd {
 		return tea.Quit
 	case "/help":
 		return say("/model <provider/model>  switch model (same API type)\n/undo  take back the last turn's file changes\n" +
-			"/resume [N]  list or continue an earlier session here\n/quit  leave   ctrl+c  interrupt a turn\n" +
+			"/resume [N]  list or continue an earlier session here\n/trust  load this folder's AGENTS.md\n/quit  leave   ctrl+c  interrupt a turn\n" +
 			"While the model works, anything you type is queued and delivered before its next call.")
 	case "/model":
 		if len(f) < 2 {
@@ -510,6 +516,15 @@ func (m *model) command(text string) tea.Cmd {
 		return say(undoMessage(res))
 	case "/resume":
 		return m.resume(f[1:])
+	case "/trust":
+		if m.opt.Trust == nil {
+			return say("trust is not available here")
+		}
+		msg, err := m.opt.Trust()
+		if err != nil {
+			return fail(err.Error())
+		}
+		return say(msg)
 	}
 	return say("unknown command " + f[0] + " (try /help)")
 }
