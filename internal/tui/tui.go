@@ -1,5 +1,6 @@
-// Package tui is the Bubble Tea interface. It is inline (no alternate screen): finished output goes to the
-// terminal's scrollback, and only a small live area (streaming text, activity, input, meter) is redrawn.
+// Package tui is the Bubble Tea interface: a scrollable message view above, and below it the input box and the
+// meter, pinned to the bottom of the screen. It uses the alternate screen, so the conversation scrolls inside the
+// program (mouse wheel, PgUp/PgDn) rather than in the terminal's scrollback.
 package tui
 
 import (
@@ -8,8 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
-	"charm.land/bubbles/v2/textinput"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
@@ -29,6 +32,7 @@ type Options struct {
 	// APIType of the running provider: switching across API types would break the native transcript.
 	APIType string
 	Title   string
+	Cwd     string
 	// Undo takes back the last turn's file changes; nil when undo is unavailable.
 	Undo func() (*snapshots.Result, error)
 	// Sessions lists resumable sessions for this folder, newest first; Resume switches to one.
@@ -36,6 +40,9 @@ type Options struct {
 	Resume   func(session.Listed) error
 	// ShowHistory replays the conversation on start (a continued session).
 	ShowHistory bool
+	// History is earlier input, oldest first; SaveHistory is called with each message sent.
+	History     []string
+	SaveHistory func(string)
 }
 
 // Messages delivered from the agent goroutine.
@@ -60,35 +67,82 @@ var (
 	accent = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF8A2A")).Bold(true)
 	errSty = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF4A4A"))
 	toolSt = lipgloss.NewStyle().Foreground(lipgloss.Color("#7AA2F7"))
+	boxSty = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("240")).Padding(0, 1)
 )
+
+type kind int
+
+const (
+	kUser kind = iota
+	kAssistant
+	kTool
+	kOutput
+	kInfo
+	kError
+)
+
+// block is one entry of the message list. Its rendering is cached per width.
+type block struct {
+	k     kind
+	text  string
+	extra string // a tool block's command
+	out   string
+	w     int
+}
 
 type model struct {
 	opt     Options
 	ag      *agent.Agent
-	in      textinput.Model
+	ta      textarea.Model
+	vp      viewport.Model
 	sp      spinner.Model
 	md      *glamour.TermRenderer
 	width   int
+	height  int
+	blocks  []*block
+	fixed   string // the rendered blocks, joined; rebuilt when they change or the width does
+	dirty   bool
 	running bool
 	cancel  context.CancelFunc
 	stream  strings.Builder
 	act     string
 	meta    session.Meta
-	quit    bool
 	ctrlC   time.Time
+	hist    []string
+	hi      int    // position in hist while browsing; len(hist) when not
+	draft   string // what was typed before browsing history
 	// send delivers a message to the program from the agent goroutine; tests replace it.
 	send func(tea.Msg)
 	root context.Context
 }
 
 func newModel(root context.Context, o Options) *model {
-	in := textinput.New()
-	in.Prompt = "› "
-	in.Placeholder = "Ask for something, or /help"
-	in.Focus()
-	m := &model{opt: o, ag: o.Agent, in: in, sp: spinner.New(spinner.WithSpinner(spinner.MiniDot)),
-		width: 80, meta: o.Agent.Sess.Meta, root: root}
-	m.resize(80)
+	ta := textarea.New()
+	ta.SetPromptFunc(2, func(i textarea.PromptInfo) string {
+		if i.LineNumber == 0 {
+			return "› "
+		}
+		return "  " // continuation lines of a multi-line message
+	})
+	ta.Placeholder = "Ask for something, or /help"
+	ta.ShowLineNumbers = false
+	ta.DynamicHeight, ta.MinHeight, ta.MaxHeight = true, 1, 8
+	ta.SetVirtualCursor(true)
+	// Enter sends; a newline is shift+enter, alt+enter or ctrl+j.
+	ta.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("shift+enter", "alt+enter", "ctrl+j"))
+	st := ta.Styles()
+	st.Focused.CursorLine = lipgloss.NewStyle() // no highlighted line behind the text
+	st.Focused.Prompt = accent
+	ta.SetStyles(st)
+	ta.Focus()
+	vp := viewport.New()
+	vp.MouseWheelEnabled = true
+	m := &model{opt: o, ag: o.Agent, ta: ta, vp: vp, sp: spinner.New(spinner.WithSpinner(spinner.MiniDot)),
+		width: 80, height: 24, meta: o.Agent.Sess.Meta, root: root, hist: append([]string(nil), o.History...)}
+	m.hi = len(m.hist)
+	m.resize(80, 24)
+	m.add(kInfo, fmt.Sprintf("larik-rook · %s%s\nenter send · shift+enter newline · pgup/pgdn scroll · /help",
+		o.Title, map[bool]string{true: " · " + o.Cwd}[o.Cwd != ""]))
 	return m
 }
 
@@ -119,24 +173,107 @@ func (m *model) hook() {
 	}
 }
 
-func (m *model) resize(w int) {
-	m.width = max(w, 20)
-	m.in.SetWidth(m.width - 4)
-	if r, err := glamour.NewTermRenderer(glamour.WithStandardStyle("dark"), glamour.WithWordWrap(min(m.width-2, 100))); err == nil {
+// ---- layout ----------------------------------------------------------------------------------------------- //
+
+func (m *model) resize(w, h int) {
+	m.width, m.height = max(w, 20), max(h, 8)
+	if r, err := glamour.NewTermRenderer(glamour.WithStandardStyle("dark"),
+		glamour.WithWordWrap(min(m.width-2, 100))); err == nil {
 		m.md = r
 	}
+	m.dirty = true
+	m.layout()
 }
+
+// layout sizes the parts: the input box grows with its text, the message view takes what is left.
+func (m *model) layout() {
+	m.ta.SetWidth(m.width - 6) // border and padding
+	box := m.ta.Height() + 2
+	m.vp.SetWidth(m.width)
+	m.vp.SetHeight(max(3, m.height-box-2)) // an activity line above the box, the meter below
+	m.refresh()
+}
+
+// refresh puts the blocks and the streaming text into the view, following the end unless the person scrolled up.
+func (m *model) refresh() {
+	if m.dirty {
+		parts := make([]string, 0, len(m.blocks))
+		for _, b := range m.blocks {
+			if b.w != m.width || b.out == "" {
+				b.out, b.w = m.renderBlock(b), m.width
+			}
+			parts = append(parts, b.out)
+		}
+		m.fixed, m.dirty = strings.Join(parts, "\n"), false
+	}
+	follow := m.vp.AtBottom()
+	content := m.fixed
+	if s := m.stream.String(); strings.TrimSpace(s) != "" {
+		content += "\n" + lipgloss.NewStyle().Width(m.width).Render(strings.TrimSpace(s))
+	}
+	m.vp.SetContent(content)
+	if follow {
+		m.vp.GotoBottom()
+	}
+}
+
+func (m *model) renderBlock(b *block) string {
+	wrap := lipgloss.NewStyle().Width(m.width)
+	switch b.k {
+	case kUser:
+		return "\n" + wrap.Render(accent.Render("› ")+b.text) + "\n"
+	case kAssistant:
+		return m.render(b.text)
+	case kTool:
+		return toolSt.Render("• "+b.text) + "\n" + dim.Render("  $ "+firstLines(b.extra, 3))
+	case kOutput:
+		return dim.Render(indent(tail(b.text, 8)))
+	case kError:
+		return wrap.Render(errSty.Render("✗ " + b.text))
+	}
+	return wrap.Render(dim.Render(b.text))
+}
+
+// add appends a block to the message list.
+func (m *model) add(k kind, text string) *block {
+	b := &block{k: k, text: text}
+	m.blocks = append(m.blocks, b)
+	m.dirty = true
+	return b
+}
+
+// render turns markdown into styled terminal text.
+func (m *model) render(s string) string {
+	if m.md == nil {
+		return s
+	}
+	out, err := m.md.Render(s)
+	if err != nil {
+		return s
+	}
+	return strings.Trim(out, "\n")
+}
+
+// flush moves the streamed text into the message list.
+func (m *model) flush() {
+	t := strings.TrimSpace(m.stream.String())
+	m.stream.Reset()
+	if t != "" {
+		m.add(kAssistant, t)
+	}
+}
+
+// ---- update ----------------------------------------------------------------------------------------------- //
 
 func (m *model) Init() tea.Cmd {
-	cmds := []tea.Cmd{textinput.Blink, m.sp.Tick}
 	if m.opt.ShowHistory {
-		cmds = append(cmds, m.replay())
+		m.replay()
 	}
-	return tea.Batch(cmds...)
+	return tea.Batch(textarea.Blink, m.sp.Tick)
 }
 
-// replay prints the end of the conversation so a continued session shows where it left off.
-func (m *model) replay() tea.Cmd {
+// replay adds the end of the conversation so a continued session shows where it left off.
+func (m *model) replay() {
 	type line struct{ role, text string }
 	var all []line
 	for _, it := range m.ag.Sess.Items {
@@ -149,133 +286,173 @@ func (m *model) replay() tea.Cmd {
 		}
 	}
 	if len(all) == 0 {
-		return nil
+		return
 	}
 	const keep = 8
-	var out []string
 	if len(all) > keep {
-		out = append(out, dim.Render(fmt.Sprintf("… %d earlier messages", len(all)-keep)))
+		m.add(kInfo, fmt.Sprintf("… %d earlier messages", len(all)-keep))
 		all = all[len(all)-keep:]
 	}
 	for _, l := range all {
 		switch l.role {
 		case "note":
-			out = append(out, dim.Render("⟲ "+l.text))
+			m.add(kInfo, "⟲ "+l.text)
 		case "user":
-			out = append(out, accent.Render("› ")+l.text)
+			m.add(kUser, l.text)
 		default:
-			out = append(out, m.render(l.text))
+			m.add(kAssistant, l.text)
 		}
 	}
-	return tea.Println(strings.Join(out, "\n") + "\n" + dim.Render("— continuing —"))
-}
-
-// render turns markdown into styled terminal text for the scrollback.
-func (m *model) render(s string) string {
-	if m.md == nil {
-		return s
-	}
-	out, err := m.md.Render(s)
-	if err != nil {
-		return s
-	}
-	return strings.Trim(out, "\n")
-}
-
-// flush moves the streamed text into the scrollback.
-func (m *model) flush() tea.Cmd {
-	t := strings.TrimSpace(m.stream.String())
-	m.stream.Reset()
-	if t == "" {
-		return nil
-	}
-	return tea.Println(m.render(t))
+	m.add(kInfo, "— continuing —")
+	m.refresh()
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	cmd := m.update(msg)
+	m.layout() // the input may have grown or shrunk, and content may have changed
+	return m, cmd
+}
+
+func (m *model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.resize(msg.Width)
-		return m, nil
+		m.resize(msg.Width, msg.Height)
+		return nil
 	case spinner.TickMsg:
 		var c tea.Cmd
 		m.sp, c = m.sp.Update(msg)
-		return m, c
+		return c
 	case deltaMsg:
 		m.stream.WriteString(string(msg))
-		return m, nil
+		return nil
 	case toolStartMsg:
+		m.flush()
 		m.act = msg.desc
-		return m, tea.Sequence(m.flush(), tea.Println(toolSt.Render("• "+msg.desc)+"\n"+dim.Render("  $ "+firstLines(msg.cmd, 3))))
+		m.add(kTool, msg.desc).extra = msg.cmd
+		return nil
 	case toolEndMsg:
-		return m, tea.Println(dim.Render(indent(tail(string(msg), 8))))
+		m.add(kOutput, string(msg))
+		return nil
 	case noticeMsg:
-		return m, tea.Println(dim.Render("⟲ " + string(msg)))
+		m.add(kInfo, "⟲ "+string(msg))
+		return nil
 	case meterMsg:
 		m.meta = session.Meta(msg)
-		return m, nil
+		return nil
 	case retryMsg:
-		return m, tea.Println(dim.Render(fmt.Sprintf("↻ retry %d in %.1fs: %s", msg.n, msg.wait.Seconds(), msg.why)))
+		m.add(kInfo, fmt.Sprintf("↻ retry %d in %.1fs: %s", msg.n, msg.wait.Seconds(), msg.why))
+		return nil
 	case doneMsg:
 		m.running, m.act, m.cancel = false, "", nil
-		cmds := []tea.Cmd{m.flush()}
+		m.flush()
 		switch {
 		case msg.err == nil:
 		case strings.Contains(msg.err.Error(), "context canceled"):
-			cmds = append(cmds, tea.Println(dim.Render("— interrupted —")))
+			m.add(kInfo, "— interrupted —")
 		default:
-			cmds = append(cmds, tea.Println(errSty.Render("✗ "+msg.err.Error())))
+			m.add(kError, msg.err.Error())
 		}
-		return m, tea.Sequence(cmds...)
+		return nil
 	case tea.KeyPressMsg:
 		return m.key(msg)
+	case tea.MouseMsg:
+		var c tea.Cmd
+		m.vp, c = m.vp.Update(msg) // wheel scrolling
+		return c
 	}
 	var c tea.Cmd
-	m.in, c = m.in.Update(msg)
-	return m, c
+	m.ta, c = m.ta.Update(msg) // paste and cursor blink
+	return c
 }
 
-func (m *model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "ctrl+c":
 		switch {
 		case m.running:
 			m.cancel()
 			m.act = "interrupting…"
-		case m.in.Value() != "":
-			m.in.Reset()
+		case m.ta.Value() != "":
+			m.ta.Reset()
 		case time.Since(m.ctrlC) < 2*time.Second:
-			return m, tea.Quit
+			return tea.Quit
 		default:
 			m.ctrlC = time.Now()
-			return m, tea.Println(dim.Render("press ctrl+c again to quit"))
+			m.add(kInfo, "press ctrl+c again to quit")
 		}
-		return m, nil
+		return nil
 	case "ctrl+d":
-		if !m.running && m.in.Value() == "" {
-			return m, tea.Quit
+		if !m.running && m.ta.Value() == "" {
+			return tea.Quit
+		}
+	case "pgup":
+		m.vp.PageUp()
+		return nil
+	case "pgdown":
+		m.vp.PageDown()
+		return nil
+	case "up":
+		if m.ta.Line() == 0 && m.browse(-1) {
+			return nil
+		}
+	case "down":
+		if m.ta.Line() == m.ta.LineCount()-1 && m.browse(1) {
+			return nil
 		}
 	case "enter":
-		text := strings.TrimSpace(m.in.Value())
-		m.in.Reset()
-		if text == "" {
-			return m, nil
-		}
-		if m.running && strings.HasPrefix(text, "/") {
-			return m, tea.Println(dim.Render("commands wait until the turn ends (ctrl+c interrupts it)"))
-		}
-		if m.running {
-			m.ag.Steer(text) // delivered before the model's next call
-			return m, tea.Println(dim.Render("↳ queued: " + text))
-		}
-		if strings.HasPrefix(text, "/") {
-			return m.command(text)
-		}
-		return m, tea.Sequence(tea.Println(accent.Render("› ")+text), m.start(text))
+		return m.submit()
 	}
 	var c tea.Cmd
-	m.in, c = m.in.Update(msg)
-	return m, c
+	m.ta, c = m.ta.Update(msg)
+	return c
+}
+
+// browse moves through earlier input; it reports whether it did, so the arrow keys otherwise move the cursor.
+func (m *model) browse(d int) bool {
+	next := m.hi + d
+	if next < 0 || next > len(m.hist) || (d > 0 && m.hi == len(m.hist)) || len(m.hist) == 0 {
+		return false
+	}
+	if m.hi == len(m.hist) {
+		m.draft = m.ta.Value()
+	}
+	m.hi = next
+	if m.hi == len(m.hist) {
+		m.ta.SetValue(m.draft)
+	} else {
+		m.ta.SetValue(m.hist[m.hi])
+	}
+	return true
+}
+
+func (m *model) submit() tea.Cmd {
+	text := strings.TrimSpace(m.ta.Value())
+	m.ta.Reset()
+	if text == "" {
+		return nil
+	}
+	if len(m.hist) == 0 || m.hist[len(m.hist)-1] != text {
+		m.hist = append(m.hist, text)
+		if m.opt.SaveHistory != nil {
+			m.opt.SaveHistory(text)
+		}
+	}
+	m.hi = len(m.hist)
+	if m.running && strings.HasPrefix(text, "/") {
+		m.add(kInfo, "commands wait until the turn ends (ctrl+c interrupts it)")
+		return nil
+	}
+	if m.running {
+		m.ag.Steer(text) // delivered before the model's next call
+		m.add(kInfo, "↳ queued: "+text)
+		return nil
+	}
+	if strings.HasPrefix(text, "/") {
+		return m.command(text)
+	}
+	m.add(kUser, text)
+	m.vp.GotoBottom()
+	return m.start(text)
 }
 
 // start runs the agent on text in its own goroutine.
@@ -290,12 +467,13 @@ func (m *model) start(text string) tea.Cmd {
 	return nil
 }
 
-func (m *model) command(text string) (tea.Model, tea.Cmd) {
+func (m *model) command(text string) tea.Cmd {
 	f := strings.Fields(text)
-	say := func(s string) (tea.Model, tea.Cmd) { return m, tea.Println(dim.Render(s)) }
+	say := func(s string) tea.Cmd { m.add(kInfo, s); return nil }
+	fail := func(s string) tea.Cmd { m.add(kError, s); return nil }
 	switch f[0] {
 	case "/quit", "/exit":
-		return m, tea.Quit
+		return tea.Quit
 	case "/help":
 		return say("/model <provider/model>  switch model (same API type)\n/undo  take back the last turn's file changes\n" +
 			"/resume [N]  list or continue an earlier session here\n/quit  leave   ctrl+c  interrupt a turn\n" +
@@ -309,11 +487,11 @@ func (m *model) command(text string) (tea.Model, tea.Cmd) {
 		}
 		r, err := m.opt.Build(f[1])
 		if err != nil {
-			return m, tea.Println(errSty.Render("✗ " + err.Error()))
+			return fail(err.Error())
 		}
 		if string(r.Target.APIType) != m.opt.APIType {
-			return m, tea.Println(errSty.Render(fmt.Sprintf("✗ %s speaks %s, this session %s; its transcript cannot be "+
-				"carried over. Start a new session.", f[1], r.Target.APIType, m.opt.APIType)))
+			return fail(fmt.Sprintf("%s speaks %s, this session %s; its transcript cannot be carried over. "+
+				"Start a new session.", f[1], r.Target.APIType, m.opt.APIType))
 		}
 		w := int(r.Target.Model.ContextWindow)
 		m.ag.Switch(r.Provider, r.Prices, &w)
@@ -325,42 +503,49 @@ func (m *model) command(text string) (tea.Model, tea.Cmd) {
 		}
 		res, err := m.opt.Undo()
 		if err != nil {
-			return m, tea.Println(errSty.Render("✗ " + err.Error()))
+			return fail(err.Error())
 		}
-		msg := undoMessage(res)
 		// The model must know its edits are gone, or its next command works from files that no longer exist.
 		m.ag.Note("[harness] the person undid your last turn (" + clipText(res.Label, 60) + "): " + undoFacts(res))
-		return say(msg)
+		return say(undoMessage(res))
 	case "/resume":
 		return m.resume(f[1:])
 	}
 	return say("unknown command " + f[0] + " (try /help)")
 }
 
-func (m *model) resume(args []string) (tea.Model, tea.Cmd) {
+func (m *model) resume(args []string) tea.Cmd {
 	if m.opt.Sessions == nil || m.opt.Resume == nil {
-		return m, tea.Println(dim.Render("resume is not available here"))
+		m.add(kInfo, "resume is not available here")
+		return nil
 	}
 	list := m.opt.Sessions()
 	if len(args) == 0 {
 		if len(list) == 0 {
-			return m, tea.Println(dim.Render("no earlier sessions in this folder"))
+			m.add(kInfo, "no earlier sessions in this folder")
+			return nil
 		}
 		var b strings.Builder
 		for i, l := range list {
 			fmt.Fprintf(&b, "%2d  %-9s %s\n", i+1, ago(l.Info.Updated), clipText(l.Info.Title, 70))
 		}
-		return m, tea.Println(dim.Render(strings.TrimRight(b.String(), "\n") + "\n/resume N to continue one"))
+		m.add(kInfo, strings.TrimRight(b.String(), "\n")+"\n/resume N to continue one")
+		return nil
 	}
 	var n int
 	if _, err := fmt.Sscan(args[0], &n); err != nil || n < 1 || n > len(list) {
-		return m, tea.Println(errSty.Render("✗ no session " + args[0] + " (see /resume)"))
+		m.add(kError, "no session "+args[0]+" (see /resume)")
+		return nil
 	}
 	if err := m.opt.Resume(list[n-1]); err != nil {
-		return m, tea.Println(errSty.Render("✗ " + err.Error()))
+		m.add(kError, err.Error())
+		return nil
 	}
 	m.meta = m.ag.Sess.Meta
-	return m, tea.Sequence(tea.Println(dim.Render("resumed: "+clipText(list[n-1].Info.Title, 70))), m.replay())
+	m.blocks, m.dirty = nil, true // the other conversation replaces this one on screen
+	m.add(kInfo, "resumed: "+clipText(list[n-1].Info.Title, 70))
+	m.replay()
+	return nil
 }
 
 func undoFacts(r *snapshots.Result) string {
@@ -412,21 +597,24 @@ func ago(t time.Time) string {
 	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 }
 
+// ---- view ------------------------------------------------------------------------------------------------- //
+
 func (m *model) View() tea.View {
-	var b strings.Builder
-	if s := m.stream.String(); strings.TrimSpace(s) != "" {
-		b.WriteString(lipgloss.NewStyle().Width(m.width).Render(tail(s, 10)) + "\n")
-	}
+	act := ""
 	if m.running {
-		act := m.act
-		if act == "" {
-			act = "thinking…"
+		a := m.act
+		if a == "" {
+			a = "thinking…"
 		}
-		b.WriteString(m.sp.View() + " " + dim.Render(act+"  (ctrl+c to interrupt)") + "\n")
+		act = m.sp.View() + " " + dim.Render(a+"  (ctrl+c to interrupt)")
+	} else if !m.vp.AtBottom() {
+		act = dim.Render(fmt.Sprintf("↓ scrolled up · %d%% · pgdn / wheel to follow", int(m.vp.ScrollPercent()*100)))
 	}
-	b.WriteString(m.in.View() + "\n")
-	b.WriteString(m.meter())
-	return tea.NewView(b.String())
+	box := boxSty.Width(m.width).Render(m.ta.View())
+	v := tea.NewView(strings.Join([]string{m.vp.View(), act, box, m.meter()}, "\n"))
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
+	return v
 }
 
 // meter is the footer: model, context bar, cost and time.

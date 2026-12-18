@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ func newTestModel(t *testing.T) (*model, chan tea.Msg, *slow) {
 }
 
 func typeEnter(m *model, text string) tea.Cmd {
-	m.in.SetValue(text)
+	m.ta.SetValue(text)
 	_, c := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	return c
 }
@@ -99,7 +100,7 @@ func TestTypingWhileRunningIsDeliveredNotLost(t *testing.T) {
 	m, ch, pr := newTestModel(t)
 	typeEnter(m, "first")
 	typeEnter(m, "also this")
-	if m.in.Value() != "" {
+	if m.ta.Value() != "" {
 		t.Fatal("input should be cleared")
 	}
 	close(pr.release) // the first call ends with a reply; the queued message must trigger another call
@@ -132,9 +133,9 @@ func TestModelSwitchRefusesOtherAPIType(t *testing.T) {
 	m.opt.Build = func(string) (*setup.Result, error) {
 		return &setup.Result{Target: catalog.Target{APIType: catwalk.TypeMessages}}, nil
 	}
-	_, cmd := m.command("/model anthropic/x")
-	if cmd == nil {
-		t.Fatal("expected a printed error")
+	m.command("/model anthropic/x")
+	if last := m.blocks[len(m.blocks)-1]; last.k != kError || !strings.Contains(last.text, "cannot be carried over") {
+		t.Fatalf("expected an error block, got %+v", last)
 	}
 	if m.opt.Title != "t/m" {
 		t.Fatal("title must not change")
@@ -148,5 +149,107 @@ func TestMeterShowsContext(t *testing.T) {
 	m.meta.LastContext = 500
 	if got := m.meter(); !strings.Contains(got, "500/1k") || !strings.Contains(got, "t/m") {
 		t.Fatal(got)
+	}
+}
+
+func TestLayoutFillsTheScreenExactly(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	for _, size := range [][2]int{{80, 24}, {120, 40}, {40, 12}} {
+		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		v := m.View()
+		if got := strings.Count(v.Content, "\n") + 1; got != size[1] {
+			t.Fatalf("%v: view is %d lines tall", size, got)
+		}
+		if !v.AltScreen {
+			t.Fatal("the full-screen layout needs the alternate screen")
+		}
+	}
+}
+
+func TestInputBoxGrowsAndMessagesShrink(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	one := m.vp.Height()
+	m.ta.SetValue("a\nb\nc")
+	m.Update(nil)
+	if m.vp.Height() >= one {
+		t.Fatalf("message view should shrink when the input grows: %d -> %d", one, m.vp.Height())
+	}
+	if strings.Count(m.View().Content, "\n")+1 != 24 {
+		t.Fatal("still must fill the screen")
+	}
+}
+
+func TestViewFollowsOutputUnlessScrolledUp(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	for i := 0; i < 80; i++ {
+		m.add(kInfo, fmt.Sprintf("line %d", i))
+	}
+	m.Update(nil)
+	if !m.vp.AtBottom() || !strings.Contains(m.View().Content, "line 79") {
+		t.Fatal("new output should be followed")
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyPgUp})
+	if m.vp.AtBottom() || !strings.Contains(m.View().Content, "scrolled up") {
+		t.Fatal("pgup should scroll back and say so")
+	}
+	at := m.vp.YOffset()
+	m.add(kInfo, "newer")
+	m.Update(nil)
+	if m.vp.YOffset() != at {
+		t.Fatal("reading older output must not be pulled to the bottom by new output")
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	if !m.vp.AtBottom() {
+		t.Fatal("paging down should reach the end again")
+	}
+}
+
+func TestHistoryBrowsingKeepsTheDraft(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.hist, m.hi = []string{"first", "second"}, 2
+	m.ta.SetValue("draft")
+	up, down := tea.KeyPressMsg{Code: tea.KeyUp}, tea.KeyPressMsg{Code: tea.KeyDown}
+	steps := []struct {
+		key  tea.KeyPressMsg
+		want string
+	}{{up, "second"}, {up, "first"}, {up, "first"}, {down, "second"}, {down, "draft"}}
+	for i, s := range steps {
+		m.Update(s.key)
+		if got := m.ta.Value(); got != s.want {
+			t.Fatalf("step %d: got %q want %q", i, got, s.want)
+		}
+	}
+}
+
+func TestEnterSendsAndShiftEnterAddsALine(t *testing.T) {
+	m, _, pr := newTestModel(t)
+	defer close(pr.release)
+	m.ta.SetValue("one")
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift})
+	if m.ta.LineCount() != 2 || m.running {
+		t.Fatalf("shift+enter should insert a newline: lines=%d running=%v", m.ta.LineCount(), m.running)
+	}
+	m.ta.InsertString("two")
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !m.running || m.ta.Value() != "" {
+		t.Fatal("enter should send the whole multi-line message")
+	}
+	if last := m.blocks[len(m.blocks)-1]; last.k != kUser || last.text != "one\ntwo" {
+		t.Fatalf("%+v", last)
+	}
+}
+
+func TestSentInputIsSavedToHistory(t *testing.T) {
+	m, _, pr := newTestModel(t)
+	defer close(pr.release)
+	var saved []string
+	m.opt.SaveHistory = func(s string) { saved = append(saved, s) }
+	typeEnter(m, "remember me")
+	if len(saved) != 1 || saved[0] != "remember me" || m.hist[len(m.hist)-1] != "remember me" {
+		t.Fatalf("%v %v", saved, m.hist)
 	}
 }
