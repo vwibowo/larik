@@ -30,6 +30,11 @@ terminal, and the file goes to the model as an image (png, jpeg, gif or webp, up
 `transcript.json` in the API's own format. If the catalog says the model has no vision the path is sent as text instead;
 set `"vision": true` in config.json for a model the catalog does not know. Works with `-p` too.
 
+Sessions: `/rename <title>` retitles the current one (a bare `/rename` starts from the current title). `/delete` lists the
+other sessions of this folder and asks before removing one; keep is the default answer. It deletes the session's
+conversation and outputs only, never project files; the folder's undo history is shared and stays. From the shell:
+`larik-rook sessions` lists this folder's sessions by id, `sessions rename ID TITLE`, `sessions delete ID`.
+
 Rewind: `/rewind`, or Esc twice on an empty input, lists your earlier messages. Choosing one takes the conversation back
 to before it and puts the message in the input to edit. If that turn changed files you can restore them too (the turn
 and every later one are taken back, around edits you made since, like `/undo`) or keep them as they are; the model is

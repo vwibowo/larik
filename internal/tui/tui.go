@@ -42,6 +42,9 @@ type Options struct {
 	// Sessions lists resumable sessions for this folder, newest first; Resume switches to one.
 	Sessions func() []session.Listed
 	Resume   func(session.Listed) error
+	// Rename retitles the running session; Delete removes another one (never the running one).
+	Rename func(title string) error
+	Delete func(session.Listed) error
 	// ShowHistory replays the conversation on start (a continued session).
 	ShowHistory bool
 	// History is earlier input, oldest first; SaveHistory is called with each message sent.
@@ -617,6 +620,21 @@ func (m *model) command(text string) tea.Cmd {
 		return say("forked: you are now in a copy of this session; the original is unchanged (/resume goes back)")
 	case "/rewind":
 		return m.rewind()
+	case "/rename":
+		if m.opt.Rename == nil {
+			return say("rename is not available here")
+		}
+		title := strings.TrimSpace(strings.TrimPrefix(text, f[0]))
+		if title == "" { // start from the current title, so a small change is a small edit
+			m.ta.SetValue("/rename " + m.ag.Sess.Info.Title)
+			return nil
+		}
+		if err := m.opt.Rename(title); err != nil {
+			return fail(err.Error())
+		}
+		return say("renamed: " + m.ag.Sess.Info.Title)
+	case "/delete":
+		return m.deleteSession()
 	case "/skills":
 		list := m.skills()
 		if len(list) == 0 {
@@ -1016,4 +1034,40 @@ func (m *model) doRewind(t agent.Turn, files bool) {
 	}
 	m.add(kInfo, "⟲ "+msg)
 	m.ta.SetValue(t.Text)
+}
+
+// deleteSession lists the other sessions of this folder and, after a confirmation, removes the chosen one.
+func (m *model) deleteSession() tea.Cmd {
+	if m.opt.Sessions == nil || m.opt.Delete == nil {
+		m.add(kInfo, "delete is not available here")
+		return nil
+	}
+	list := m.opt.Sessions()
+	if len(list) == 0 {
+		m.add(kInfo, "no other sessions in this folder (the one you are in cannot be deleted)")
+		return nil
+	}
+	choices := make([]Choice, len(list))
+	for i, l := range list {
+		choices[i] = Choice{Spec: fmt.Sprint(i + 1), Detail: ago(l.Info.Updated) + "  " + clipText(l.Info.Title, 70)}
+	}
+	m.pick = &picker{title: "delete which session?", all: choices, onPick: func(c Choice) {
+		var n int
+		fmt.Sscan(c.Spec, &n)
+		l := list[n-1]
+		// Nothing can bring it back, so the safe answer comes first.
+		m.pick = &picker{title: "delete “" + clipText(l.Info.Title, 50) + "”? this cannot be undone", all: []Choice{
+			{Spec: "keep it", Detail: ""}, {Spec: "delete it", Detail: "its conversation and outputs are removed"}},
+			onPick: func(c Choice) {
+				if c.Spec != "delete it" {
+					return
+				}
+				if err := m.opt.Delete(l); err != nil {
+					m.add(kError, err.Error())
+					return
+				}
+				m.add(kInfo, "deleted: "+clipText(l.Info.Title, 70))
+			}}
+	}}
+	return nil
 }

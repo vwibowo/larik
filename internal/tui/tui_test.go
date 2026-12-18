@@ -41,7 +41,7 @@ func (s *slow) Text(it provider.Item) (string, string) {
 	}
 	return "", ""
 }
-func (s *slow) Shape(provider.Item) provider.Shape  { return provider.Shape{Kind: provider.KindOther} }
+func (s *slow) Shape(provider.Item) provider.Shape { return provider.Shape{Kind: provider.KindOther} }
 func (s *slow) User(t string) provider.Item {
 	b, _ := json.Marshal(map[string]string{"t": t})
 	return b
@@ -593,5 +593,48 @@ func TestEscDoesNothingWhileTyping(t *testing.T) {
 	press(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.pick != nil {
 		t.Fatal("esc must not rewind with text in the input")
+	}
+}
+
+func TestRenameCommand(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	var got string
+	m.opt.Rename = func(s string) error { got = s; m.ag.Sess.Info.Title = s; return nil }
+	m.ag.Sess.Info.Title = "old title"
+	typeEnter(m, "/rename")
+	if m.ta.Value() != "/rename old title" {
+		t.Fatalf("a bare /rename should start from the current title: %q", m.ta.Value())
+	}
+	m.ta.SetValue("/rename better one")
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if got != "better one" || !strings.Contains(m.blocks[len(m.blocks)-1].text, "better one") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestDeleteAsksFirstAndKeepIsTheDefault(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	list := []session.Listed{{Dir: "/x/a", Info: session.Info{Title: "alpha", Updated: time.Now()}},
+		{Dir: "/x/b", Info: session.Info{Title: "beta", Updated: time.Now()}}}
+	var deleted []string
+	m.opt.Sessions = func() []session.Listed { return list }
+	m.opt.Delete = func(l session.Listed) error { deleted = append(deleted, l.Dir); return nil }
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	typeEnter(m, "/delete")
+	press(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // picks the second session
+	if m.pick == nil || !strings.Contains(m.pick.title, "beta") || m.pick.all[0].Spec != "keep it" {
+		t.Fatalf("a confirmation with keep first: %+v", m.pick)
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // enter on the default
+	if len(deleted) != 0 {
+		t.Fatal("the default must not delete")
+	}
+	typeEnter(m, "/delete")
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	press(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(deleted) != 1 || deleted[0] != "/x/a" {
+		t.Fatalf("deleted %v", deleted)
 	}
 }

@@ -279,3 +279,72 @@ func Fork(home, src string) (string, error) {
 	}
 	return dst, nil
 }
+
+func cleanTitle(title string) (string, error) {
+	title = strings.Join(strings.Fields(title), " ")
+	if title == "" {
+		return "", errors.New("the title is empty")
+	}
+	if r := []rune(title); len(r) > 120 {
+		title = string(r[:120])
+	}
+	return title, nil
+}
+
+// Rename gives the session in dir a new title. Its last-updated time is left alone, so it keeps its place in lists.
+func Rename(dir, title string) error {
+	title, err := cleanTitle(title)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "info.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var in Info
+	if err := json.Unmarshal(b, &in); err != nil {
+		return err
+	}
+	in.Title = title
+	out, _ := json.Marshal(in)
+	return atomicWrite(path, out)
+}
+
+// SetTitle retitles this session and writes info.json at once, which also works before its first turn has been saved.
+func (s *Session) SetTitle(title string) error {
+	title, err := cleanTitle(title)
+	if err != nil {
+		return err
+	}
+	s.Info.Title = title
+	if s.Info.Updated.IsZero() {
+		s.Info.Updated = time.Now()
+	}
+	out, _ := json.Marshal(s.Info)
+	return atomicWrite(filepath.Join(s.Dir, "info.json"), out)
+}
+
+// Delete removes the session in dir. It refuses anything that is not a session folder directly under home/sessions,
+// so a wrong path can never remove other files. The folder's snapshot repository is shared with other sessions and
+// stays.
+func Delete(home, dir string) error {
+	root, err := filepath.Abs(filepath.Join(home, "sessions"))
+	if err != nil {
+		return err
+	}
+	d, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	if filepath.Dir(d) != root || filepath.Base(d) == "." || filepath.Base(d) == ".." {
+		return errors.New("not a session folder: " + dir)
+	}
+	if st, err := os.Lstat(d); err != nil || !st.IsDir() { // a link is not followed
+		return errors.New("no such session: " + filepath.Base(d))
+	}
+	if _, err := os.Stat(filepath.Join(d, "info.json")); err != nil {
+		return errors.New("not a session folder: " + filepath.Base(d))
+	}
+	return os.RemoveAll(d)
+}

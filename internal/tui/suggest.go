@@ -20,6 +20,8 @@ var commands = []command{
 	{"/model", "[provider/model]", "pick or switch the model (same API type)"},
 	{"/resume", "[N]", "pick or continue an earlier session in this folder"},
 	{"/fork", "", "go on in a copy of this session"},
+	{"/rename", "<title>", "give this session a new title"},
+	{"/delete", "", "delete an earlier session of this folder"},
 	{"/undo", "", "take back the last turn's file changes"},
 	{"/rewind", "", "go back to an earlier message (also: esc esc)"},
 	{"/skills", "", "list the skills you can run as /name"},

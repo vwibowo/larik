@@ -101,3 +101,59 @@ func TestForkCopiesAndLeavesTheOriginalAlone(t *testing.T) {
 		t.Fatal("the original changed")
 	}
 }
+
+func TestRenameKeepsTheTimeAndDeleteIsFenced(t *testing.T) {
+	home := t.TempDir()
+	dir, err := NewDir(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := Open(dir)
+	s.Info.Title = "old"
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	before := List(home)[0].Info.Updated
+	if err := Rename(dir, "  new   title \n"); err != nil {
+		t.Fatal(err)
+	}
+	got := List(home)[0]
+	if got.Info.Title != "new title" || !got.Info.Updated.Equal(before) {
+		t.Fatalf("%+v", got.Info)
+	}
+	if Rename(dir, "   ") == nil {
+		t.Fatal("an empty title must be refused")
+	}
+	other := t.TempDir() // not under home/sessions
+	os.WriteFile(filepath.Join(other, "info.json"), []byte("{}"), 0o644)
+	for _, bad := range []string{other, home, filepath.Join(home, "sessions"), filepath.Join(dir, "outputs"), filepath.Join(dir, "..")} {
+		if Delete(home, bad) == nil {
+			t.Fatalf("Delete must refuse %s", bad)
+		}
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatal("a refused delete removed something")
+	}
+	if err := Delete(home, dir); err != nil {
+		t.Fatal(err)
+	}
+	if len(List(home)) != 0 {
+		t.Fatal("still listed")
+	}
+}
+
+func TestSetTitleWorksBeforeTheFirstSave(t *testing.T) {
+	home := t.TempDir()
+	dir, _ := NewDir(home)
+	s, _ := Open(dir) // no info.json yet
+	if err := s.SetTitle("  first   name "); err != nil {
+		t.Fatal(err)
+	}
+	if l := List(home); len(l) != 1 || l[0].Info.Title != "first name" {
+		t.Fatalf("%+v", l)
+	}
+	s.Info.Title = "" // as if a turn had set none; Submit only fills an empty title
+	if err := s.SetTitle("second"); err != nil || s.Info.Title != "second" {
+		t.Fatal(err)
+	}
+}
