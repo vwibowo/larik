@@ -1,0 +1,66 @@
+// Package config holds larik-rook's settings: ~/.larik-rook/config.json over built-in defaults.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+)
+
+// Config mirrors FreeHand's DEFAULT_CONFIG. Zero pointers mean "unlimited" or "unset".
+type Config struct {
+	Model              string         `json:"model"`
+	Provider           string         `json:"provider"` // catwalk provider id, e.g. openai, anthropic
+	APIType            string         `json:"api_type"` // responses | completions | messages
+	APIBase            string         `json:"api_base"`
+	APIKeyEnv          string         `json:"api_key_env"`
+	Auth               string         `json:"auth"` // auto | chatgpt | api_key | none
+	Stream             bool           `json:"stream"`
+	ReasoningEffort    string         `json:"reasoning_effort"`
+	MaxOutputTokens    *int           `json:"max_output_tokens"`
+	Workdir            string         `json:"workdir"`
+	BashTimeoutS       int            `json:"bash_timeout_s"`
+	ToolOutputMaxChars int            `json:"tool_output_max_chars"`
+	StatusLine         bool           `json:"status_line"`
+	MaxTurns           int            `json:"max_turns"`
+	MaxCostUSD         *float64       `json:"max_cost_usd"`
+	ContextWindow      *int           `json:"context_window"`
+	RequestExtra       map[string]any `json:"request_extra"`
+	RequestMaxRetries  int            `json:"request_max_retries"`
+}
+
+// Default returns the built-in settings.
+func Default() Config {
+	return Config{
+		Model: "gpt-5", Provider: "openai", APIType: "responses", APIBase: "https://api.openai.com/v1",
+		APIKeyEnv: "OPENAI_API_KEY", Auth: "auto", Stream: true, ReasoningEffort: "high",
+		BashTimeoutS: 120, ToolOutputMaxChars: 40000, StatusLine: true, MaxTurns: 1000, RequestMaxRetries: 4,
+	}
+}
+
+// Home is the state directory: $LARIK_ROOK_HOME or ~/.larik-rook.
+func Home() string {
+	if h := os.Getenv("LARIK_ROOK_HOME"); h != "" {
+		return h
+	}
+	u, err := os.UserHomeDir()
+	if err != nil {
+		return ".larik-rook"
+	}
+	return filepath.Join(u, ".larik-rook")
+}
+
+// Load reads config.json from home over the defaults; a missing file is not an error.
+func Load(home string) (Config, error) {
+	cfg := Default()
+	b, err := os.ReadFile(filepath.Join(home, "config.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return cfg, nil
+	}
+	if err != nil {
+		return cfg, err
+	}
+	// Unmarshal onto the defaults so keys absent from the file keep their default.
+	return cfg, json.Unmarshal(b, &cfg)
+}

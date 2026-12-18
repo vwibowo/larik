@@ -1,0 +1,57 @@
+package provider
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/openai/openai-go/v4/option"
+)
+
+const completed = `{"type":"response.completed","sequence_number":3,"response":{"id":"r","status":"completed",` +
+	`"output":[{"type":"function_call","call_id":"c1","name":"bash","arguments":"{\"command\":\"ls\"}"},` +
+	`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],` +
+	`"usage":{"input_tokens":120,"output_tokens":7,"input_tokens_details":{"cached_tokens":100}}}}`
+
+func TestResponsesSend(t *testing.T) {
+	var gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b := make([]byte, 1<<16)
+		n, _ := r.Body.Read(b)
+		gotBody = string(b[:n])
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\"," +
+			"\"delta\":\"o\",\"sequence_number\":1}\n\nevent: response.completed\ndata: " + completed + "\n\n"))
+	}))
+	defer srv.Close()
+	p := NewResponses(srv.URL, "k", "m", option.WithUnsafeAllowHTTP())
+	var streamed string
+	resp, err := p.Send(context.Background(), Request{Instructions: "i", Items: []Item{p.User("hi")}, SessionID: "s"},
+		func(s string) { streamed += s })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Calls) != 1 || resp.Calls[0].Name != "bash" || resp.Reply != "ok" || streamed != "o" ||
+		resp.Usage.Input != 120 || resp.Usage.Cached != 100 || len(resp.Items) != 2 {
+		t.Fatalf("%+v streamed=%q", resp, streamed)
+	}
+	if !strings.Contains(gotBody, `"prompt_cache_key":"s"`) || !strings.Contains(gotBody, `"input_text"`) {
+		t.Fatal(gotBody)
+	}
+}
+
+func TestResponsesHTTPError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(400)
+		_, _ = w.Write([]byte(`{"error":{"message":"bad"}}`))
+	}))
+	defer srv.Close()
+	p := NewResponses(srv.URL, "k", "m", option.WithUnsafeAllowHTTP())
+	_, err := p.Send(context.Background(), Request{}, nil)
+	pe, ok := err.(*Error)
+	if !ok || pe.Status != 400 || !strings.Contains(pe.Body, "bad") {
+		t.Fatalf("%T %v", err, err)
+	}
+}

@@ -1,0 +1,191 @@
+// Package agent is the loop: send the transcript, run the bash calls, append results and the meter line.
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"larik-rook/internal/config"
+	"larik-rook/internal/provider"
+	"larik-rook/internal/session"
+)
+
+// Prices are USD per million tokens.
+type Prices struct{ In, Cached, Out float64 }
+
+// Events lets a UI watch the loop. Any field may be nil.
+type Events struct {
+	Text       func(string)
+	ToolStart  func(cmd, description string)
+	ToolEnd    func(result string)
+	Status     func(line string)
+	Transcript func(note string)
+}
+
+// Agent runs turns against one provider.
+type Agent struct {
+	Cfg     config.Config
+	Prov    provider.Provider
+	Sess    *session.Session
+	Prompt  string
+	Prices  *Prices
+	Ev      Events
+	notes   []string
+	pending []string
+	tool    provider.Tool
+	User    string
+}
+
+// New builds an agent with the bash tool.
+func New(cfg config.Config, p provider.Provider, s *session.Session, prompt string) *Agent {
+	n, d, params := BashSpec("you")
+	return &Agent{Cfg: cfg, Prov: p, Sess: s, Prompt: prompt, tool: provider.Tool{Name: n, Description: d, Parameters: params}}
+}
+
+// Steer queues a user message to be delivered before the next model call.
+func (a *Agent) Steer(text string) { a.pending = append(a.pending, text) }
+
+// StatusLine is the meter the model sees after every turn.
+func (a *Agent) StatusLine() string {
+	m := a.Sess.Meta
+	cost := ""
+	if m.CostKnown && a.Prices != nil {
+		cost = fmt.Sprintf(" | $%.2f", m.CostUSD)
+	}
+	win := ""
+	if a.Cfg.ContextWindow != nil {
+		win = fmt.Sprintf(" / %s", comma(*a.Cfg.ContextWindow))
+	}
+	return fmt.Sprintf("[harness] turn %d | context %s%s tokens | total in %s (cached %s) out %s%s | %.1f min elapsed",
+		m.Turn, comma(m.LastContext), win, comma(m.InputTokens), comma(m.CachedTokens), comma(m.OutputTokens), cost,
+		time.Since(m.T0).Minutes())
+}
+
+// Submit appends the user's message and runs turns until the model replies without a tool call.
+// It returns the final reply.
+func (a *Agent) Submit(ctx context.Context, text string) (string, error) {
+	a.Sess.Items = append(a.Sess.Items, a.Prov.User(text))
+	start := a.Sess.Meta.Turn
+	for {
+		if a.Cfg.MaxTurns > 0 && a.Sess.Meta.Turn-start >= a.Cfg.MaxTurns {
+			return "", fmt.Errorf("max_turns=%d reached", a.Cfg.MaxTurns)
+		}
+		if mc := a.Cfg.MaxCostUSD; mc != nil && a.Sess.Meta.CostUSD >= *mc {
+			return "", fmt.Errorf("max_cost_usd=%g reached", *mc)
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if ok, note := a.Sess.AdoptEdit(); note != "" {
+			a.notes = append(a.notes, note)
+			_ = ok
+		}
+		for _, p := range a.pending {
+			a.Sess.Items = append(a.Sess.Items, a.Prov.User(p))
+		}
+		a.pending = nil
+		a.flushNotes()
+		a.Sess.Meta.Turn++
+		resp, err := a.Prov.Send(ctx, provider.Request{Instructions: a.Prompt, Items: a.Sess.Items,
+			Tools: []provider.Tool{a.tool}}, a.Ev.Text)
+		if err != nil {
+			var pe *provider.Error
+			// A 400 after a model edit means the edit was invalid: restore the last accepted transcript.
+			if errors.As(err, &pe) && pe.Status == 400 && a.Sess.Meta.Edits > 0 && a.Sess.RestoreGood() == nil {
+				a.notes = append(a.notes, "[harness] the API rejected your edited transcript; the last accepted one was restored. Error: "+pe.Body)
+				continue
+			}
+			return "", err
+		}
+		a.account(resp.Usage)
+		a.Sess.Items = append(a.Sess.Items, resp.Items...)
+		for k, c := range resp.Calls {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			result := a.runCall(ctx, k+1, c)
+			a.Sess.Items = append(a.Sess.Items, a.Prov.ToolResult(c.ID, result))
+		}
+		if ok, note := a.Sess.AdoptEdit(); ok { // edited through bash during this turn
+			a.notes = append(a.notes, note)
+		}
+		a.flushNotes()
+		if a.Cfg.StatusLine {
+			a.Sess.Items = append(a.Sess.Items, a.Prov.User(a.StatusLine()))
+			if a.Ev.Status != nil {
+				a.Ev.Status(a.StatusLine())
+			}
+		}
+		if err := a.Sess.Save(); err != nil {
+			return "", err
+		}
+		_ = a.Sess.MarkGood()
+		if len(resp.Calls) == 0 && !resp.Incomplete {
+			return resp.Reply, nil
+		}
+	}
+}
+
+func (a *Agent) runCall(ctx context.Context, k int, c provider.Call) string {
+	if c.Name != "bash" {
+		return "unknown tool " + c.Name
+	}
+	var args struct {
+		Command     string   `json:"command"`
+		TimeoutS    *float64 `json:"timeout_s"`
+		Description string   `json:"description"`
+	}
+	if err := json.Unmarshal([]byte(c.Arguments), &args); err != nil {
+		return fmt.Sprintf("bash: arguments are not valid JSON (%v)", err)
+	}
+	timeout := a.Cfg.BashTimeoutS
+	if args.TimeoutS != nil {
+		timeout = int(*args.TimeoutS)
+	}
+	if timeout < 1 || timeout > 86400 {
+		return fmt.Sprintf("bash: timeout_s must be between 1 and 86400 seconds, got %d; the command was not run", timeout)
+	}
+	if a.Ev.ToolStart != nil {
+		a.Ev.ToolStart(args.Command, args.Description)
+	}
+	a.Sess.Meta.BashCalls++
+	out, err := RunBash(ctx, args.Command, a.Cfg.Workdir, a.Sess.OutPath(k), time.Duration(timeout)*time.Second,
+		a.Cfg.ToolOutputMaxChars)
+	if err != nil {
+		out = fmt.Sprintf("bash: the tool call failed (%v)", err)
+	}
+	if a.Ev.ToolEnd != nil {
+		a.Ev.ToolEnd(out)
+	}
+	return out
+}
+
+func (a *Agent) account(u provider.Usage) {
+	m := &a.Sess.Meta
+	m.InputTokens += u.Input
+	m.CachedTokens += u.Cached
+	m.OutputTokens += u.Output
+	m.LastContext = u.Input
+	if a.Prices != nil {
+		m.CostUSD += (float64(u.Input-u.Cached)*a.Prices.In + float64(u.Cached)*a.Prices.Cached +
+			float64(u.Output)*a.Prices.Out) / 1e6
+	}
+}
+
+func (a *Agent) flushNotes() {
+	for _, n := range a.notes {
+		a.Sess.Items = append(a.Sess.Items, a.Prov.User(n))
+	}
+	a.notes = nil
+}
+
+func comma(n int) string {
+	s := fmt.Sprint(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}

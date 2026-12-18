@@ -1,0 +1,147 @@
+package provider
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	openai "github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/responses"
+)
+
+// Responses speaks the OpenAI Responses API through openai-go. The request body is built as raw JSON so
+// transcript items go out exactly as stored, which is what lets the model edit transcript.json.
+type Responses struct {
+	Client          openai.Client
+	Model           string
+	ReasoningEffort string
+	MaxOutputTokens *int
+	Extra           map[string]any
+}
+
+// NewResponses builds a provider for baseURL; token is a bearer token (API key or ChatGPT access token).
+func NewResponses(baseURL, token, model string, extra ...option.RequestOption) *Responses {
+	opts := append([]option.RequestOption{option.WithBaseURL(baseURL), option.WithAPIKey(token)}, extra...)
+	return &Responses{Client: openai.NewClient(opts...), Model: model}
+}
+
+func (p *Responses) User(text string) Item {
+	b, _ := json.Marshal(map[string]any{"type": "message", "role": "user",
+		"content": []map[string]string{{"type": "input_text", "text": text}}})
+	return b
+}
+
+func (p *Responses) ToolResult(callID, text string) Item {
+	b, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": callID, "output": text})
+	return b
+}
+
+func (p *Responses) body(req Request) ([]byte, error) {
+	tools := make([]map[string]any, 0, len(req.Tools))
+	for _, t := range req.Tools {
+		tools = append(tools, map[string]any{"type": "function", "name": t.Name, "description": t.Description,
+			"parameters": t.Parameters})
+	}
+	body := map[string]any{"model": p.Model, "instructions": req.Instructions, "input": req.Items, "tools": tools,
+		"stream": true, "store": false, "parallel_tool_calls": true,
+		// Encrypted reasoning carries the model's chain of thought across stateless turns.
+		"include": []string{"reasoning.encrypted_content"}}
+	if req.SessionID != "" {
+		body["prompt_cache_key"] = req.SessionID
+	}
+	if p.ReasoningEffort != "" {
+		body["reasoning"] = map[string]any{"effort": p.ReasoningEffort}
+	}
+	if p.MaxOutputTokens != nil {
+		body["max_output_tokens"] = *p.MaxOutputTokens
+	}
+	for k, v := range p.Extra {
+		body[k] = v
+	}
+	return json.Marshal(body)
+}
+
+func (p *Responses) Send(ctx context.Context, req Request, onText func(string)) (*Response, error) {
+	b, err := p.body(req)
+	if err != nil {
+		return nil, err
+	}
+	stream := p.Client.Responses.NewStreaming(ctx, responses.ResponseNewParams{},
+		option.WithRequestBody("application/json", b))
+	defer stream.Close()
+	var final string
+	for stream.Next() {
+		ev := stream.Current()
+		switch ev.Type {
+		case "response.output_text.delta":
+			if onText != nil {
+				onText(ev.Delta)
+			}
+		case "response.completed", "response.incomplete":
+			final = ev.Response.RawJSON()
+		case "response.failed", "error":
+			return nil, &Error{Status: 200, Body: ev.RawJSON()}
+		}
+	}
+	if err := stream.Err(); err != nil {
+		var ae *openai.Error
+		if errors.As(err, &ae) {
+			return nil, &Error{Status: ae.StatusCode, Body: ae.RawJSON()}
+		}
+		return nil, err
+	}
+	if final == "" {
+		return nil, errors.New("the stream ended without a completed response")
+	}
+	return digestResponses(final)
+}
+
+// digestResponses turns a completed response into transcript items, calls and the reply text.
+func digestResponses(raw string) (*Response, error) {
+	var r struct {
+		Status string            `json:"status"`
+		Output []json.RawMessage `json:"output"`
+		Usage  struct {
+			Input   int `json:"input_tokens"`
+			Output  int `json:"output_tokens"`
+			Details struct {
+				Cached int `json:"cached_tokens"`
+			} `json:"input_tokens_details"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal([]byte(raw), &r); err != nil {
+		return nil, err
+	}
+	out := &Response{Items: r.Output, Incomplete: r.Status == "incomplete",
+		Usage: Usage{Input: r.Usage.Input, Cached: r.Usage.Details.Cached, Output: r.Usage.Output}}
+	var reply strings.Builder
+	for _, it := range r.Output {
+		var h struct {
+			Type      string `json:"type"`
+			CallID    string `json:"call_id"`
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+			Content   []struct {
+				Type, Text, Refusal string
+			} `json:"content"`
+		}
+		if json.Unmarshal(it, &h) != nil {
+			continue
+		}
+		switch h.Type {
+		case "function_call":
+			out.Calls = append(out.Calls, Call{ID: h.CallID, Name: h.Name, Arguments: h.Arguments})
+		case "message":
+			for _, c := range h.Content {
+				if c.Type == "refusal" {
+					out.Refusal = c.Refusal
+				}
+				reply.WriteString(c.Text)
+			}
+		}
+	}
+	out.Reply = reply.String()
+	return out, nil
+}

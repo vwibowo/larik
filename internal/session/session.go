@@ -1,0 +1,144 @@
+// Package session persists one conversation: transcript.json (which the model may edit), meta.json, outputs/.
+package session
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"time"
+
+	"larik-rook/internal/provider"
+)
+
+// Meta is the running meter.
+type Meta struct {
+	Turn         int       `json:"turn"`
+	InputTokens  int       `json:"input_tokens"`
+	CachedTokens int       `json:"cached_tokens"`
+	OutputTokens int       `json:"output_tokens"`
+	LastContext  int       `json:"last_context_tokens"`
+	CostUSD      float64   `json:"cost_usd"`
+	CostKnown    bool      `json:"cost_known"`
+	T0           time.Time `json:"t0"`
+	BashCalls    int       `json:"bash_calls"`
+	Edits        int       `json:"transcript_edits"`
+}
+
+// Session owns the files under Dir.
+type Session struct {
+	Dir      string
+	Items    []provider.Item
+	Meta     Meta
+	sha      [32]byte
+	savedLen int
+}
+
+// Open loads or creates the session in dir.
+func Open(dir string) (*Session, error) {
+	s := &Session{Dir: dir}
+	if err := os.MkdirAll(filepath.Join(dir, "outputs"), 0o755); err != nil {
+		return nil, err
+	}
+	s.Meta = Meta{T0: time.Now(), CostKnown: true}
+	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
+		if err := json.Unmarshal(b, &s.Meta); err != nil {
+			return nil, err
+		}
+	}
+	if b, err := os.ReadFile(s.transcriptPath()); err == nil {
+		var doc struct {
+			Items []provider.Item `json:"items"`
+		}
+		if err := json.Unmarshal(b, &doc); err != nil {
+			return nil, err
+		}
+		s.Items, s.sha, s.savedLen = doc.Items, sha256.Sum256(b), len(doc.Items)
+	}
+	return s, nil
+}
+
+func (s *Session) transcriptPath() string { return filepath.Join(s.Dir, "transcript.json") }
+
+// OutPath is where bash output of call k in the current turn goes.
+func (s *Session) OutPath(k int) string {
+	return filepath.Join(s.Dir, "outputs", "t"+pad(s.Meta.Turn)+"_c"+pad1(k)+".txt")
+}
+
+// Save writes transcript.json atomically, keeping the previous accepted copy as transcript.last_good.json.
+func (s *Session) Save() error {
+	b, err := json.MarshalIndent(map[string]any{"items": s.Items}, "", " ")
+	if err != nil {
+		return err
+	}
+	if err := atomicWrite(s.transcriptPath(), b); err != nil {
+		return err
+	}
+	s.sha, s.savedLen = sha256.Sum256(b), len(s.Items)
+	m, _ := json.Marshal(s.Meta)
+	return atomicWrite(filepath.Join(s.Dir, "meta.json"), m)
+}
+
+// MarkGood records the current transcript as one the API accepted, for revert after a bad edit.
+func (s *Session) MarkGood() error {
+	b, err := os.ReadFile(s.transcriptPath())
+	if err != nil {
+		return err
+	}
+	return atomicWrite(filepath.Join(s.Dir, "transcript.last_good.json"), b)
+}
+
+// AdoptEdit loads transcript.json if the model changed it since the last Save. Items appended after the last
+// Save (this turn's output, when the edit happened mid-turn) are kept after the edited ones.
+// It reports whether an edit was adopted, and a harness note for the model.
+func (s *Session) AdoptEdit() (adopted bool, note string) {
+	b, err := os.ReadFile(s.transcriptPath())
+	if err != nil || sha256.Sum256(b) == s.sha {
+		return false, ""
+	}
+	var doc struct {
+		Items []provider.Item `json:"items"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		s.sha = sha256.Sum256(b)
+		return false, "[harness] transcript.json was edited but could not be loaded (" + err.Error() +
+			"); the previous transcript is used."
+	}
+	tail := append([]provider.Item(nil), s.Items[min(s.savedLen, len(s.Items)):]...)
+	before := s.savedLen
+	s.Items = append(doc.Items, tail...)
+	s.sha = sha256.Sum256(b)
+	s.Meta.Edits++
+	return true, "[harness] loaded your edited transcript.json (" + itoa(before) + " -> " + itoa(len(doc.Items)) + " items)."
+}
+
+// RestoreGood reverts to transcript.last_good.json.
+func (s *Session) RestoreGood() error {
+	b, err := os.ReadFile(filepath.Join(s.Dir, "transcript.last_good.json"))
+	if err != nil {
+		return errors.New("no accepted transcript to restore")
+	}
+	var doc struct {
+		Items []provider.Item `json:"items"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return err
+	}
+	s.Items = doc.Items
+	return s.Save()
+}
+
+func atomicWrite(path string, b []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
+func pad(n int) string {
+	return string([]byte{byte('0' + n/100%10), byte('0' + n/10%10), byte('0' + n%10)})
+}
+func pad1(n int) string { return itoa(n) }

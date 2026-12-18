@@ -1,0 +1,64 @@
+// Package provider adapts model APIs to the agent loop. Transcript items stay in each API's native JSON
+// so the model can edit transcript.json and the API accepts the result unchanged.
+package provider
+
+import (
+	"context"
+	"encoding/json"
+)
+
+// Item is one native transcript entry.
+type Item = json.RawMessage
+
+// Call is a tool call the model made.
+type Call struct {
+	ID        string
+	Name      string
+	Arguments string
+}
+
+// Usage is the token accounting of one request.
+type Usage struct {
+	Input, Cached, CacheWrite, Output int
+}
+
+// Request is everything one model call needs.
+type Request struct {
+	Instructions string
+	Items        []Item
+	Tools        []Tool
+	SessionID    string // prompt-cache routing key
+}
+
+// Tool is a function tool spec; Parameters is a JSON schema.
+type Tool struct {
+	Name, Description string
+	Parameters        map[string]any
+}
+
+// Response is the digested result of one model call.
+type Response struct {
+	Items      []Item // to append to the transcript
+	Calls      []Call
+	Reply      string
+	Usage      Usage
+	Incomplete bool   // cut off, e.g. by the output limit
+	Refusal    string // non-empty when the model refused
+}
+
+// Provider speaks one API format.
+type Provider interface {
+	Send(ctx context.Context, req Request, onText func(string)) (*Response, error)
+	User(text string) Item
+	ToolResult(callID, text string) Item
+}
+
+// Error is an HTTP-level failure with the body the API returned.
+type Error struct {
+	Status int
+	Body   string
+}
+
+func (e *Error) Error() string { return "model API error " + itoa(e.Status) + ": " + e.Body }
+
+func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
