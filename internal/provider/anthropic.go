@@ -1,0 +1,201 @@
+package provider
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	anthropic "github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/option"
+)
+
+// Anthropic speaks the Messages API. Items are messages in native JSON; consecutive user items (a tool result
+// followed by the meter line) are merged by the API, so the transcript can stay a flat list.
+type Anthropic struct {
+	Client    anthropic.Client
+	Model     string
+	MaxTokens int
+	Extra     map[string]any // e.g. {"thinking": {...}}
+}
+
+// NewAnthropic builds a provider for baseURL (default api.anthropic.com).
+func NewAnthropic(baseURL, key, model string, opts ...option.RequestOption) *Anthropic {
+	all := []option.RequestOption{option.WithAPIKey(key)}
+	if baseURL != "" {
+		all = append(all, option.WithBaseURL(baseURL))
+	}
+	return &Anthropic{Client: anthropic.NewClient(append(all, opts...)...), Model: model, MaxTokens: 32000}
+}
+
+func (p *Anthropic) User(text string) Item {
+	b, _ := json.Marshal(map[string]any{"role": "user", "content": []map[string]any{{"type": "text", "text": text}}})
+	return b
+}
+
+func (p *Anthropic) ToolResult(callID, text string) Item {
+	b, _ := json.Marshal(map[string]any{"role": "user", "content": []map[string]any{
+		{"type": "tool_result", "tool_use_id": callID, "content": text}}})
+	return b
+}
+
+// withCache marks the last content block of the last message as a cache breakpoint, on a copy.
+func withCache(items []Item) []Item {
+	out := append([]Item(nil), items...)
+	if len(out) == 0 {
+		return out
+	}
+	var m struct {
+		Role    string           `json:"role"`
+		Content []map[string]any `json:"content"`
+	}
+	if json.Unmarshal(out[len(out)-1], &m) != nil || len(m.Content) == 0 {
+		return out
+	}
+	m.Content[len(m.Content)-1]["cache_control"] = map[string]any{"type": "ephemeral"}
+	if b, err := json.Marshal(m); err == nil {
+		out[len(out)-1] = b
+	}
+	return out
+}
+
+func (p *Anthropic) body(req Request) ([]byte, error) {
+	tools := make([]map[string]any, 0, len(req.Tools))
+	for _, t := range req.Tools {
+		tools = append(tools, map[string]any{"name": t.Name, "description": t.Description, "input_schema": t.Parameters})
+	}
+	body := map[string]any{"model": p.Model, "max_tokens": p.MaxTokens, "stream": true, "tools": tools,
+		"system":   []map[string]any{{"type": "text", "text": req.Instructions, "cache_control": map[string]any{"type": "ephemeral"}}},
+		"messages": withCache(req.Items)}
+	for k, v := range p.Extra {
+		body[k] = v
+	}
+	return json.Marshal(body)
+}
+
+type anthUsage struct {
+	Input, Output, CacheRead, CacheWrite int
+}
+
+func (p *Anthropic) Send(ctx context.Context, req Request, onText func(string)) (*Response, error) {
+	b, err := p.body(req)
+	if err != nil {
+		return nil, err
+	}
+	stream := p.Client.Messages.NewStreaming(ctx, anthropic.MessageNewParams{},
+		option.WithRequestBody("application/json", b))
+	defer stream.Close()
+	var blocks []map[string]any
+	partial := map[int]*strings.Builder{} // tool_use input JSON arrives in pieces
+	var u anthUsage
+	stop := ""
+	for stream.Next() {
+		var ev struct {
+			Type       string `json:"type"`
+			Index      int    `json:"index"`
+			RawMessage struct {
+				Usage struct {
+					Input  int `json:"input_tokens"`
+					Output int `json:"output_tokens"`
+					Read   int `json:"cache_read_input_tokens"`
+					Write  int `json:"cache_creation_input_tokens"`
+				} `json:"usage"`
+			} `json:"message"`
+			Block map[string]any `json:"content_block"`
+			Delta struct {
+				Type        string `json:"type"`
+				Text        string `json:"text"`
+				PartialJSON string `json:"partial_json"`
+				Thinking    string `json:"thinking"`
+				Signature   string `json:"signature"`
+				StopReason  string `json:"stop_reason"`
+			} `json:"delta"`
+			Usage struct {
+				Output int `json:"output_tokens"`
+			} `json:"usage"`
+		}
+		if json.Unmarshal([]byte(stream.Current().RawJSON()), &ev) != nil {
+			continue
+		}
+		switch ev.Type {
+		case "message_start":
+			mu := ev.RawMessage.Usage
+			u = anthUsage{Input: mu.Input, Output: mu.Output, CacheRead: mu.Read, CacheWrite: mu.Write}
+		case "content_block_start":
+			for len(blocks) <= ev.Index {
+				blocks = append(blocks, nil)
+			}
+			blocks[ev.Index] = ev.Block
+			if ev.Block["type"] == "tool_use" {
+				partial[ev.Index] = &strings.Builder{}
+			}
+		case "content_block_delta":
+			if ev.Index >= len(blocks) || blocks[ev.Index] == nil {
+				continue
+			}
+			bl := blocks[ev.Index]
+			switch ev.Delta.Type {
+			case "text_delta":
+				s, _ := bl["text"].(string)
+				bl["text"] = s + ev.Delta.Text
+				if onText != nil {
+					onText(ev.Delta.Text)
+				}
+			case "input_json_delta":
+				partial[ev.Index].WriteString(ev.Delta.PartialJSON)
+			case "thinking_delta":
+				s, _ := bl["thinking"].(string)
+				bl["thinking"] = s + ev.Delta.Thinking
+			case "signature_delta":
+				bl["signature"] = ev.Delta.Signature
+			}
+		case "message_delta":
+			stop = ev.Delta.StopReason
+			u.Output = ev.Usage.Output
+		}
+	}
+	if err := stream.Err(); err != nil {
+		var ae *anthropic.Error
+		if errors.As(err, &ae) {
+			return nil, &Error{Status: ae.StatusCode, Body: ae.RawJSON()}
+		}
+		return nil, err
+	}
+	out := &Response{Incomplete: stop == "max_tokens", Refusal: map[bool]string{true: "refusal"}[stop == "refusal"]}
+	var reply strings.Builder
+	for i, bl := range blocks {
+		if bl == nil {
+			continue
+		}
+		switch bl["type"] {
+		case "tool_use":
+			args := strings.TrimSpace(partial[i].String())
+			if args == "" {
+				args = "{}"
+			}
+			var in any
+			if json.Unmarshal([]byte(args), &in) != nil {
+				in = map[string]any{}
+			}
+			bl["input"] = in
+			id, _ := bl["id"].(string)
+			name, _ := bl["name"].(string)
+			out.Calls = append(out.Calls, Call{ID: id, Name: name, Arguments: args})
+		case "text":
+			s, _ := bl["text"].(string)
+			reply.WriteString(s)
+		}
+	}
+	out.Reply = reply.String()
+	kept := blocks[:0]
+	for _, bl := range blocks {
+		if bl != nil {
+			kept = append(kept, bl)
+		}
+	}
+	raw, _ := json.Marshal(map[string]any{"role": "assistant", "content": kept})
+	out.Items = []Item{raw}
+	// Anthropic reports the uncached remainder as input_tokens: the context is the sum of all three.
+	out.Usage = Usage{Input: u.Input + u.CacheRead + u.CacheWrite, Cached: u.CacheRead, CacheWrite: u.CacheWrite, Output: u.Output}
+	return out, nil
+}

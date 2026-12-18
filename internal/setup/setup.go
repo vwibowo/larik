@@ -1,0 +1,111 @@
+// Package setup turns config + catalog + credentials into a ready provider.
+package setup
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"charm.land/catwalk/v3/pkg/catwalk"
+	"github.com/anthropics/anthropic-sdk-go/option"
+	oaopt "github.com/openai/openai-go/v4/option"
+
+	"larik-rook/internal/agent"
+	"larik-rook/internal/auth"
+	"larik-rook/internal/catalog"
+	"larik-rook/internal/config"
+	"larik-rook/internal/provider"
+)
+
+// Result is a provider plus what the agent needs to meter it.
+type Result struct {
+	Provider provider.Provider
+	Prices   *agent.Prices
+	Target   catalog.Target
+	Plan     bool // signed in with ChatGPT
+}
+
+// Build resolves cfg.Provider/cfg.Model. Credentials: the ChatGPT sign-in for OpenAI's own address when there is
+// one (auth auto|chatgpt), otherwise the key from the environment or auth.json.
+func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
+	if cfg.Model == "" {
+		for _, p := range catalog.Providers() {
+			if string(p.ID) == cfg.Provider {
+				cfg.Model = p.DefaultLargeModelID
+			}
+		}
+	}
+	t, err := catalog.Resolve(cfg.Provider, cfg.Model)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.APIBase != "" && cfg.APIBase != config.Default().APIBase {
+		t.BaseURL = cfg.APIBase // an explicit endpoint (gateway, proxy) wins over the catalog
+	}
+	if cfg.APIType != "" && cfg.APIType != config.Default().APIType {
+		t.APIType = catwalk.Type(cfg.APIType)
+	}
+	if cfg.ContextWindow == nil && t.Model.ContextWindow > 0 {
+		w := int(t.Model.ContextWindow)
+		cfg.ContextWindow = &w
+	}
+	keyEnv := t.KeyEnv
+	if cfg.APIKeyEnv != "" && cfg.APIKeyEnv != config.Default().APIKeyEnv {
+		keyEnv = cfg.APIKeyEnv
+	}
+	key := os.Getenv(keyEnv)
+	if key == "" {
+		key = store.APIKey(keyEnv)
+	}
+	plan := t.APIType == catwalk.TypeResponses && t.BaseURL == auth.Resource &&
+		(cfg.Auth == "chatgpt" || (cfg.Auth == "auto" && store.HasLogin() && key == ""))
+	if !plan && key == "" {
+		return nil, fmt.Errorf("no credentials for %s: run `larik-rook login`%s", t.ProviderName, keyHint(keyEnv))
+	}
+	r := &Result{Target: t, Plan: plan}
+	if in, cached, out := t.Prices(); in > 0 || out > 0 {
+		r.Prices = &agent.Prices{In: in, Cached: cached, Out: out}
+	}
+	extra := []oaopt.RequestOption{}
+	for k, v := range t.Headers {
+		extra = append(extra, oaopt.WithHeader(k, v))
+	}
+	switch t.APIType {
+	case catwalk.TypeResponses:
+		p := provider.NewResponses(t.BaseURL, key, t.Model.ID, extra...)
+		p.ReasoningEffort, p.MaxOutputTokens, p.Extra = cfg.ReasoningEffort, cfg.MaxOutputTokens, cfg.RequestExtra
+		if plan {
+			p.Plan, p.Token = true, func(ctx context.Context, force bool) (string, error) {
+				return store.AccessToken(ctx, force)
+			}
+		}
+		r.Provider = p
+	case catwalk.TypeCompletions:
+		p := provider.NewCompletions(t.BaseURL, key, t.Model.ID, extra...)
+		p.ReasoningEffort, p.MaxOutputTokens, p.Extra = cfg.ReasoningEffort, cfg.MaxOutputTokens, cfg.RequestExtra
+		r.Provider = p
+	case catwalk.TypeMessages:
+		var ao []option.RequestOption
+		for k, v := range t.Headers {
+			ao = append(ao, option.WithHeader(k, v))
+		}
+		p := provider.NewAnthropic(t.BaseURL, key, t.Model.ID, ao...)
+		if cfg.MaxOutputTokens != nil {
+			p.MaxTokens = *cfg.MaxOutputTokens
+		} else if t.Model.DefaultMaxTokens > 0 {
+			p.MaxTokens = int(min(t.Model.DefaultMaxTokens, 32000))
+		}
+		p.Extra = cfg.RequestExtra
+		r.Provider = p
+	default:
+		return nil, fmt.Errorf("unsupported API type %q", t.APIType)
+	}
+	return r, nil
+}
+
+func keyHint(env string) string {
+	if env == "" {
+		return ""
+	}
+	return " or set " + env
+}

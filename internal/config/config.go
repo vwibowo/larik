@@ -33,7 +33,7 @@ type Config struct {
 // Default returns the built-in settings.
 func Default() Config {
 	return Config{
-		Model: "gpt-5", Provider: "openai", APIType: "responses", APIBase: "https://api.openai.com/v1",
+		Model: "", Provider: "openai", APIType: "responses", APIBase: "https://api.openai.com/v1",
 		APIKeyEnv: "OPENAI_API_KEY", Auth: "auto", Stream: true, ReasoningEffort: "high",
 		BashTimeoutS: 120, ToolOutputMaxChars: 40000, StatusLine: true, MaxTurns: 1000, RequestMaxRetries: 4,
 	}
