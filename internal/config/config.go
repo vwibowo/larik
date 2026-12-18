@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"larik-rook/internal/mcp"
 )
 
 // Config mirrors FreeHand's DEFAULT_CONFIG. Zero pointers mean "unlimited" or "unset".
@@ -28,6 +30,8 @@ type Config struct {
 	ContextWindow      *int           `json:"context_window"`
 	RequestExtra       map[string]any `json:"request_extra"`
 	RequestMaxRetries  int            `json:"request_max_retries"`
+	// MCPServers are the person's own: they come from config.json only, never from a repository.
+	MCPServers map[string]mcp.Server `json:"mcp_servers"`
 }
 
 // Default returns the built-in settings.

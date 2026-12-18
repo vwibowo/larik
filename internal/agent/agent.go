@@ -52,7 +52,9 @@ type Agent struct {
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Snap, when set, checkpoints the files at the start of each Submit and records its end.
 	Snap Snapshotter
-	gate chan struct{} // closed once the turn's checkpoint is taken; commands wait for it
+	// FirstContext is added before the first message of a new session (which MCP servers exist, ...).
+	FirstContext string
+	gate         chan struct{} // closed once the turn's checkpoint is taken; commands wait for it
 }
 
 // New builds an agent with the bash tool.
@@ -129,6 +131,9 @@ func (a *Agent) Rebind(s *session.Session, prompt string, snap Snapshotter) {
 }
 
 func (a *Agent) submit(ctx context.Context, text string) (string, error) {
+	if len(a.Sess.Items) == 0 && a.FirstContext != "" {
+		a.Sess.Items = append(a.Sess.Items, a.Prov.User(a.FirstContext))
+	}
 	a.Sess.Items = append(a.Sess.Items, a.Prov.User(text))
 	start := a.Sess.Meta.Turn
 	empty := 0
