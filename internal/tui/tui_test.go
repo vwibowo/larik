@@ -226,8 +226,8 @@ func TestHistoryBrowsingKeepsTheDraft(t *testing.T) {
 }
 
 func TestEnterSendsAndShiftEnterAddsALine(t *testing.T) {
-	m, _, pr := newTestModel(t)
-	defer close(pr.release)
+	m, ch, pr := newTestModel(t)
+	defer func() { close(pr.release); waitFor[doneMsg](t, ch) }() // let the turn finish before the temp dir goes
 	m.ta.SetValue("one")
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift})
 	if m.ta.LineCount() != 2 || m.running {
@@ -244,8 +244,8 @@ func TestEnterSendsAndShiftEnterAddsALine(t *testing.T) {
 }
 
 func TestSentInputIsSavedToHistory(t *testing.T) {
-	m, _, pr := newTestModel(t)
-	defer close(pr.release)
+	m, ch, pr := newTestModel(t)
+	defer func() { close(pr.release); waitFor[doneMsg](t, ch) }()
 	var saved []string
 	m.opt.SaveHistory = func(s string) { saved = append(saved, s) }
 	typeEnter(m, "remember me")
