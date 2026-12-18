@@ -55,3 +55,39 @@ func TestResponsesHTTPError(t *testing.T) {
 		t.Fatalf("%T %v", err, err)
 	}
 }
+
+func TestResponsesRefreshesOn401(t *testing.T) {
+	var auths []string
+	var session string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auths = append(auths, r.Header.Get("Authorization"))
+		session = r.Header.Get("session_id")
+		if len(auths) == 1 {
+			w.WriteHeader(401)
+			_, _ = w.Write([]byte(`{"error":{"message":"expired"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: " + completed + "\n\n"))
+	}))
+	defer srv.Close()
+	p := NewResponses(srv.URL, "static", "m", option.WithUnsafeAllowHTTP())
+	p.Plan = true
+	mx := 5
+	p.MaxOutputTokens = &mx
+	p.Token = func(_ context.Context, force bool) (string, error) {
+		if force {
+			return "fresh", nil
+		}
+		return "old", nil
+	}
+	if _, err := p.Send(context.Background(), Request{SessionID: "sid"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(auths) != 2 || auths[0] != "Bearer old" || auths[1] != "Bearer fresh" || session != "sid" {
+		t.Fatalf("%v %q", auths, session)
+	}
+	if b, _ := p.body(Request{}); strings.Contains(string(b), "max_output_tokens") {
+		t.Fatal("plan route must not send max_output_tokens")
+	}
+}

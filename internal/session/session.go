@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/google/uuid"
+
 	"larik-rook/internal/provider"
 )
 
@@ -22,6 +24,7 @@ type Meta struct {
 	CostUSD      float64   `json:"cost_usd"`
 	CostKnown    bool      `json:"cost_known"`
 	T0           time.Time `json:"t0"`
+	SessionID    string    `json:"session_id"`
 	BashCalls    int       `json:"bash_calls"`
 	Edits        int       `json:"transcript_edits"`
 }
@@ -41,7 +44,7 @@ func Open(dir string) (*Session, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "outputs"), 0o755); err != nil {
 		return nil, err
 	}
-	s.Meta = Meta{T0: time.Now(), CostKnown: true}
+	s.Meta = Meta{T0: time.Now(), CostKnown: true, SessionID: uuid.NewString()}
 	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
 		if err := json.Unmarshal(b, &s.Meta); err != nil {
 			return nil, err

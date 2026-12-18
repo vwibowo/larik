@@ -90,7 +90,7 @@ func (a *Agent) Submit(ctx context.Context, text string) (string, error) {
 		a.flushNotes()
 		a.Sess.Meta.Turn++
 		resp, err := a.Prov.Send(ctx, provider.Request{Instructions: a.Prompt, Items: a.Sess.Items,
-			Tools: []provider.Tool{a.tool}}, a.Ev.Text)
+			Tools: []provider.Tool{a.tool}, SessionID: a.Sess.Meta.SessionID}, a.Ev.Text)
 		if err != nil {
 			var pe *provider.Error
 			// A 400 after a model edit means the edit was invalid: restore the last accepted transcript.

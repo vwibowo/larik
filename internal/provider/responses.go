@@ -19,6 +19,10 @@ type Responses struct {
 	ReasoningEffort string
 	MaxOutputTokens *int
 	Extra           map[string]any
+	// Token supplies the bearer per call (nil: the client's static key). force asks for a refresh after a 401.
+	Token func(ctx context.Context, force bool) (string, error)
+	// Plan marks the ChatGPT sign-in route: it rejects max_output_tokens.
+	Plan bool
 }
 
 // NewResponses builds a provider for baseURL; token is a bearer token (API key or ChatGPT access token).
@@ -54,7 +58,7 @@ func (p *Responses) body(req Request) ([]byte, error) {
 	if p.ReasoningEffort != "" {
 		body["reasoning"] = map[string]any{"effort": p.ReasoningEffort}
 	}
-	if p.MaxOutputTokens != nil {
+	if p.MaxOutputTokens != nil && !p.Plan {
 		body["max_output_tokens"] = *p.MaxOutputTokens
 	}
 	for k, v := range p.Extra {
@@ -63,13 +67,34 @@ func (p *Responses) body(req Request) ([]byte, error) {
 	return json.Marshal(body)
 }
 
+// Send calls the API; with a Token source, a 401 refreshes the credential once and retries.
 func (p *Responses) Send(ctx context.Context, req Request, onText func(string)) (*Response, error) {
+	resp, err := p.send(ctx, req, onText, false)
+	var pe *Error
+	if errors.As(err, &pe) && pe.Status == 401 && p.Token != nil {
+		return p.send(ctx, req, onText, true)
+	}
+	return resp, err
+}
+
+func (p *Responses) send(ctx context.Context, req Request, onText func(string), force bool) (*Response, error) {
 	b, err := p.body(req)
 	if err != nil {
 		return nil, err
 	}
-	stream := p.Client.Responses.NewStreaming(ctx, responses.ResponseNewParams{},
-		option.WithRequestBody("application/json", b))
+	opts := []option.RequestOption{option.WithRequestBody("application/json", b)}
+	if p.Token != nil {
+		tok, err := p.Token(ctx, force)
+		if err != nil {
+			return nil, err
+		}
+		opts = append(opts, option.WithAPIKey(tok))
+	}
+	if req.SessionID != "" {
+		// Without this header the plan route sent each call to a different prompt cache.
+		opts = append(opts, option.WithHeader("session_id", req.SessionID))
+	}
+	stream := p.Client.Responses.NewStreaming(ctx, responses.ResponseNewParams{}, opts...)
 	defer stream.Close()
 	var final string
 	for stream.Next() {
