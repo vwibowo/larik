@@ -171,3 +171,25 @@ func TestRevertsRejectedTranscriptEdit(t *testing.T) {
 		t.Fatalf("note=%v items=%d good=%d", sawNote, len(a.Sess.Items), good)
 	}
 }
+
+func TestInterruptLeavesPairedToolResults(t *testing.T) {
+	f := &fake{script: []*provider.Response{{
+		Items: []provider.Item{json.RawMessage(`{"role":"assistant"}`)},
+		Calls: []provider.Call{{ID: "a", Name: "bash", Arguments: `{"command":"sleep 30","description":"wait"}`},
+			{ID: "b", Name: "bash", Arguments: `{"command":"echo never","description":"x"}`}}}}}
+	a, _ := newAgent(t, f)
+	ctx, cancel := context.WithCancel(context.Background())
+	a.Ev.ToolStart = func(string, string) { go func() { time.Sleep(100 * time.Millisecond); cancel() }() }
+	if _, err := a.Submit(ctx, "go"); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	var results int
+	for _, it := range a.Sess.Items {
+		if strings.Contains(string(it), `"role":"tool"`) {
+			results++
+		}
+	}
+	if results != 2 {
+		t.Fatalf("want a result for both calls, got %d", results)
+	}
+}

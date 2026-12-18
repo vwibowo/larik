@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"larik-rook/internal/config"
@@ -37,6 +38,7 @@ type Agent struct {
 	Ev      Events
 	notes   []string
 	pending []string
+	mu      sync.Mutex // guards pending and Prov/Prices, which the UI touches from another goroutine
 	tool    provider.Tool
 	User    string
 	// Sleep replaces time-based waiting; tests set it to avoid real delays.
@@ -50,7 +52,18 @@ func New(cfg config.Config, p provider.Provider, s *session.Session, prompt stri
 }
 
 // Steer queues a user message to be delivered before the next model call.
-func (a *Agent) Steer(text string) { a.pending = append(a.pending, text) }
+func (a *Agent) Steer(text string) {
+	a.mu.Lock()
+	a.pending = append(a.pending, text)
+	a.mu.Unlock()
+}
+
+// Switch swaps the provider and prices between runs (the UI's /model).
+func (a *Agent) Switch(p provider.Provider, prices *Prices, window *int) {
+	a.mu.Lock()
+	a.Prov, a.Prices, a.Cfg.ContextWindow = p, prices, window
+	a.mu.Unlock()
+}
 
 // StatusLine is the meter the model sees after every turn.
 func (a *Agent) StatusLine() string {
@@ -88,10 +101,13 @@ func (a *Agent) Submit(ctx context.Context, text string) (string, error) {
 			a.notes = append(a.notes, note)
 			_ = ok
 		}
-		for _, p := range a.pending {
+		a.mu.Lock()
+		pending := a.pending
+		a.pending = nil
+		a.mu.Unlock()
+		for _, p := range pending {
 			a.Sess.Items = append(a.Sess.Items, a.Prov.User(p))
 		}
-		a.pending = nil
 		a.flushNotes()
 		a.Sess.Meta.Turn++
 		resp, err := a.call(ctx, provider.Request{Instructions: a.Prompt, Items: a.Sess.Items,
@@ -131,11 +147,19 @@ func (a *Agent) Submit(ctx context.Context, text string) (string, error) {
 		a.account(resp.Usage)
 		a.Sess.Items = append(a.Sess.Items, resp.Items...)
 		for k, c := range resp.Calls {
-			if err := ctx.Err(); err != nil {
-				return "", err
+			// Every call needs a result even when interrupted, or the API rejects the next request.
+			result := "[not run: the turn was interrupted]"
+			if ctx.Err() == nil {
+				result = a.runCall(ctx, k+1, c)
+				if ctx.Err() != nil {
+					result = "[interrupted]"
+				}
 			}
-			result := a.runCall(ctx, k+1, c)
 			a.Sess.Items = append(a.Sess.Items, a.Prov.ToolResult(c.ID, result))
+		}
+		if err := ctx.Err(); err != nil {
+			_ = a.Sess.Save()
+			return "", err
 		}
 		if ok, note := a.Sess.AdoptEdit(); ok { // edited through bash during this turn
 			a.notes = append(a.notes, note)
@@ -152,7 +176,12 @@ func (a *Agent) Submit(ctx context.Context, text string) (string, error) {
 		}
 		_ = a.Sess.MarkGood()
 		if len(resp.Calls) == 0 && !resp.Incomplete {
-			return resp.Reply, nil
+			a.mu.Lock()
+			queued := len(a.pending)
+			a.mu.Unlock()
+			if queued == 0 { // a message typed during the last call starts the next one instead of being lost
+				return resp.Reply, nil
+			}
 		}
 	}
 }
