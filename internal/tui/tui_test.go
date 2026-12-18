@@ -638,3 +638,15 @@ func TestDeleteAsksFirstAndKeepIsTheDefault(t *testing.T) {
 		t.Fatalf("deleted %v", deleted)
 	}
 }
+
+func TestAltEscFromTwoMergedEscapesOpensRewind(t *testing.T) {
+	m, ch, pr := newTestModel(t)
+	close(pr.release)
+	typeEnter(m, "only task")
+	waitFor[doneMsg](t, ch)
+	m.Update(doneMsg{})
+	press(m, tea.KeyPressMsg{Code: tea.KeyEscape, Mod: tea.ModAlt})
+	if m.pick == nil {
+		t.Fatal("alt+esc is two escapes that arrived together")
+	}
+}

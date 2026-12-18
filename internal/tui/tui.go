@@ -450,12 +450,13 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.add(kInfo, "press ctrl+c again to quit")
 		}
 		return nil
-	case "esc":
-		// esc on an empty input, twice quickly, goes back in the conversation; once only hints at it
+	case "esc", "alt+esc":
+		// esc on an empty input, twice quickly, goes back in the conversation; once only hints at it. Two escapes
+		// that arrive together reach the program as one alt+esc, which counts as both.
 		if m.running || m.ta.Value() != "" {
 			break
 		}
-		if time.Since(m.escAt) < 1500*time.Millisecond {
+		if msg.String() == "alt+esc" || time.Since(m.escAt) < 1500*time.Millisecond {
 			m.escAt = time.Time{}
 			return m.rewind()
 		}
