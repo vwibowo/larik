@@ -56,6 +56,9 @@ type Options struct {
 	// Models lists what /model can switch to (same API type); Fork copies the session and moves into the copy.
 	Models func() []Choice
 	Fork   func() error
+	// Untrusted says what project files were found but not loaded (empty when none); it is asked again after /trust,
+	// and shown in the footer for as long as it is non-empty, since the startup hint scrolls away.
+	Untrusted func() string
 	// Skills lists the skills the person can invoke as /name; read each time so a trust given meanwhile shows.
 	Skills func() []Skill
 }
@@ -85,11 +88,12 @@ type (
 )
 
 var (
-	dim    = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
-	accent = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF8A2A")).Bold(true)
-	errSty = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF4A4A"))
-	toolSt = lipgloss.NewStyle().Foreground(lipgloss.Color("#7AA2F7"))
-	boxSty = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("240")).Padding(0, 1)
+	dim     = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
+	accent  = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF8A2A")).Bold(true)
+	warnSty = lipgloss.NewStyle().Foreground(lipgloss.Color("#E5C07B"))
+	errSty  = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF4A4A"))
+	toolSt  = lipgloss.NewStyle().Foreground(lipgloss.Color("#7AA2F7"))
+	boxSty  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("240")).Padding(0, 1)
 )
 
 type kind int
@@ -113,35 +117,36 @@ type block struct {
 }
 
 type model struct {
-	opt     Options
-	ag      *agent.Agent
-	ta      textarea.Model
-	vp      viewport.Model
-	sp      spinner.Model
-	md      *glamour.TermRenderer
-	width   int
-	height  int
-	blocks  []*block
-	fixed   string // the rendered blocks, joined; rebuilt when they change or the width does
-	dirty   bool
-	running bool
-	cancel  context.CancelFunc
-	stream  strings.Builder
-	act     string
-	meta    session.Meta
-	ctrlC   time.Time
-	hist    []string
-	pick    *picker  // an open list that replaces the input box
-	hi      int      // position in hist while browsing; len(hist) when not
-	sug     *suggest // completions for "/", "@" and "!" shown above the input
-	sugVal  string   // the input the suggestions were computed for
-	sugOff  string   // the input whose suggestions the person closed with esc
-	idx     []string // paths under the working folder, for "@" search
-	idxAt   time.Time
-	idxRoot string
-	bang    bool      // a "!" command is running
-	escAt   time.Time // the last esc on an empty input: a second one soon after opens /rewind
-	draft   string    // what was typed before browsing history
+	opt       Options
+	ag        *agent.Agent
+	ta        textarea.Model
+	vp        viewport.Model
+	sp        spinner.Model
+	md        *glamour.TermRenderer
+	width     int
+	height    int
+	blocks    []*block
+	fixed     string // the rendered blocks, joined; rebuilt when they change or the width does
+	dirty     bool
+	running   bool
+	cancel    context.CancelFunc
+	stream    strings.Builder
+	act       string
+	meta      session.Meta
+	ctrlC     time.Time
+	hist      []string
+	pick      *picker  // an open list that replaces the input box
+	hi        int      // position in hist while browsing; len(hist) when not
+	sug       *suggest // completions for "/", "@" and "!" shown above the input
+	sugVal    string   // the input the suggestions were computed for
+	sugOff    string   // the input whose suggestions the person closed with esc
+	idx       []string // paths under the working folder, for "@" search
+	idxAt     time.Time
+	idxRoot   string
+	bang      bool      // a "!" command is running
+	untrusted bool      // project files were found but not loaded: the footer says so
+	escAt     time.Time // the last esc on an empty input: a second one soon after opens /rewind
+	draft     string    // what was typed before browsing history
 	// send delivers a message to the program from the agent goroutine; tests replace it.
 	send func(tea.Msg)
 	root context.Context
@@ -171,6 +176,7 @@ func newModel(root context.Context, o Options) *model {
 	m := &model{opt: o, ag: o.Agent, ta: ta, vp: vp, sp: spinner.New(spinner.WithSpinner(spinner.MiniDot)),
 		width: 80, height: 24, meta: o.Agent.Sess.Meta, root: root, hist: append([]string(nil), o.History...)}
 	m.hi = len(m.hist)
+	m.checkTrust()
 	m.resize(80, 24)
 	m.add(kInfo, fmt.Sprintf("larik-rook · %s%s\nenter send · shift+enter newline · / commands · @ files · ! shell · /help",
 		o.Title, map[bool]string{true: " · " + o.Cwd}[o.Cwd != ""]))
@@ -667,6 +673,7 @@ func (m *model) command(text string) tea.Cmd {
 		if err != nil {
 			return fail(err.Error())
 		}
+		m.checkTrust()
 		return say(msg)
 	}
 	for _, k := range m.skills() {
@@ -809,7 +816,11 @@ func (m *model) meter() string {
 		parts = append(parts, fmt.Sprintf("$%.2f", m.meta.CostUSD))
 	}
 	parts = append(parts, fmt.Sprintf("%.1fm", time.Since(m.meta.T0).Minutes()))
-	return dim.Render(strings.Join(parts, " · "))
+	line := dim.Render(strings.Join(parts, " · "))
+	if m.untrusted {
+		line += warnSty.Render("  ⚠ project AGENTS.md/skills not loaded · /trust")
+	}
+	return lipgloss.NewStyle().MaxWidth(m.width).Render(line)
 }
 
 func bar(frac float64, n int) string {
@@ -1103,4 +1114,9 @@ func sessionDetail(l session.Listed) string {
 		parts = append(parts, l.Info.Model)
 	}
 	return strings.Join(parts, "  ") + "  " + clipText(l.Info.Title, 70)
+}
+
+// checkTrust asks whether project files are waiting for trust, for the footer.
+func (m *model) checkTrust() {
+	m.untrusted = m.opt.Untrusted != nil && m.opt.Untrusted() != ""
 }
