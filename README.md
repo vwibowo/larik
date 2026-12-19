@@ -4,8 +4,11 @@ A Go port of the ideas in [microsoft/FreeHand](https://github.com/microsoft/Free
 the decisions to the model. One `bash` tool, a ~100-word runtime prompt, a context the model edits itself
 (`transcript.json`), and a meter after every turn. No plan mode, todo tool, sub-agents or approval prompts.
 
-> **No sandbox.** The model's commands run with your permissions and nothing asks first. Use a container or VM
-> for code you do not trust.
+> **No sandbox by default.** The model's commands run with your permissions and nothing asks first. An opt-in macOS
+> sandbox and environment filter narrow that (see [Limiting what the model can do](#limiting-what-the-model-can-do-opt-in));
+> neither is a security boundary. Use a container or VM for code you do not trust.
+>
+> **Platforms.** macOS and Linux. The Seatbelt sandbox works on macOS only.
 
 ## Use
 
@@ -35,10 +38,18 @@ other sessions of this folder and asks before removing one; keep is the default 
 conversation and outputs only, never project files; the folder's undo history is shared and stays. From the shell:
 `larik-rook sessions` lists this folder's sessions by id, `sessions rename ID TITLE`, `sessions delete ID`.
 
+One larik-rook at a time may have a session open (a lock file, `session.lock`, in its folder; the system drops it when
+the process ends, even after a crash). Starting with `-c` on a session open elsewhere
+fails with "open in another larik-rook"; `/resume` and `/fork` fail the same way and leave you in the current session;
+`/delete` and `sessions delete` refuse a session in use.
+
 Rewind: `/rewind`, or Esc twice on an empty input, lists your earlier messages. Choosing one takes the conversation back
 to before it and puts the message in the input to edit. If that turn changed files you can restore them too (the turn
 and every later one are taken back, around edits you made since, like `/undo`) or keep them as they are; the model is
 told which. Rewind and `/undo` use the same snapshots, so a turn already undone is not undone twice.
+
+Undo is recorded per turn, and you are told when it cannot be: if the checkpoint fails, or if another turn is running
+in the same folder (its edits could not be told apart from this turn's), the turn gets a notice and no undo record.
 
 Skills: a folder `~/.larik-rook/skills/<name>/SKILL.md` (a `---` header with `name` and `description`, then the
 instructions) is listed to the model by name, description and path in the first message; it reads the file with bash
@@ -62,11 +73,21 @@ Chat Completions through `openai-go`, Anthropic Messages through `anthropic-sdk-
 ## Files
 
 `~/.larik-rook/` (or `$LARIK_ROOK_HOME`): `auth.json` (0600), `config.json`, `sessions/<id>/` (transcript, meta, info,
-outputs, snapshots list), `snapshots/` (private git repos for undo), `mcp-out/`.
+outputs, snapshots list, `session.lock`), `snapshots/` (private git repos for undo), `mcp-out/`.
+
+The model may edit `transcript.json` through bash; the edit is loaded before the next call. The last transcript the API
+accepted is kept as `transcript.last_good.json`. If the API rejects an edited transcript, larik-rook restores that copy
+and tells the model. This also holds across a restart: the unaccepted edit is remembered in `meta.json`, and the
+recovery copy is not overwritten by it.
+
+A command's output goes to `sessions/<id>/outputs/tNNN_cK.txt` (turn, call). The file keeps the first 32 MiB; beyond that
+the start is on disk and the last `tool_output_max_chars` characters are still shown to the model, with a note of how
+much was not saved.
 
 ## config.json
 
-All keys are optional.
+All keys are optional, but an unknown key is an error: larik-rook will not start, and names the key. This catches typos such
+as `"sandbx"`, which would otherwise leave the protection you meant to turn on silently off.
 
 ```json
 {
@@ -80,6 +101,12 @@ All keys are optional.
 }
 ```
 
+- **All keys** (defaults in brackets). `provider` ["openai"], `model` [""], `api_type` ["responses"; `responses`, `completions`
+  or `messages`], `api_base` ["https://api.openai.com/v1"], `api_key_env` ["OPENAI_API_KEY"], `auth` ["auto"; `auto`, `chatgpt`,
+  `api_key` or `none`], `stream` [true], `reasoning_effort` ["high"], `max_output_tokens` [unset], `workdir` [the current
+  folder], `bash_timeout_s` [120], `tool_output_max_chars` [40000], `status_line` [true], `max_turns` [1000, per message],
+  `max_cost_usd` [unset], `context_window` [from the catalog], `vision` [from the catalog], `request_extra` [none; extra
+  fields added to every API request], `request_max_retries` [4], `compaction`, `sandbox`, `bash_env`, `mcp_servers`.
 - **Compaction** is a last resort: it summarizes older context once when a request would overflow the window. When there is
   nothing to cut at (one message and one huge result), or what is kept is itself bigger than the window, oversized texts are
   cut down instead: the head and tail stay, the middle goes, and the full text is saved in `outputs/cut-*.txt` for the
@@ -105,8 +132,8 @@ do not trust, use a VM or container.
   Reads are refused for `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.config/gh`, keychains, browser profiles, shell history
   and `auth.json`, plus `deny_read`; `allow_read` exempts one (say `~/.ssh` when you push over ssh). Unix sockets are refused
   (ssh-agent, the Docker socket) except `allow_sockets`. `network` is `all`, `local` (this machine only) or `none`; it
-  does not affect the model API calls, which the harness makes. A bad setting, or `project` off macOS, stops larik-rook from
-  starting rather than running unconfined. The model is told the limits in its first message.
+  does not affect the model API calls, which the harness makes. A bad value, a mistyped key, or `project` off macOS, stops
+  larik-rook from starting rather than running unconfined. The model is told the limits in its first message.
 - `bash_env.mode`: `inherit` (default), `filter` (drop names that look like credentials: `*KEY*`, `*TOKEN*`, `*SECRET*`,
   `*PASSWORD*`, `*AUTH*`, `AWS_*`, `OPENAI_*`, ...; `allow` exempts, `deny` adds) or `clean` (pass only PATH, HOME, locale and
   common toolchain variables, plus `allow`).
