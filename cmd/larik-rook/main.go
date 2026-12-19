@@ -1,0 +1,685 @@
+// Command larik-rook is a Go port of microsoft/FreeHand: one bash tool, a tiny prompt, a model-editable context.
+package main
+
+import (
+	"bufio"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"larik-rook/internal/agent"
+	"larik-rook/internal/agentsmd"
+	"larik-rook/internal/auth"
+	"larik-rook/internal/catalog"
+	"larik-rook/internal/config"
+	"larik-rook/internal/mcp"
+	"larik-rook/internal/sandbox"
+	"larik-rook/internal/session"
+	"larik-rook/internal/setup"
+	"larik-rook/internal/skills"
+	"larik-rook/internal/snapshots"
+	"larik-rook/internal/tui"
+)
+
+//go:embed prompt.md
+var promptTmpl string
+
+func main() {
+	provFlag := flag.String("provider", "", "catalog provider id (default from config)")
+	modelFlag := flag.String("model", "", "model id")
+	prompt := flag.String("p", "", "run headless: activity on stderr, final reply on stdout")
+	cont := flag.Bool("c", false, "continue the last session in this directory")
+	flag.Parse()
+	var err error
+	switch flag.Arg(0) {
+	case "login":
+		err = login(flag.Args()[1:])
+	case "mcp":
+		err = mcpCmd(flag.Args()[1:])
+	case "trust", "untrust":
+		err = trustCmd(flag.Arg(0) == "trust")
+	case "sessions":
+		err = sessionsCmd(flag.Args()[1:])
+	case "skills":
+		err = skillsCmd()
+	case "undo":
+		err = undoCmd()
+	case "models":
+		err = models(flag.Arg(1))
+	case "logout":
+		err = logout()
+	default:
+		err = run(*prompt, *cont, *provFlag, *modelFlag)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "larik-rook:", err)
+		os.Exit(1)
+	}
+}
+
+func run(prompt string, cont bool, prov, model string) error {
+	home := config.Home()
+	cfg, err := config.Load(home)
+	if err != nil {
+		return err
+	}
+	if cfg.Workdir == "" {
+		if cfg.Workdir, err = os.Getwd(); err != nil {
+			return err
+		}
+	}
+	// One spelling of the folder everywhere: sessions are matched to folders by it.
+	if r, err := filepath.EvalSymlinks(cfg.Workdir); err == nil {
+		cfg.Workdir = r
+	}
+	var resumed *session.Listed
+	if cont {
+		l, ok := session.Latest(home, cfg.Workdir)
+		if !ok {
+			return fmt.Errorf("no earlier session in %s", cfg.Workdir)
+		}
+		resumed = &l
+		if prov == "" && model == "" && l.Info.Provider != "" { // the session keeps its provider and model
+			prov, model = l.Info.Provider, l.Info.Model
+		}
+	}
+	if prov != "" {
+		cfg.Provider, cfg.Model = prov, ""
+	}
+	if model != "" {
+		cfg.Model = model
+	}
+	store := &auth.Store{Root: home}
+	built, err := setup.Build(&cfg, store)
+	if err != nil {
+		return err
+	}
+	apiType := string(built.Target.APIType)
+	var dir string
+	if resumed == nil {
+		if dir, err = session.NewDir(home); err != nil {
+			return err
+		}
+	}
+	if resumed != nil {
+		if resumed.Info.APIType != "" && resumed.Info.APIType != apiType {
+			return fmt.Errorf("that session speaks %s but %s speaks %s; its transcript cannot be carried over",
+				resumed.Info.APIType, built.Target.ProviderID+"/"+built.Target.Model.ID, apiType)
+		}
+		dir = resumed.Dir
+	}
+	sess, err := session.Open(dir)
+	if err != nil {
+		return err
+	}
+	sess.Info.Workdir, sess.Info.APIType = cfg.Workdir, apiType
+	sess.Info.Provider, sess.Info.Model = built.Target.ProviderID, built.Target.Model.ID
+	render := func(d string) string {
+		return strings.NewReplacer("{transcript_path}", filepath.Join(d, "transcript.json"), "{workdir}", cfg.Workdir,
+			"{os}", osName()).Replace(promptTmpl)
+	}
+	snap := snapshots.New(home, dir, cfg.Workdir)
+	a := agent.New(cfg, built.Provider, sess, render(dir))
+	a.Prices, a.Snap, a.Vision = built.Prices, snap, built.Vision
+	// A person who asked for limits must never get none: a bad setting stops the program here.
+	conf, err := sandbox.New(cfg.Sandbox, cfg.BashEnv, home)
+	if err != nil {
+		return err
+	}
+	a.Confine = conf
+	safety := conf.Describe()
+	if vis := conf.VisibleSecrets(); conf.Active() && len(vis) > 0 {
+		safety += "\n⚠ commands can still read these variables from the process table: " + strings.Join(vis, ", ") +
+			". Keep keys in auth.json instead (`larik-rook login key NAME`) and start larik-rook without them."
+	}
+	am := agentsmd.Load(home, cfg.Workdir)
+	firstContext := func() string {
+		var parts []string
+		if t := agentsmd.Load(home, cfg.Workdir).Text; t != "" {
+			parts = append(parts, t)
+		}
+		if n := conf.Note(); n != "" {
+			parts = append(parts, n)
+		}
+		if n := skills.Note(skills.Load(home, cfg.Workdir).Skills); n != "" {
+			parts = append(parts, n)
+		}
+		if names := mcpNames(cfg); len(names) > 0 {
+			parts = append(parts, mcp.Note(names, commandName()+" mcp"))
+		}
+		return strings.Join(parts, "\n\n")
+	}
+	a.FirstContext = firstContext()
+	a.Ev = agent.Events{
+		Retry: func(n int, wait time.Duration, why string) {
+			fmt.Fprintf(os.Stderr, "retry %d in %.1fs: %s\n", n, wait.Seconds(), why)
+		},
+		ToolStart: func(cmd, desc string) { fmt.Fprintf(os.Stderr, "• %s\n  $ %s\n", desc, cmd) },
+		Notice:    func(t string) { fmt.Fprintln(os.Stderr, "⟲", t) },
+		Status:    func(l string) { fmt.Fprintln(os.Stderr, l) },
+	}
+	// An undo made from the shell leaves a note for the model of the session it touched.
+	notePath := filepath.Join(dir, "pending_note.txt")
+	if b, err := os.ReadFile(notePath); err == nil {
+		a.Note(strings.TrimSpace(string(b)))
+		_ = os.Remove(notePath)
+	}
+	// switchTo moves the running agent into another session directory (resume, fork).
+	switchTo := func(dir string) error {
+		s, err := session.Open(dir)
+		if err != nil {
+			return err
+		}
+		s.Info.Workdir, s.Info.APIType = cfg.Workdir, apiType
+		snap = snapshots.New(home, dir, cfg.Workdir)
+		a.Rebind(s, render(dir), snap)
+		return nil
+	}
+	if prompt == "" {
+		return runTUI(a, built, cfg, store, tuiHooks{
+			undo:     func() (*snapshots.Result, error) { return snap.Undo() },
+			sessions: func() []session.Listed { return sameFolder(home, cfg.Workdir, a.Sess.Dir) },
+			resume: func(l session.Listed) error {
+				if l.Info.APIType != "" && l.Info.APIType != apiType {
+					return fmt.Errorf("that session speaks %s; this one %s. Start larik-rook with --provider/--model for it",
+						l.Info.APIType, apiType)
+				}
+				return switchTo(l.Dir)
+			},
+			fork: func() error {
+				dst, err := session.Fork(home, a.Sess.Dir)
+				if err != nil {
+					return err
+				}
+				return switchTo(dst)
+			},
+			models:  func() []tui.Choice { return modelChoices(built.Target) },
+			history: resumed != nil,
+			startup: pendingHint(am.Pending, skills.Load(home, cfg.Workdir).Pending),
+			untrusted: func() string {
+				return pendingHint(agentsmd.Load(home, cfg.Workdir).Pending, skills.Load(home, cfg.Workdir).Pending)
+			},
+			safety: safety,
+			skills: func() []tui.Skill { return tuiSkills(home, cfg.Workdir) },
+			rename: func(title string) error { return a.Sess.SetTitle(title) },
+			delete: func(l session.Listed) error {
+				if l.Dir == a.Sess.Dir {
+					return fmt.Errorf("that is the session you are in")
+				}
+				return session.Delete(home, l.Dir)
+			},
+			trust: func() (string, error) {
+				dirs, err := trustFolders(home, cfg.Workdir, true)
+				if err != nil {
+					return "", err
+				}
+				if len(a.Sess.Items) == 0 { // nothing sent yet: this session can still start with it
+					a.FirstContext = firstContext()
+					return "trusted " + strings.Join(dirs, ", ") + "; its AGENTS.md and skills will be used in this session", nil
+				}
+				return "trusted " + strings.Join(dirs, ", ") + "; its AGENTS.md and skills apply to new sessions", nil
+			},
+		})
+	}
+	if safety != "" {
+		fmt.Fprintln(os.Stderr, "🔒", safety)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	reply, err := a.Submit(ctx, prompt)
+	if err != nil {
+		return err
+	}
+	fmt.Println(reply)
+	return nil
+}
+
+// sameFolder lists sessions started in workdir, leaving out the one in use.
+func sameFolder(home, workdir, current string) []session.Listed {
+	var out []session.Listed
+	for _, l := range session.List(home) {
+		if l.Info.Workdir == workdir && l.Dir != current {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// login signs in with ChatGPT, or with `login key NAME` saves an API key read from stdin under env-var NAME.
+func login(args []string) error {
+	store := &auth.Store{Root: config.Home()}
+	if len(args) >= 2 && args[0] == "key" {
+		fmt.Fprintf(os.Stderr, "Paste the key for %s and press Enter: ", args[1])
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		return store.SetAPIKey(args[1], strings.TrimSpace(line))
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	opener := func(u string) error { return exec.Command("open", u).Start() } // macOS; the URL is printed too
+	acct, err := store.Login(ctx, len(args) > 0 && args[0] == "--new-account", auth.DefaultPort,
+		func(m string) { fmt.Fprintln(os.Stderr, m) }, opener)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "Signed in as %s.\n", acct.Email)
+	return nil
+}
+
+func logout() error {
+	revoked, err := (&auth.Store{Root: config.Home()}).Logout(context.Background())
+	if err == nil && !revoked {
+		fmt.Fprintln(os.Stderr, "Signed out locally; the server could not confirm revocation.")
+	}
+	return err
+}
+
+// models lists catalog providers, or one provider's models with context window and prices.
+func models(provID string) error {
+	for _, p := range catalog.Providers() {
+		if provID == "" {
+			fmt.Printf("%-18s %-12s %d models\n", p.ID, p.Type, len(p.Models))
+		} else if string(p.ID) == provID {
+			for _, m := range p.Models {
+				fmt.Printf("%-40s %9d ctx  $%.2f in / $%.2f out\n", m.ID, m.ContextWindow, m.Pricing.Input, m.Pricing.Output)
+			}
+			return nil
+		}
+	}
+	if provID != "" {
+		return fmt.Errorf("unknown provider %q", provID)
+	}
+	return nil
+}
+
+type tuiHooks struct {
+	undo      func() (*snapshots.Result, error)
+	sessions  func() []session.Listed
+	resume    func(session.Listed) error
+	history   bool
+	fork      func() error
+	models    func() []tui.Choice
+	startup   string
+	trust     func() (string, error)
+	skills    func() []tui.Skill
+	safety    string
+	untrusted func() string
+	rename    func(string) error
+	delete    func(session.Listed) error
+}
+
+func runTUI(a *agent.Agent, built *setup.Result, cfg config.Config, store *auth.Store, h tuiHooks) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+	defer stop()
+	title := built.Target.ProviderID + "/" + built.Target.Model.ID
+	return tui.Run(ctx, tui.Options{Agent: a, Title: title, APIType: string(built.Target.APIType),
+		Undo: h.undo, Sessions: h.sessions, Resume: h.resume, ShowHistory: h.history,
+		Cwd: cfg.Workdir, History: loadHistory(), SaveHistory: saveHistory, Startup: h.startup, Trust: h.trust, Fork: h.fork, Models: h.models, Skills: h.skills, Safety: h.safety, Untrusted: h.untrusted, Rename: h.rename, Delete: h.delete,
+		Build: func(spec string) (*setup.Result, error) {
+			c := cfg
+			prov, model := c.Provider, spec
+			// "openrouter/anthropic/claude-x": the first segment names the provider only if the catalog knows it.
+			if i := strings.Index(spec, "/"); i > 0 {
+				for _, p := range catalog.Providers() {
+					if string(p.ID) == spec[:i] {
+						prov, model = spec[:i], spec[i+1:]
+					}
+				}
+			}
+			c.Provider, c.Model, c.ContextWindow = prov, model, nil
+			return setup.Build(&c, store)
+		}})
+}
+
+// undoCmd takes back the last turn of the newest session in this folder.
+func undoCmd() error {
+	home := config.Home()
+	wd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	if r, err := filepath.EvalSymlinks(wd); err == nil {
+		wd = r
+	}
+	l, ok := session.Latest(home, wd)
+	if !ok {
+		return fmt.Errorf("no session in %s", wd)
+	}
+	res, err := snapshots.New(home, l.Dir, wd).Undo()
+	if err != nil {
+		return err
+	}
+	fmt.Printf("undid %q: %d restored, %d kept around your edits, %d left alone\n", res.Label,
+		len(res.Restored), len(res.Kept), len(res.Conflicts))
+	for _, c := range res.Conflicts {
+		fmt.Println("  left as is:", c)
+	}
+	note := fmt.Sprintf("[harness] the person undid your last turn (%s) from the shell: %d files restored, %d kept "+
+		"around their later edits, %d left as they are.", res.Label, len(res.Restored), len(res.Kept), len(res.Conflicts))
+	return os.WriteFile(filepath.Join(l.Dir, "pending_note.txt"), []byte(note), 0o600)
+}
+
+func mcpNames(cfg config.Config) []string {
+	var names []string
+	for n, s := range cfg.MCPServers {
+		if s.Usable() {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// commandName is how the model's bash reaches this program: its name when that resolves to this very file,
+// otherwise its full path.
+func commandName() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "larik-rook"
+	}
+	if p, err := exec.LookPath("larik-rook"); err == nil {
+		if a, _ := filepath.EvalSymlinks(p); a == exe {
+			return "larik-rook"
+		}
+	}
+	if strings.ContainsAny(exe, " \t'\"") {
+		return "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
+	}
+	return exe
+}
+
+// mcpCmd: `mcp list`, `mcp tools <server> [tool]`, `mcp call <server> <tool> [JSON|-]`.
+func mcpCmd(args []string) error {
+	home := config.Home()
+	cfg, err := config.Load(home)
+	if err != nil {
+		return err
+	}
+	if len(args) == 0 || args[0] == "list" {
+		for _, n := range mcpNames(cfg) {
+			fmt.Printf("%-20s %s\n", n, cfg.MCPServers[n].Describe())
+		}
+		return nil
+	}
+	if len(args) < 2 || (args[0] == "call" && len(args) < 3) || (args[0] != "tools" && args[0] != "call") {
+		return fmt.Errorf("usage: mcp list | mcp tools <server> [tool] | mcp call <server> <tool> [JSON|-]")
+	}
+	spec, ok := cfg.MCPServers[args[1]]
+	if !ok || !spec.Usable() {
+		return fmt.Errorf("no MCP server %q in %s (see `mcp list`)", args[1], filepath.Join(home, "config.json"))
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	c, err := mcp.Open(ctx, spec, mcp.Timeout)
+	if err != nil {
+		return fmt.Errorf("%s: %w", args[1], err)
+	}
+	defer c.Close()
+	if args[0] == "tools" {
+		tools, err := c.Tools(ctx)
+		if err != nil {
+			return err
+		}
+		for _, t := range tools {
+			if len(args) == 3 {
+				if t.Name == args[2] {
+					fmt.Printf("%s\n\n%s\n\ninput schema:\n%s\n", t.Name, t.Description, t.InputSchema)
+					return nil
+				}
+				continue
+			}
+			first, _, _ := strings.Cut(strings.TrimSpace(t.Description), "\n")
+			fmt.Printf("%s  %s\n", t.Name, first)
+		}
+		if len(args) == 3 {
+			return fmt.Errorf("%s has no tool %q", args[1], args[2])
+		}
+		return nil
+	}
+	var in map[string]any
+	if len(args) > 3 {
+		raw := []byte(args[3])
+		if args[3] == "-" {
+			if raw, err = io.ReadAll(os.Stdin); err != nil {
+				return err
+			}
+		}
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return fmt.Errorf("the arguments are not a JSON object: %v", err)
+		}
+	}
+	res, err := c.Call(ctx, args[2], in)
+	if err != nil {
+		return err
+	}
+	out := res.Format(filepath.Join(home, "mcp-out"))
+	if res.IsError {
+		fmt.Fprintln(os.Stderr, "the tool reported an error:")
+		fmt.Println(out)
+		os.Exit(1)
+	}
+	fmt.Println(out)
+	return nil
+}
+
+const historyMax = 500
+
+func historyPath() string { return filepath.Join(config.Home(), "history") }
+
+// loadHistory reads earlier input, one JSON string per line (so a multi-line message stays one entry).
+func loadHistory() []string {
+	b, err := os.ReadFile(historyPath())
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		var s string
+		if json.Unmarshal([]byte(line), &s) == nil && s != "" {
+			out = append(out, s)
+		}
+	}
+	return out[max(0, len(out)-historyMax):]
+}
+
+func saveHistory(s string) {
+	if err := os.MkdirAll(config.Home(), 0o700); err != nil {
+		return
+	}
+	f, err := os.OpenFile(historyPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	b, _ := json.Marshal(s)
+	_, _ = f.Write(append(b, '\n'))
+}
+
+func pendingHint(agentsPath, skillsDir string) string {
+	var what []string
+	for _, p := range []string{agentsPath, skillsDir} {
+		if p != "" {
+			what = append(what, p)
+		}
+	}
+	if len(what) == 0 {
+		return ""
+	}
+	return strings.Join(what, " and ") + " found but not loaded: repository files are untrusted input. /trust loads them."
+}
+
+// trustFolders trusts (or stops trusting) what a project can bring: the folder of its nearest AGENTS.md, and the
+// working folder itself when it has skills. It returns the folders it acted on.
+func trustFolders(home, wd string, trust bool) ([]string, error) {
+	var dirs []string
+	if p := agentsmd.Find(wd); p != "" {
+		dirs = append(dirs, filepath.Dir(p))
+	}
+	if st, err := os.Stat(skills.ProjectDir(wd)); err == nil && st.IsDir() && (len(dirs) == 0 || dirs[0] != wd) {
+		dirs = append(dirs, wd)
+	}
+	if len(dirs) == 0 {
+		return nil, fmt.Errorf("no AGENTS.md or .larik-rook/skills found from %s upward", wd)
+	}
+	for _, d := range dirs {
+		var err error
+		if trust {
+			err = agentsmd.Trust(home, d)
+		} else {
+			err = agentsmd.Untrust(home, d)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return dirs, nil
+}
+
+// trustCmd trusts (or stops trusting) the folders trustFolders names.
+func trustCmd(trust bool) error {
+	wd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	dirs, err := trustFolders(config.Home(), wd, trust)
+	if err == nil {
+		fmt.Printf("%s: %s\n", map[bool]string{true: "trusted", false: "no longer trusted"}[trust], strings.Join(dirs, ", "))
+	}
+	return err
+}
+
+func tuiSkills(home, wd string) []tui.Skill {
+	var out []tui.Skill
+	for _, k := range skills.Load(home, wd).Skills {
+		out = append(out, tui.Skill{Name: k.Name, Desc: k.Description, Path: k.Path})
+	}
+	return out
+}
+
+// skillsCmd lists the skills a session here would offer.
+func skillsCmd() error {
+	wd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	r := skills.Load(config.Home(), wd)
+	for _, k := range r.Skills {
+		fmt.Printf("%-24s %-8s %s\n", k.Name, k.Owner, k.Description)
+	}
+	if len(r.Skills) == 0 {
+		fmt.Println("no skills: add ~/.larik-rook/skills/<name>/SKILL.md")
+	}
+	if r.Pending != "" {
+		fmt.Println("not loaded (untrusted):", r.Pending, "- run `larik-rook trust` here")
+	}
+	return nil
+}
+
+// modelChoices lists the models /model can switch to: those speaking the running session's API type, the
+// current provider's first. Another type's transcript could not be carried over.
+func modelChoices(cur catalog.Target) []tui.Choice {
+	var own, others []tui.Choice
+	for _, p := range catalog.Providers() {
+		if p.Type != cur.APIType {
+			continue
+		}
+		for _, m := range p.Models {
+			if m.Type != "" && m.Type != cur.APIType {
+				continue
+			}
+			c := tui.Choice{Spec: string(p.ID) + "/" + m.ID,
+				Detail: fmt.Sprintf("%s ctx · $%.2f in / $%.2f out", shortTokens(m.ContextWindow), m.Pricing.Input, m.Pricing.Output)}
+			if string(p.ID) == cur.ProviderID {
+				own = append(own, c)
+			} else {
+				others = append(others, c)
+			}
+		}
+	}
+	return append(own, others...)
+}
+
+func shortTokens(n int64) string {
+	if n >= 1_000_000 {
+		return fmt.Sprintf("%.1fM", float64(n)/1e6)
+	}
+	return fmt.Sprintf("%dk", n/1000)
+}
+
+// sessionsCmd: `sessions` lists this folder's sessions by id; `sessions rename ID TITLE` and `sessions delete ID` act
+// on one. The id is the session's folder name, which does not shift as the list changes.
+func sessionsCmd(args []string) error {
+	home := config.Home()
+	wd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	if r, err := filepath.EvalSymlinks(wd); err == nil {
+		wd = r
+	}
+	find := func(id string) (session.Listed, error) {
+		for _, l := range session.List(home) {
+			if filepath.Base(l.Dir) == id {
+				return l, nil
+			}
+		}
+		return session.Listed{}, fmt.Errorf("no session %q (see `larik-rook sessions`)", id)
+	}
+	switch {
+	case len(args) == 0:
+		for _, l := range session.List(home) {
+			if l.Info.Workdir == wd {
+				fmt.Printf("%-24s %-9s %s\n", filepath.Base(l.Dir), ago(l.Info.Updated), l.Info.Title)
+			}
+		}
+		return nil
+	case args[0] == "rename" && len(args) >= 3:
+		l, err := find(args[1])
+		if err != nil {
+			return err
+		}
+		return session.Rename(l.Dir, strings.Join(args[2:], " "))
+	case args[0] == "delete" && len(args) == 2:
+		l, err := find(args[1])
+		if err != nil {
+			return err
+		}
+		return session.Delete(home, l.Dir)
+	}
+	return fmt.Errorf("usage: larik-rook sessions [rename ID TITLE | delete ID]")
+}
+
+func ago(t time.Time) string {
+	d := time.Since(t)
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+}
+
+// osName is how the prompt names the operating system.
+func osName() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "macOS"
+	case "linux":
+		return "Linux"
+	case "windows":
+		return "Windows"
+	}
+	return runtime.GOOS
+}
