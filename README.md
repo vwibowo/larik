@@ -179,10 +179,17 @@ Start it with `larik-rook --provider agy`, or from inside larik-rook with `/prov
   a new agent conversation and is given a recap of the earlier messages), per-turn undo (the checkpoint is taken before
   the agent starts, and `/undo` restores what it changed), steering, `@image` attachments, the token meter and the
   context size (no cost: agy has no price here).
-- **What does not apply:** the sandbox and `bash_env`: they confine larik-rook's own `bash` tool, not an agent's tools.
-  larik-rook refuses to start an agent while either is on, rather than pretend, unless you say you accept that with
-  `"sandbox": {"allow_agents": true}`; the limits then stay on for model providers, an agent runs unconfined, and you
-  are told so (the `<sandbox>` note is not sent to it). Also not applying: compaction, editing `transcript.json` (it is not loaded back), `/rewind`, and the runtime prompt.
+- **The sandbox does not apply.** It confines larik-rook's own `bash` tool, not an agent's tools. larik-rook refuses to
+  start an agent while the sandbox or `bash_env` is on, rather than pretend, unless you accept that with
+  `"sandbox": {"allow_agents": true}`; the limits then stay on for model providers, the agent runs unconfined, and you
+  are told so (the `<sandbox>` note is not sent to it).
+- **`bash_env` does apply, to the agent's environment.** With `filter` or `clean`, the agent process starts with the
+  environment `bash_env` makes, so neither it nor the tools it runs inherit your other secrets. Its own sign-in variables
+  are kept (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` for Claude Code; `GEMINI_API_KEY`,
+  `GOOGLE_API_KEY`, `GOOGLE_APPLICATION_CREDENTIALS` for agy); anything else it needs, such as Bedrock or Vertex credentials,
+  goes in `bash_env.allow`. `bash_env.deny` wins. With `bash_env` off the agent inherits everything. The caveat below about
+  the process table still holds. Claude Code adds its own `CLAUDE_CODE_MESSAGING_*` variables for its tools.
+- **Also not applying:** compaction, editing `transcript.json` (it is not loaded back), `/rewind`, and the runtime prompt.
   `AGENTS.md` and skills are still sent in the first message.
 - **Permissions.** The agent asks before it runs a command or edits a file. In the interface a list names the command:
   allow it once, deny it, or Esc (denies). With `-p` nobody can answer, so requests are denied unless you set

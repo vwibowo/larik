@@ -118,12 +118,13 @@ type reply struct {
 	err    error
 }
 
-// Start launches the agent process in dir and returns a client for it. Call Initialize next.
-func Start(command string, args []string, dir string, env map[string]string) (*Client, error) {
+// Start launches the agent process in dir and returns a client for it. Call Initialize next. base is the
+// environment it starts with (nil: this process's own); env is added to it.
+func Start(command string, args []string, dir string, base []string, env map[string]string) (*Client, error) {
 	c := &Client{wait: map[int]chan reply{}, done: make(chan struct{})}
 	cmd := exec.Command(command, args...)
 	cmd.Dir = dir
-	cmd.Env = os.Environ()
+	cmd.Env = baseEnv(base)
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
@@ -142,6 +143,14 @@ func Start(command string, args []string, dir string, env map[string]string) (*C
 	c.cmd, c.in = cmd, in
 	go c.read(out)
 	return c, nil
+}
+
+// baseEnv is a copy of base, or this process's environment when base is nil.
+func baseEnv(base []string) []string {
+	if base == nil {
+		return os.Environ()
+	}
+	return append([]string(nil), base...)
 }
 
 type tail struct{ c *Client }

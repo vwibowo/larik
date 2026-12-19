@@ -24,8 +24,9 @@ type ACP struct {
 	Command string
 	Args    []string
 	Env     map[string]string
-	Dir     string // working folder the agent works in
-	Model   string // model id to select; "" keeps the agent's own choice
+	environ []string // the environment the agent starts with; nil inherits the person's own (see SetEnviron)
+	Dir     string   // working folder the agent works in
+	Model   string   // model id to select; "" keeps the agent's own choice
 	// Permission decides requests: "ask" (the Observer's Ask; deny without one), "allow" or "deny".
 	Permission string
 
@@ -51,6 +52,9 @@ func (p *ACP) observer() Observer { p.hmu.Lock(); defer p.hmu.Unlock(); return p
 
 // Delegating marks the provider as running its own tools.
 func (p *ACP) Delegating() bool { return true }
+
+// SetEnviron sets the environment the agent process starts with (nil: inherit); it applies when the process starts.
+func (p *ACP) SetEnviron(env []string) { p.mu.Lock(); p.environ = env; p.mu.Unlock() }
 
 // SetObserver sets what the person sees and decides.
 func (p *ACP) SetObserver(o Observer) { p.hmu.Lock(); p.obs = o; p.hmu.Unlock() }
@@ -105,7 +109,7 @@ func (p *ACP) ensure(ctx context.Context) error {
 		return nil
 	}
 	if p.client == nil {
-		c, err := acp.Start(p.Command, p.Args, p.Dir, p.Env)
+		c, err := acp.Start(p.Command, p.Args, p.Dir, p.environ, p.Env)
 		if err != nil {
 			return err
 		}

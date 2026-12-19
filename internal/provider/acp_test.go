@@ -76,6 +76,9 @@ func fakeACP() {
 						got = append(got, "<"+bm["type"].(string)+">")
 					}
 				}
+				if strings.Contains(strings.Join(got, ""), "env?") {
+					got = []string{"env=" + os.Getenv("LARIK_PROBE_SECRET") + "|" + os.Getenv("KEEP_ME")}
+				}
 				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "name": "run_command", "title": "ls", "status": "in_progress"})
 				if strings.Contains(strings.Join(got, ""), "ask") {
 					send(map[string]any{"jsonrpc": "2.0", "id": 900, "method": "session/request_permission", "params": map[string]any{
@@ -231,4 +234,39 @@ func TestACPNewConversationGetsARecapOfTheTranscript(t *testing.T) {
 	if r2.Reply != "[third]" {
 		t.Fatalf("%q", r2.Reply)
 	}
+}
+
+func TestAgentsStartWithTheEnvironmentTheyAreGiven(t *testing.T) {
+	t.Setenv("LARIK_PROBE_SECRET", "hunter2") // a secret in the person's own environment
+	t.Setenv("KEEP_ME", "")
+	for name, mk := range map[string]func() (Provider, EnvSetter){
+		"acp": func() (Provider, EnvSetter) { p := newACP(t, t.TempDir()); return p, p },
+		"claude": func() (Provider, EnvSetter) {
+			p := newClaude(t, t.TempDir())
+			return p, p
+		},
+	} {
+		// Inheriting (nil): the agent sees the secret.
+		p, set := mk()
+		set.SetEnviron(nil)
+		r, err := p.Send(context.Background(), Request{Items: []Item{delUser("env?")}}, nil)
+		if err != nil || !strings.Contains(r.Reply, "env=hunter2|") {
+			t.Fatalf("%s inherit: %+v %v", name, r, err)
+		}
+		// Filtered: the secret is gone and what was passed is there.
+		p, set = mk()
+		set.SetEnviron([]string{"KEEP_ME=yes"})
+		r, err = p.Send(context.Background(), Request{Items: []Item{delUser("env?")}}, nil)
+		if err != nil || !strings.Contains(r.Reply, "env=|yes") {
+			t.Fatalf("%s filtered: %+v %v", name, r, err)
+		}
+	}
+}
+
+// envNote lets a test ask the fake agent what environment it was started with.
+func envNote(text string) string {
+	if strings.Contains(text, "env?") {
+		return " env=" + os.Getenv("LARIK_PROBE_SECRET") + "|" + os.Getenv("KEEP_ME")
+	}
+	return ""
 }

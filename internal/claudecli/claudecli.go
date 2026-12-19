@@ -39,11 +39,15 @@ type Client struct {
 	sonce  sync.Once
 }
 
-// Start launches command with args in dir. The CLI waits for the first message on stdin.
-func Start(command string, args []string, dir string, env map[string]string) (*Client, error) {
+// Start launches command with args in dir. The CLI waits for the first message on stdin. base is the environment it
+// starts with (nil: this process's own); env is added to it.
+func Start(command string, args []string, dir string, base []string, env map[string]string) (*Client, error) {
 	cmd := exec.Command(command, args...)
 	cmd.Dir = dir
 	cmd.Env = os.Environ()
+	if base != nil {
+		cmd.Env = append([]string(nil), base...)
+	}
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}

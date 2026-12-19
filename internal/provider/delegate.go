@@ -105,6 +105,10 @@ func delRecap(items []Item) string {
 		"\n[End of the earlier conversation]"
 }
 
+// EnvSetter is implemented by delegating providers that start a process: it sets the environment the process gets
+// (nil: inherit the person's own).
+type EnvSetter interface{ SetEnviron(env []string) }
+
 // ModelChoice is a model a delegated agent can use.
 type ModelChoice struct{ ID, Name string }
 
