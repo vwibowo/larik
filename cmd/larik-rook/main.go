@@ -154,6 +154,7 @@ func run(prompt string, cont bool, prov, model string) error {
 	if err := setup.CheckAgents(&cfg, conf.Active()); err != nil {
 		return err
 	}
+	applyAgentEnv(built.Provider, &cfg, conf)
 	a.Confine = conf
 	safety := conf.Describe()
 	if delegated {
@@ -238,6 +239,7 @@ func run(prompt string, cont bool, prov, model string) error {
 		if err := setup.CheckAgents(&c, conf.Active()); err != nil {
 			return nil, "", err
 		}
+		applyAgentEnv(nb.Provider, &c, conf)
 		ndir, err := session.NewDir(home)
 		if err != nil {
 			return nil, "", err
@@ -338,11 +340,22 @@ func run(prompt string, cont bool, prov, model string) error {
 	return nil
 }
 
+// applyAgentEnv gives a delegated agent the environment bash_env makes (its own sign-in variables kept), so neither
+// it nor the tools it runs inherit the person's other secrets. With bash_env off it inherits everything, as before.
+func applyAgentEnv(p provider.Provider, cfg *config.Config, conf *sandbox.Confinement) {
+	if s, ok := p.(provider.EnvSetter); ok {
+		s.SetEnviron(conf.EnvironFor(setup.AgentEnvAllow(cfg))) // nil when bash_env is off: inherit
+	}
+}
+
 // delegatedSafety says what is and is not limited when an agent runs its own tools.
 func delegatedSafety(cfg *config.Config, headless bool) string {
 	s := "the agent runs its own tools with your permissions; the sandbox does not apply."
 	if cfg.Sandbox.AllowAgents {
 		s += " (sandbox.allow_agents: your limits stay on for model providers.)"
+	}
+	if m := cfg.BashEnv.Mode; m == "filter" || m == "clean" {
+		s += " Its environment is filtered by bash_env (its own sign-in variables are kept)."
 	}
 	perm, key := setup.DelegatedPermission(cfg)
 	switch {

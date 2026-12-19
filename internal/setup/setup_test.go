@@ -189,3 +189,19 @@ func TestAgentsAreRefusedWhileLimitsAreOnUnlessAllowed(t *testing.T) {
 		t.Fatal("agy is an agent too")
 	}
 }
+
+func TestAgentEnvAllowNamesOnlyTheAgentsOwnSignIn(t *testing.T) {
+	cfg := config.Default()
+	cfg.Provider = "claude-code"
+	if got := strings.Join(AgentEnvAllow(&cfg), " "); got != "ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN" {
+		t.Fatal(got)
+	}
+	cfg.Provider = "agy"
+	if got := strings.Join(AgentEnvAllow(&cfg), " "); got != "GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS" {
+		t.Fatal(got)
+	}
+	cfg.Provider = "anthropic" // a model provider runs no agent process
+	if AgentEnvAllow(&cfg) != nil {
+		t.Fatal("nothing to allow for a model provider")
+	}
+}

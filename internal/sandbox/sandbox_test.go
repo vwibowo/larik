@@ -235,3 +235,35 @@ func TestEnvironmentReachesTheCommand(t *testing.T) {
 		t.Fatalf("%v %q", err, out)
 	}
 }
+
+func TestEnvironForKeepsAnAgentsOwnSignInUnlessDenied(t *testing.T) {
+	env := []string{"PATH=/bin", "HOME=/h", "ANTHROPIC_API_KEY=k", "ELASTIC_PASSWORD=p", "OTHER_TOKEN=t", "FOO=bar"}
+	names := func(kv []string) string {
+		var n []string
+		for _, e := range kv {
+			k, _, _ := strings.Cut(e, "=")
+			n = append(n, k)
+		}
+		return strings.Join(n, " ")
+	}
+	extra := []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
+	c := &Confinement{environ: env, e: Env{Mode: "filter"}}
+	if got := names(c.EnvironFor(extra)); got != "PATH HOME ANTHROPIC_API_KEY FOO" { // its sign-in stays; other secrets go
+		t.Fatalf("filter: %s", got)
+	}
+	if got := names(c.Environ()); strings.Contains(got, "ANTHROPIC_API_KEY") { // commands get no extra
+		t.Fatalf("Environ must not pass an agent's credentials: %s", got)
+	}
+	c = &Confinement{environ: env, e: Env{Mode: "clean"}}
+	if got := names(c.EnvironFor(extra)); got != "PATH HOME ANTHROPIC_API_KEY" {
+		t.Fatalf("clean: %s", got)
+	}
+	c = &Confinement{environ: env, e: Env{Mode: "filter", Deny: []string{"ANTHROPIC_API_KEY"}}}
+	if got := names(c.EnvironFor(extra)); strings.Contains(got, "ANTHROPIC_API_KEY") {
+		t.Fatalf("a named deny wins over an agent's need: %s", got)
+	}
+	c = &Confinement{environ: env}
+	if c.EnvironFor(extra) != nil {
+		t.Fatal("with bash_env off the agent inherits everything (nil)")
+	}
+}

@@ -101,7 +101,7 @@ func fakeClaude() {
 				delta("again")
 			}
 			emit(map[string]any{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "stop_reason": "end_turn",
-				"result":         fmt.Sprintf("[%s|img=%d|answer=%s|resume=%s|model=%s]", text, images, answer, resume, model),
+				"result":         fmt.Sprintf("[%s|img=%d|answer=%s|resume=%s|model=%s]", text, images, answer, resume, model) + envNote(text),
 				"total_cost_usd": 0.01 * float64(turns),
 				"usage":          map[string]any{"input_tokens": 7, "cache_read_input_tokens": 5, "cache_creation_input_tokens": 2, "output_tokens": 3},
 				"modelUsage":     map[string]any{model: map[string]any{"contextWindow": 2000}}})

@@ -26,8 +26,9 @@ type ClaudeCode struct {
 	Command string   // default "claude"
 	Args    []string // extra arguments for claude
 	Env     map[string]string
-	Dir     string // working folder
-	Model   string // alias or id for --model; "" keeps Claude Code's own choice
+	environ []string // the environment claude starts with; nil inherits the person's own (see SetEnviron)
+	Dir     string   // working folder
+	Model   string   // alias or id for --model; "" keeps Claude Code's own choice
 	// Permission decides requests: "ask" (the Observer's Ask; deny without one), "allow" or "deny".
 	Permission string
 
@@ -52,6 +53,9 @@ func (p *ClaudeCode) observer() Observer { p.hmu.Lock(); defer p.hmu.Unlock(); r
 
 // Delegating marks the provider as running its own tools.
 func (p *ClaudeCode) Delegating() bool { return true }
+
+// SetEnviron sets the environment claude starts with (nil: inherit); it applies when the process starts.
+func (p *ClaudeCode) SetEnviron(env []string) { p.mu.Lock(); p.environ = env; p.mu.Unlock() }
 
 // SetObserver sets what the person sees and decides.
 func (p *ClaudeCode) SetObserver(o Observer) { p.hmu.Lock(); p.obs = o; p.hmu.Unlock() }
@@ -131,7 +135,7 @@ func (p *ClaudeCode) ensure(forceNew bool) error {
 	if command == "" {
 		command = "claude"
 	}
-	c, err := claudecli.Start(command, args, p.Dir, p.Env)
+	c, err := claudecli.Start(command, args, p.Dir, p.environ, p.Env)
 	if err != nil {
 		return err
 	}

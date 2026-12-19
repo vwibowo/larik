@@ -139,6 +139,19 @@ func CheckAgents(cfg *config.Config, limitsOn bool) error {
 		"config.json; otherwise turn them off")
 }
 
+// AgentEnvAllow names the variables a delegated agent needs to sign in. bash_env would drop them (they look like
+// credentials), and the agent could not start. Anything else it needs (Bedrock or Vertex credentials, say) goes in
+// bash_env.allow.
+func AgentEnvAllow(cfg *config.Config) []string {
+	if IsClaude(cfg) {
+		return []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}
+	}
+	if IsACP(cfg) && cfg.Provider == "agy" {
+		return []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"}
+	}
+	return nil
+}
+
 // ProviderInfo describes one provider a session can use.
 type ProviderInfo struct {
 	ID        string

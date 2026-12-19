@@ -118,7 +118,7 @@ func fakeAgent() {
 func start(t *testing.T) *Client {
 	t.Helper()
 	exe, _ := os.Executable()
-	c, err := Start(exe, nil, t.TempDir(), map[string]string{"LARIK_FAKE_ACP": "1"})
+	c, err := Start(exe, nil, t.TempDir(), nil, map[string]string{"LARIK_FAKE_ACP": "1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestResumeAndModel(t *testing.T) {
 }
 
 func TestAgentThatEndsIsReported(t *testing.T) {
-	c, err := Start("sh", []string{"-c", "echo boom >&2; exit 1"}, t.TempDir(), nil)
+	c, err := Start("sh", []string{"-c", "echo boom >&2; exit 1"}, t.TempDir(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

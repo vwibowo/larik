@@ -301,7 +301,11 @@ func match(patterns []string, name string) bool {
 }
 
 // Environ is the environment commands get; nil means they inherit the process's own.
-func (c *Confinement) Environ() []string {
+func (c *Confinement) Environ() []string { return c.EnvironFor(nil) }
+
+// EnvironFor is Environ for a program that needs some credentials of its own (an agent's sign-in): the names in
+// extra are passed on top, unless the person denied them. nil means the program inherits the process's own.
+func (c *Confinement) EnvironFor(extra []string) []string {
 	if !c.Filtered() {
 		return nil
 	}
@@ -309,10 +313,11 @@ func (c *Confinement) Environ() []string {
 	for _, kv := range c.environ {
 		name, _, _ := strings.Cut(kv, "=")
 		var ok bool
+		needed := match(extra, name) && !match(c.e.Deny, name)
 		if c.e.Mode == "clean" {
-			ok = (match(basics, name) || match(c.e.Allow, name)) && !match(c.e.Deny, name)
+			ok = (match(basics, name) || match(c.e.Allow, name) || needed) && !match(c.e.Deny, name)
 		} else { // filter: everything except what looks secret, unless the person allowed it
-			ok = match(c.e.Allow, name) || !(match(secretLike, name) || match(c.e.Deny, name))
+			ok = needed || match(c.e.Allow, name) || !(match(secretLike, name) || match(c.e.Deny, name))
 		}
 		if ok {
 			out = append(out, kv)
