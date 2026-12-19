@@ -82,7 +82,10 @@ func Run() error {
 			mygo.App.Quit()
 		}
 	})
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		if !a.confirmQuit(e) {
+			return
+		}
 		a.saveNow()
 		if !a.sidebarWidthDue.IsZero() {
 			a.savePreferences()

@@ -93,8 +93,35 @@ var askClose = func(a *App, q closeQuestion, then func(close, dontAsk bool)) {
 }
 
 // confirmClose runs close at once when nothing runs in the panes or the
-// user turned the question off, and otherwise after asking.
+// user turned the question off, and otherwise after asking. Closing the
+// Task Board while the AI team has work asks first of all.
 func (a *App) confirmClose(what string, panes []*Pane, close func()) {
+	if a.confirming {
+		return
+	}
+	work := a.teamWork()
+	if work.any() && !prefs.TeamNoConfirm && slices.ContainsFunc(panes, func(p *Pane) bool { return p.tasksState() != nil }) {
+		a.confirming = true
+		askClose(a, workspaceCloseQuestion(work), func(ok, dontAsk bool) {
+			a.confirming = false
+			if dontAsk {
+				prefs.TeamNoConfirm = true
+				a.savePreferences()
+			}
+			if ok {
+				a.confirmPrograms(what, panes, close)
+			}
+			a.changed()
+		})
+		return
+	}
+	a.confirmPrograms(what, panes, close)
+}
+
+// confirmPrograms asks before closing panes in which programs run. A
+// worker of the AI team runs on when its pane closes, so it doesn't count.
+func (a *App) confirmPrograms(what string, panes []*Pane, close func()) {
+	panes = slices.DeleteFunc(slices.Clone(panes), func(p *Pane) bool { return a.teamOwns(p.SID) })
 	names := busyPrograms(panes)
 	if len(names) == 0 || prefs.CloseNoConfirm || a.confirming {
 		if !a.confirming {
@@ -149,4 +176,14 @@ func (a *App) requestCloseTabs(tabs []*Tab) {
 			}
 		}
 	})
+}
+
+// quitAndEndDetail says what ending this machine's sessions stops, the AI
+// team's work included.
+func quitAndEndDetail(w teamWork) string {
+	d := "Their programs stop, and running agents are interrupted. Other machines keep their sessions."
+	if w.running > 0 || w.waiting > 0 {
+		d += " The AI team's running tasks are interrupted too: when Larik Desktop opens again, they count as failed and run again while they have attempts left."
+	}
+	return d
 }

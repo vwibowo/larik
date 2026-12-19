@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -8,8 +9,11 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/egoist/mygo"
 
 	"larik/internal/desktop/rex"
 	"larik/internal/desktop/team"
@@ -282,4 +286,113 @@ func (a *App) openTaskSession(board *Pane, sid, dir string) {
 	p.statusSeeded = true
 	a.focusReq = p
 	a.changed()
+}
+
+// teamWork is what the AI team has to do.
+type teamWork struct{ running, queued, waiting int }
+
+func (w teamWork) any() bool { return w.running+w.queued+w.waiting > 0 }
+
+// String writes "2 tasks are running, 3 are queued and 1 needs you".
+func (w teamWork) String() string {
+	var parts []string
+	add := func(n int, one, many string) {
+		if n == 0 {
+			return
+		}
+		verb := many
+		if n == 1 {
+			verb = one
+		}
+		parts = append(parts, fmt.Sprintf("%d %s", n, verb))
+	}
+	add(w.running, "is running", "are running")
+	add(w.queued, "is queued", "are queued")
+	add(w.waiting, "needs you", "need you")
+	if len(parts) == 0 {
+		return ""
+	}
+	first, rest, _ := strings.Cut(parts[0], " ")
+	noun := "tasks"
+	if first == "1" {
+		noun = "task"
+	}
+	parts[0] = first + " " + noun + " " + rest
+	return listNames(parts)
+}
+
+func (a *App) teamWork() teamWork {
+	if a.team == nil {
+		return teamWork{}
+	}
+	n := a.team.Board().Counts()
+	w := teamWork{running: n[team.Running] + n[team.Starting], waiting: n[team.NeedsYou]}
+	if !a.team.Config().Paused {
+		w.queued = n[team.Open]
+	}
+	return w
+}
+
+// workspaceCloseQuestion asks before closing the Task Board while the team
+// has work. The work goes on: only the board closes.
+func workspaceCloseQuestion(w teamWork) closeQuestion {
+	return closeQuestion{message: "Close the Workspace?", button: "Close",
+		detail: w.String() + ". They keep going in the background; the Workspace button beside + opens the board again. " +
+			"To stop them, pause the team or cancel tasks on the board."}
+}
+
+// askQuit asks before quitting while the AI team has work, and tells what
+// the user chose: keep Desktop in the menu bar, quit, or neither. Tests
+// replace it.
+var askQuit = func(a *App, w teamWork, inTray bool, then func(choice string)) {
+	buttons := []string{"Quit", "Cancel"}
+	if inTray {
+		buttons = []string{"Keep in Menu Bar", "Quit", "Cancel"}
+	}
+	go func() {
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Type: mygo.MessageWarning,
+			Title: "Quit while the AI team works?", Message: "Quit Larik Desktop while the AI team works?",
+			Detail:  w.String() + ". Agents already running go on in their sessions, but no task starts, and none is reviewed, until you open Larik Desktop again.",
+			Buttons: buttons, DefaultButton: 0, CancelButton: len(buttons) - 1, CheckboxLabel: "Don't ask again"})
+		choice := "cancel"
+		if err == nil && res.Button < len(buttons)-1 {
+			choice = map[string]string{"Keep in Menu Bar": "tray", "Quit": "quit"}[buttons[res.Button]]
+			if res.CheckboxChecked {
+				choice += "!"
+			}
+		}
+		a.onMain(func() { then(choice) })
+	}()
+}
+
+// confirmQuit holds a quit back while the AI team has work, to ask first.
+// It tells whether the quit may go on now.
+func (a *App) confirmQuit(e *mygo.QuitEvent) bool {
+	if e == nil || e.SessionEnding || a.quitting || a.quitConfirmed || prefs.TeamNoConfirm || a.confirming {
+		return true
+	}
+	w := a.teamWork()
+	if !w.any() {
+		return true
+	}
+	e.PreventDefault()
+	a.confirming = true
+	askQuit(a, w, trayOn() && a.tray != nil, func(choice string) {
+		a.confirming = false
+		if strings.HasSuffix(choice, "!") {
+			prefs.TeamNoConfirm = true
+			a.savePreferences()
+			choice = strings.TrimSuffix(choice, "!")
+		}
+		switch choice {
+		case "tray":
+			if a.win != nil {
+				a.win.Close()
+			}
+		case "quit":
+			a.quitConfirmed = true
+			mygo.App.Quit()
+		}
+	})
+	return false
 }

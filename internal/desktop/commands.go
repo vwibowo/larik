@@ -576,7 +576,7 @@ func (a *App) confirmQuitAndEnd() {
 		msg = fmt.Sprintf("End %d terminal sessions on %s and quit?", n, thisMachine())
 	}
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Type: mygo.MessageWarning, Title: "Quit and End Sessions",
-		Message: msg, Detail: "Their programs stop, and running agents are interrupted. Other machines keep their sessions.",
+		Message: msg, Detail: quitAndEndDetail(a.teamWork()),
 		Buttons: []string{"End Sessions and Quit", "Cancel"}, DefaultButton: 1, CancelButton: 1, DestructiveButtons: []int{0}})
 	if err != nil || res.Button != 0 {
 		return

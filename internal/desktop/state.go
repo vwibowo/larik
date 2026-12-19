@@ -187,17 +187,20 @@ type App struct {
 	hostFocus    bool // the popover's current machine takes the focus
 	cheatOpen    bool // the keyboard cheat sheet
 	confirming   bool // a close confirmation is showing
-	cheatQuery   string
-	renaming     *Tab
-	renameText   string
-	renameFocus  bool
-	saveDue      bool
-	lastSave     time.Time
-	quitting     bool
-	focusedWin   bool
-	badge        int // panes counted on the Dock icon
-	lastSnapshot string
-	title        string
+	// quitConfirmed lets a quit the user confirmed while the AI team had
+	// work go through.
+	quitConfirmed bool
+	cheatQuery    string
+	renaming      *Tab
+	renameText    string
+	renameFocus   bool
+	saveDue       bool
+	lastSave      time.Time
+	quitting      bool
+	focusedWin    bool
+	badge         int // panes counted on the Dock icon
+	lastSnapshot  string
+	title         string
 	// closed are the panes and tabs Undo Close can bring back, the
 	// latest last.
 	closed []*closedItem

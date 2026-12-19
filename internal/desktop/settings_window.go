@@ -414,6 +414,14 @@ func (a *App) workspaceSettings(c *ui.Context) {
 			}
 		})
 		settingsDivider(c)
+		settingsRow(c, "Ask before closing the AI team's Workspace", "Closing the Task Board, or quitting Larik Desktop, while tasks run, wait or are queued asks first.", func() {
+			ask := !prefs.TeamNoConfirm
+			if ui.Switch(c.Key("confirm-team"), &ask).Changed() {
+				prefs.TeamNoConfirm = !ask
+				a.savePreferences()
+			}
+		})
+		settingsDivider(c)
 		settingsRow(c, "Undo Close", "How long a closed pane or tab can come back with Reopen Closed Pane, its terminals still running.", func() {
 			var labels []string
 			choice := ""
