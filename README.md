@@ -18,7 +18,9 @@ larik-rook login                 # Sign in with ChatGPT (plan usage); or: login 
 larik-rook                       # interactive (Bubble Tea)
 larik-rook -c                    # continue the newest session in this folder
 larik-rook -p "fix the test"     # headless: activity on stderr, final reply on stdout
-larik-rook models [provider]     # catwalk's catalog
+larik-rook providers             # every provider: the agents agy and claude-code, then the catalog
+larik-rook --provider claude-code   # or: --provider agy, --provider anthropic [--model sonnet]
+larik-rook models [provider]     # catwalk's catalog (models agy / models claude-code say how theirs are listed)
 larik-rook undo                  # take back the last turn's file changes
 larik-rook trust | untrust       # let this folder's AGENTS.md load (or stop)
 larik-rook mcp list|tools|call   # MCP servers, reached by the model through bash
@@ -61,7 +63,9 @@ Typing helps you along: `/` lists the commands (and `/model ` lists models), `@`
 working folder (or complete a path like `@src/`), and `!cmd` runs a shell command yourself and tells the model what it
 printed. ↑↓ choose, Tab completes, Enter accepts, Esc closes.
 
-Commands: `/model [provider/model]` (a picker; same API type only), `/resume [N]` (a picker), `/fork`, `/undo`,
+Commands: `/model [provider/model]` (a picker; same API type only), `/provider [name]` (a picker of every provider, agents
+first; it starts a **new session** on the one you choose, because a transcript cannot move between providers; `/resume`
+goes back), `/resume [N]` (a picker), `/fork`, `/undo`,
 `/trust`, `/help`, `/quit`. Ctrl+C interrupts a turn. Typing while the model works queues a message for its next call.
 
 `~/.larik-rook/AGENTS.md` is always read. A project's `AGENTS.md` is repository content, so it loads only from a
@@ -163,6 +167,9 @@ larik-rook starts `agy acp`, sends your message, streams what the agent says and
 `model` is optional (the agent's own choice); `/model` lists the agent's models. `acp` has `command` (default `agy`),
 `args` (default `["acp"]`), `env`, and `permission`. Another ACP agent can be used with `"api_type": "acp"` and
 `acp.command`.
+
+Start it with `larik-rook --provider agy`, or from inside larik-rook with `/provider`. It does not appear in `/model` or
+`larik-rook models`, which list model APIs; `larik-rook providers` lists the agents.
 
 **This is a different mode.** The agent runs its own loop and its own tools; larik-rook's `bash` tool is not used.
 

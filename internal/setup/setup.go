@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"os/exec"
 
 	"charm.land/catwalk/v3/pkg/catwalk"
 	"github.com/anthropics/anthropic-sdk-go/option"
@@ -125,6 +126,37 @@ const ACPType = catwalk.Type("acp")
 // IsACP reports whether the config selects an Agent Client Protocol agent instead of a model API.
 func IsACP(cfg *config.Config) bool {
 	return cfg.Provider == "agy" || cfg.APIType == string(ACPType)
+}
+
+// ProviderInfo describes one provider a session can use.
+type ProviderInfo struct {
+	ID        string
+	Kind      string // the API type, or "agent" for agy and Claude Code
+	Detail    string
+	Delegated bool   // an agent that runs its own tools
+	Missing   string // for an agent: the command that was not found on PATH ("" when it is there)
+}
+
+// Providers lists the agents first, then the catalog's providers. cfg says which commands the agents run.
+func Providers(cfg *config.Config) []ProviderInfo {
+	agent := func(id, kind, cmd, def, note string) ProviderInfo {
+		if cmd == "" {
+			cmd = def
+		}
+		p := ProviderInfo{ID: id, Kind: kind, Detail: note, Delegated: true}
+		if _, err := exec.LookPath(cmd); err != nil {
+			p.Missing = cmd
+		}
+		return p
+	}
+	out := []ProviderInfo{
+		agent("agy", "agent (ACP)", cfg.ACP.Command, "agy", "Google Antigravity; runs its own tools"),
+		agent("claude-code", "agent (CLI)", cfg.Claude.Command, "claude", "your claude CLI; runs its own tools"),
+	}
+	for _, p := range catalog.Providers() {
+		out = append(out, ProviderInfo{ID: string(p.ID), Kind: string(p.Type), Detail: fmt.Sprintf("%d models", len(p.Models))})
+	}
+	return out
 }
 
 // ClaudeType is the API type of the Claude Code CLI as a delegated agent.

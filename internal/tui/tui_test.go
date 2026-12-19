@@ -761,3 +761,48 @@ func TestPermissionRequestsQueueBehindAnOpenListAndEndWithTheTurn(t *testing.T) 
 	}
 	_ = ch
 }
+
+func TestProviderCommandStartsANewSessionOnTheChosenProvider(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	var asked []string
+	m.opt.Providers = func() []Choice {
+		return []Choice{{"agy", "agent (ACP)"}, {"claude-code", "agent (CLI)"}, {"openai", "responses"}}
+	}
+	m.opt.NewProvider = func(spec string) (*setup.Result, string, error) {
+		asked = append(asked, spec)
+		if spec == "broken" {
+			return nil, "", errors.New("claude was not found on PATH")
+		}
+		return &setup.Result{Target: catalog.Target{ProviderID: spec, APIType: catwalk.Type("claude-code"),
+			Model: catwalk.Model{ID: "default"}}}, "the agent runs its own tools", nil
+	}
+	m.ta.SetValue("/provider")
+	m.command("/provider")
+	if m.pick == nil || len(m.pick.all) != 3 || !strings.Contains(m.pick.title, "new session") {
+		t.Fatalf("a list of the providers must open: %+v", m.pick)
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // claude-code
+	if len(asked) != 1 || asked[0] != "claude-code" || m.opt.Title != "claude-code/default" || m.opt.APIType != "claude-code" {
+		t.Fatalf("asked=%v title=%q type=%q", asked, m.opt.Title, m.opt.APIType)
+	}
+	var text []string
+	for _, b := range m.blocks {
+		text = append(text, b.text)
+	}
+	if all := strings.Join(text, "\n"); !strings.Contains(all, "new session on claude-code/default") || !strings.Contains(all, "runs its own tools") {
+		t.Fatalf("the person must be told: %q", all)
+	}
+	// A failure leaves everything as it was and says why.
+	m.command("/provider broken")
+	if m.opt.Title != "claude-code/default" || m.blocks[len(m.blocks)-1].k != kError {
+		t.Fatalf("%q %+v", m.opt.Title, m.blocks[len(m.blocks)-1])
+	}
+	// Not while a turn is running.
+	m.running = true
+	before := len(asked)
+	m.command("/provider openai")
+	if len(asked) != before {
+		t.Fatal("a running turn must not be left for another provider")
+	}
+}

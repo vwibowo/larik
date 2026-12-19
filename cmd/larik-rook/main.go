@@ -39,7 +39,7 @@ import (
 var promptTmpl string
 
 func main() {
-	provFlag := flag.String("provider", "", "catalog provider id (default from config)")
+	provFlag := flag.String("provider", "", "provider id: a catalog provider, or the agents agy and claude-code (see `larik-rook providers`)")
 	modelFlag := flag.String("model", "", "model id")
 	prompt := flag.String("p", "", "run headless: activity on stderr, final reply on stdout")
 	cont := flag.Bool("c", false, "continue the last session in this directory")
@@ -58,6 +58,8 @@ func main() {
 		err = skillsCmd()
 	case "undo":
 		err = undoCmd()
+	case "providers":
+		err = providersCmd()
 	case "models":
 		err = models(flag.Arg(1))
 	case "logout":
@@ -108,9 +110,11 @@ func run(prompt string, cont bool, prov, model string) error {
 	if err != nil {
 		return err
 	}
-	if c, ok := built.Provider.(interface{ Close() }); ok {
-		defer c.Close() // ends a delegated agent's process
-	}
+	defer func() { // ends a delegated agent's process (the provider in use at the end, after any /provider switch)
+		if c, ok := built.Provider.(interface{ Close() }); ok {
+			c.Close()
+		}
+	}()
 	apiType := string(built.Target.APIType)
 	var dir string
 	if resumed == nil {
@@ -155,16 +159,7 @@ func run(prompt string, cont bool, prov, model string) error {
 	a.Confine = conf
 	safety := conf.Describe()
 	if delegated {
-		safety = "the agent runs its own tools with your permissions; the sandbox does not apply."
-		if perm, key := setup.DelegatedPermission(&cfg); prompt != "" {
-			if perm == "allow" {
-				safety += " Every request it makes is allowed (" + key + ")."
-			} else {
-				safety += ` Its requests to run commands or edit files are denied; set ` + key + ` to "allow" to allow them.`
-			}
-		} else {
-			safety += " Its requests to run commands or edit files are asked here."
-		}
+		safety = delegatedSafety(&cfg, prompt != "")
 	}
 	if vis := conf.VisibleSecrets(); conf.Active() && len(vis) > 0 {
 		safety += "\n⚠ commands can still read these variables from the process table: " + strings.Join(vis, ", ") +
@@ -218,10 +213,72 @@ func run(prompt string, cont bool, prov, model string) error {
 		old.Unlock()
 		return nil
 	}
+	// newProvider starts a new session on another provider. The running session cannot move: its transcript is in the
+	// first provider's own format.
+	newProvider := func(spec string) (*setup.Result, string, error) {
+		c := cfg
+		d := config.Default()
+		c.Provider, c.Model, c.ContextWindow = spec, "", nil
+		c.APIType, c.APIBase, c.APIKeyEnv = d.APIType, d.APIBase, d.APIKeyEnv // those belong to the first provider
+		var info *setup.ProviderInfo
+		for _, p := range setup.Providers(&c) {
+			if p.ID == spec {
+				p := p
+				info = &p
+			}
+		}
+		if info == nil {
+			return nil, "", fmt.Errorf("unknown provider %q (see /provider)", spec)
+		}
+		if info.Missing != "" {
+			return nil, "", fmt.Errorf("%s was not found on PATH: install it and sign in first", info.Missing)
+		}
+		nb, err := setup.Build(&c, store)
+		if err != nil {
+			return nil, "", err
+		}
+		if setup.IsDelegated(&c) && conf.Active() {
+			return nil, "", errors.New("sandbox and bash_env do not apply to a delegated agent: turn them off in config.json first")
+		}
+		ndir, err := session.NewDir(home)
+		if err != nil {
+			return nil, "", err
+		}
+		s, err := session.Open(ndir)
+		if err != nil {
+			return nil, "", err
+		}
+		if err := s.Lock(); err != nil {
+			return nil, "", err
+		}
+		s.Info.Workdir, s.Info.APIType = cfg.Workdir, string(nb.Target.APIType)
+		s.Info.Provider, s.Info.Model = nb.Target.ProviderID, nb.Target.Model.ID
+		var win *int
+		if w := int(nb.Target.Model.ContextWindow); w > 0 {
+			win = &w
+		}
+		oldProv, oldSess := built.Provider, a.Sess
+		snap = snapshots.New(home, ndir, cfg.Workdir)
+		a.Switch(nb.Provider, nb.Prices, win)
+		a.Vision = nb.Vision
+		a.Rebind(s, render(ndir), snap)
+		a.FirstContext = firstContext()
+		oldSess.Unlock()
+		if cl, ok := oldProv.(interface{ Close() }); ok {
+			cl.Close()
+		}
+		built, apiType = nb, string(nb.Target.APIType)
+		notice := ""
+		if setup.IsDelegated(&c) {
+			notice = delegatedSafety(&c, false)
+		}
+		return nb, notice, nil
+	}
 	if prompt == "" {
-		return runTUI(a, built, cfg, store, tuiHooks{
-			undo:     func() (*snapshots.Result, error) { return snap.Undo() },
-			sessions: func() []session.Listed { return sameFolder(home, cfg.Workdir, a.Sess.Dir) },
+		return runTUI(a, func() *setup.Result { return built }, cfg, store, tuiHooks{
+			newProvider: newProvider,
+			undo:        func() (*snapshots.Result, error) { return snap.Undo() },
+			sessions:    func() []session.Listed { return sameFolder(home, cfg.Workdir, a.Sess.Dir) },
 			resume: func(l session.Listed) error {
 				if l.Info.APIType != "" && l.Info.APIType != apiType {
 					return fmt.Errorf("that session speaks %s; this one %s. Start larik-rook with --provider/--model for it",
@@ -282,6 +339,19 @@ func run(prompt string, cont bool, prov, model string) error {
 	return nil
 }
 
+// delegatedSafety says what is and is not limited when an agent runs its own tools.
+func delegatedSafety(cfg *config.Config, headless bool) string {
+	s := "the agent runs its own tools with your permissions; the sandbox does not apply."
+	perm, key := setup.DelegatedPermission(cfg)
+	switch {
+	case !headless:
+		return s + " Its requests to run commands or edit files are asked here."
+	case perm == "allow":
+		return s + " Every request it makes is allowed (" + key + ")."
+	}
+	return s + ` Its requests to run commands or edit files are denied; set ` + key + ` to "allow" to allow them.`
+}
+
 // sameFolder lists sessions started in workdir, leaving out the one in use.
 func sameFolder(home, workdir, current string) []session.Listed {
 	var out []session.Listed
@@ -322,7 +392,35 @@ func logout() error {
 }
 
 // models lists catalog providers, or one provider's models with context window and prices.
+// providersCmd lists every provider a session can use: the agents first, then the catalog.
+func providersCmd() error {
+	cfg, err := config.Load(config.Home())
+	if err != nil {
+		return err
+	}
+	for _, p := range setup.Providers(&cfg) {
+		note := p.Detail
+		if p.Missing != "" {
+			note = "not found on PATH: " + p.Missing
+		}
+		fmt.Printf("%-18s %-14s %s\n", p.ID, p.Kind, note)
+	}
+	fmt.Println("\nuse one with: larik-rook --provider <id> [--model <model>]   (or /provider inside)")
+	return nil
+}
+
 func models(provID string) error {
+	switch provID {
+	case "claude-code":
+		fmt.Println("Claude Code takes an alias or a full model id:")
+		fmt.Println("  opus, sonnet, haiku   (the latest of each)")
+		fmt.Println("use one with: larik-rook --provider claude-code --model sonnet   (or /model inside)")
+		return nil
+	case "agy":
+		fmt.Println("Antigravity offers the models of your account; they are listed by the agent itself.")
+		fmt.Println("start larik-rook --provider agy and use /model to see and pick them.")
+		return nil
+	}
 	for _, p := range catalog.Providers() {
 		if provID == "" {
 			fmt.Printf("%-18s %-12s %d models\n", p.ID, p.Type, len(p.Models))
@@ -340,29 +438,34 @@ func models(provID string) error {
 }
 
 type tuiHooks struct {
-	undo      func() (*snapshots.Result, error)
-	sessions  func() []session.Listed
-	resume    func(session.Listed) error
-	history   bool
-	fork      func() error
-	models    func() []tui.Choice
-	startup   string
-	trust     func() (string, error)
-	skills    func() []tui.Skill
-	safety    string
-	untrusted func() string
-	rename    func(string) error
-	delete    func(session.Listed) error
+	newProvider func(spec string) (*setup.Result, string, error)
+	undo        func() (*snapshots.Result, error)
+	sessions    func() []session.Listed
+	resume      func(session.Listed) error
+	history     bool
+	fork        func() error
+	models      func() []tui.Choice
+	startup     string
+	trust       func() (string, error)
+	skills      func() []tui.Skill
+	safety      string
+	untrusted   func() string
+	rename      func(string) error
+	delete      func(session.Listed) error
 }
 
-func runTUI(a *agent.Agent, built *setup.Result, cfg config.Config, store *auth.Store, h tuiHooks) error {
+func runTUI(a *agent.Agent, current func() *setup.Result, cfg config.Config, store *auth.Store, h tuiHooks) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
+	built := current()
 	title := built.Target.ProviderID + "/" + built.Target.Model.ID
 	return tui.Run(ctx, tui.Options{Agent: a, Title: title, APIType: string(built.Target.APIType),
-		Undo: h.undo, Sessions: h.sessions, Resume: h.resume, ShowHistory: h.history,
+		Providers:   func() []tui.Choice { return providerChoices(&cfg) },
+		NewProvider: h.newProvider,
+		Undo:        h.undo, Sessions: h.sessions, Resume: h.resume, ShowHistory: h.history,
 		Cwd: cfg.Workdir, History: loadHistory(), SaveHistory: saveHistory, Startup: h.startup, Trust: h.trust, Fork: h.fork, Models: h.models, Skills: h.skills, Safety: h.safety, Untrusted: h.untrusted, Rename: h.rename, Delete: h.delete,
 		Build: func(spec string) (*setup.Result, error) {
+			built := current()                                        // /provider may have changed it
 			if p, ok := built.Provider.(provider.ModelSwitcher); ok { // the same agent, another of its models
 				id := strings.TrimPrefix(spec, built.Target.ProviderID+"/")
 				if err := p.UseModel(context.Background(), id); err != nil {
@@ -373,7 +476,7 @@ func runTUI(a *agent.Agent, built *setup.Result, cfg config.Config, store *auth.
 				return &setup.Result{Provider: built.Provider, Target: t, Vision: built.Vision}, nil
 			}
 			c := cfg
-			prov, model := c.Provider, spec
+			prov, model := built.Target.ProviderID, spec // a /provider switch may have moved us off the config's
 			// "openrouter/anthropic/claude-x": the first segment names the provider only if the catalog knows it.
 			if i := strings.Index(spec, "/"); i > 0 {
 				for _, p := range catalog.Providers() {
@@ -629,6 +732,19 @@ func skillsCmd() error {
 		fmt.Println("not loaded (untrusted):", r.Pending, "- run `larik-rook trust` here")
 	}
 	return nil
+}
+
+// providerChoices lists the providers /provider offers.
+func providerChoices(cfg *config.Config) []tui.Choice {
+	var out []tui.Choice
+	for _, p := range setup.Providers(cfg) {
+		d := p.Kind + " · " + p.Detail
+		if p.Missing != "" {
+			d = p.Kind + " · not found on PATH: " + p.Missing
+		}
+		out = append(out, tui.Choice{Spec: p.ID, Detail: d})
+	}
+	return out
 }
 
 // delegatedChoices lists the models a delegated agent offers.
