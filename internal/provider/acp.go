@@ -38,6 +38,7 @@ type ACP struct {
 	dir     string // the larik session's folder, where acp_session.json lives
 
 	window atomic.Int64 // the agent's context size, from its usage updates
+	denied atomic.Int32 // permission requests refused during the current turn
 
 	hmu    sync.Mutex // guards what the client's goroutines read: the observer and the reply being streamed
 	obs    Observer
@@ -250,15 +251,19 @@ func (p *ACP) onUpdate(sid string, u acp.Update) {
 }
 
 func (p *ACP) ask(ctx context.Context, perm acp.Permission) bool {
+	allow := false
 	switch p.Permission {
 	case "allow":
-		return true
+		allow = true
 	case "ask":
 		if f := p.observer().Ask; f != nil {
-			return f(ctx, perm.Title)
+			allow = f(ctx, perm.Title)
 		}
 	}
-	return false
+	if !allow {
+		p.denied.Add(1)
+	}
+	return allow
 }
 
 // Send gives the agent the user messages since its last reply and returns what it answered.
@@ -297,6 +302,7 @@ func (p *ACP) Send(ctx context.Context, req Request, onText func(string)) (*Resp
 		return nil, errors.New("nothing to send to the agent")
 	}
 	blocks = append([]acp.Block{acp.Text(strings.Join(texts, "\n\n"))}, blocks...)
+	p.denied.Store(0)
 	p.hmu.Lock()
 	p.cur, p.stream = "", onText
 	p.hmu.Unlock()
@@ -320,6 +326,9 @@ func (p *ACP) Send(ctx context.Context, req Request, onText func(string)) (*Resp
 	}
 	if strings.TrimSpace(reply) == "" {
 		reply = "(the agent made no text reply; see its tool activity above)"
+		if n := p.denied.Load(); n > 0 {
+			reply = fmt.Sprintf("(the agent made no text reply; %d of its requests were denied)", n)
+		}
 	}
 	u := res.Usage
 	return &Response{

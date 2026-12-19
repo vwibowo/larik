@@ -6,6 +6,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -25,6 +26,7 @@ import (
 	"larik-rook/internal/catalog"
 	"larik-rook/internal/config"
 	"larik-rook/internal/mcp"
+	"larik-rook/internal/provider"
 	"larik-rook/internal/sandbox"
 	"larik-rook/internal/session"
 	"larik-rook/internal/setup"
@@ -106,6 +108,9 @@ func run(prompt string, cont bool, prov, model string) error {
 	if err != nil {
 		return err
 	}
+	if c, ok := built.Provider.(interface{ Close() }); ok {
+		defer c.Close() // ends a delegated agent's process
+	}
 	apiType := string(built.Target.APIType)
 	var dir string
 	if resumed == nil {
@@ -142,8 +147,25 @@ func run(prompt string, cont bool, prov, model string) error {
 	if err != nil {
 		return err
 	}
+	delegated := setup.IsACP(&cfg)
+	if delegated && conf.Active() {
+		return errors.New("sandbox and bash_env do not apply to an ACP agent, which runs its own tools: " +
+			"turn them off in config.json, or use a model provider")
+	}
 	a.Confine = conf
 	safety := conf.Describe()
+	if delegated {
+		safety = "the agent runs its own tools with your permissions; the sandbox does not apply."
+		if prompt != "" {
+			if cfg.ACP.Permission == "allow" {
+				safety += " Every request it makes is allowed (acp.permission)."
+			} else {
+				safety += ` Its requests to run commands or edit files are denied; set acp.permission to "allow" to allow them.`
+			}
+		} else {
+			safety += " Its requests to run commands or edit files are asked here."
+		}
+	}
 	if vis := conf.VisibleSecrets(); conf.Active() && len(vis) > 0 {
 		safety += "\n⚠ commands can still read these variables from the process table: " + strings.Join(vis, ", ") +
 			". Keep keys in auth.json instead (`larik-rook login key NAME`) and start larik-rook without them."
@@ -214,7 +236,12 @@ func run(prompt string, cont bool, prov, model string) error {
 				}
 				return switchTo(dst)
 			},
-			models:  func() []tui.Choice { return modelChoices(built.Target) },
+			models: func() []tui.Choice {
+				if p, ok := built.Provider.(*provider.ACP); ok {
+					return acpChoices(p, built.Target.ProviderID)
+				}
+				return modelChoices(built.Target)
+			},
 			history: resumed != nil,
 			startup: pendingHint(am.Pending, skills.Load(home, cfg.Workdir).Pending),
 			untrusted: func() string {
@@ -336,6 +363,15 @@ func runTUI(a *agent.Agent, built *setup.Result, cfg config.Config, store *auth.
 		Undo: h.undo, Sessions: h.sessions, Resume: h.resume, ShowHistory: h.history,
 		Cwd: cfg.Workdir, History: loadHistory(), SaveHistory: saveHistory, Startup: h.startup, Trust: h.trust, Fork: h.fork, Models: h.models, Skills: h.skills, Safety: h.safety, Untrusted: h.untrusted, Rename: h.rename, Delete: h.delete,
 		Build: func(spec string) (*setup.Result, error) {
+			if p, ok := built.Provider.(*provider.ACP); ok { // the same agent process, another of its models
+				id := strings.TrimPrefix(spec, built.Target.ProviderID+"/")
+				if err := p.UseModel(context.Background(), id); err != nil {
+					return nil, err
+				}
+				t := built.Target
+				t.Model.ID, t.Model.Name = id, id
+				return &setup.Result{Provider: p, Target: t, Vision: built.Vision}, nil
+			}
 			c := cfg
 			prov, model := c.Provider, spec
 			// "openrouter/anthropic/claude-x": the first segment names the provider only if the catalog knows it.
@@ -593,6 +629,19 @@ func skillsCmd() error {
 		fmt.Println("not loaded (untrusted):", r.Pending, "- run `larik-rook trust` here")
 	}
 	return nil
+}
+
+// acpChoices lists the models an ACP agent offers.
+func acpChoices(p *provider.ACP, id string) []tui.Choice {
+	ms, _, err := p.Models(context.Background())
+	if err != nil {
+		return nil
+	}
+	var out []tui.Choice
+	for _, m := range ms {
+		out = append(out, tui.Choice{Spec: id + "/" + m.ID, Detail: m.Name})
+	}
+	return out
 }
 
 // modelChoices lists the models /model can switch to: those speaking the running session's API type, the

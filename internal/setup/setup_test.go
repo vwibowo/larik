@@ -67,3 +67,55 @@ func TestLoopbackHTTPOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildACPNeedsNoCatalogOrKey(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	cfg := config.Default()
+	cfg.Provider, cfg.Workdir = "agy", "/work"
+	if !IsACP(&cfg) {
+		t.Fatal("provider agy selects ACP")
+	}
+	r, err := Build(&cfg, &auth.Store{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := r.Provider.(*provider.ACP)
+	if !ok || p.Command != "agy" || len(p.Args) != 1 || p.Args[0] != "acp" || p.Dir != "/work" || p.Permission != "ask" {
+		t.Fatalf("%T %+v", r.Provider, p)
+	}
+	if r.Target.APIType != ACPType || r.Target.ProviderID != "agy" || r.Target.Model.ID != "default" || r.Prices != nil || !r.Vision {
+		t.Fatalf("%+v", r)
+	}
+	if _, ok := r.Provider.(provider.Delegating); !ok {
+		t.Fatal("must be delegating")
+	}
+	// A session that recorded "default" must not ask the agent for a model of that name.
+	cfg.Model = "default"
+	r, _ = Build(&cfg, &auth.Store{Root: t.TempDir()})
+	if r.Provider.(*provider.ACP).Model != "" {
+		t.Fatal(`"default" means the agent's own choice`)
+	}
+	cfg.Model = "gemini-helium-high"
+	r, _ = Build(&cfg, &auth.Store{Root: t.TempDir()})
+	if r.Provider.(*provider.ACP).Model != "gemini-helium-high" || r.Target.Model.ID != "gemini-helium-high" {
+		t.Fatalf("%+v", r.Target)
+	}
+}
+
+func TestBuildACPValidatesItsSettings(t *testing.T) {
+	cfg := config.Default()
+	cfg.Provider, cfg.ACP.Permission = "agy", "sometimes"
+	if _, err := Build(&cfg, &auth.Store{Root: t.TempDir()}); err == nil {
+		t.Fatal("an unknown permission must stop startup")
+	}
+	cfg = config.Default()
+	cfg.APIType = "acp" // another agent: it must say how to start it
+	if _, err := Build(&cfg, &auth.Store{Root: t.TempDir()}); err == nil {
+		t.Fatal("api_type acp without a command must be an error")
+	}
+	cfg.ACP = config.ACPSettings{Command: "other-agent", Args: []string{"serve"}, Permission: "allow"}
+	r, err := Build(&cfg, &auth.Store{Root: t.TempDir()})
+	if err != nil || r.Provider.(*provider.ACP).Command != "other-agent" || r.Provider.(*provider.ACP).Permission != "allow" {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
