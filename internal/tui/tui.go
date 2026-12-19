@@ -74,8 +74,13 @@ type (
 	toolStartMsg struct{ cmd, desc string }
 	toolEndMsg   string
 	noticeMsg    string
-	meterMsg     session.Meta
-	retryMsg     struct {
+	// permissionMsg is a delegated agent asking to run something; the agent goroutine waits on reply.
+	permissionMsg struct {
+		desc  string
+		reply chan bool
+	}
+	meterMsg session.Meta
+	retryMsg struct {
 		n    int
 		wait time.Duration
 		why  string
@@ -137,12 +142,14 @@ type model struct {
 	meta      session.Meta
 	ctrlC     time.Time
 	hist      []string
-	pick      *picker  // an open list that replaces the input box
-	hi        int      // position in hist while browsing; len(hist) when not
-	sug       *suggest // completions for "/", "@" and "!" shown above the input
-	sugVal    string   // the input the suggestions were computed for
-	sugOff    string   // the input whose suggestions the person closed with esc
-	idx       []string // paths under the working folder, for "@" search
+	pick      *picker         // an open list that replaces the input box
+	perms     []permissionMsg // permission requests waiting for the list
+	permPick  *picker         // the open list is a permission request
+	hi        int             // position in hist while browsing; len(hist) when not
+	sug       *suggest        // completions for "/", "@" and "!" shown above the input
+	sugVal    string          // the input the suggestions were computed for
+	sugOff    string          // the input whose suggestions the person closed with esc
+	idx       []string        // paths under the working folder, for "@" search
 	idxAt     time.Time
 	idxRoot   string
 	bang      bool      // a "!" command is running
@@ -204,6 +211,36 @@ func Run(ctx context.Context, o Options) error {
 	return err
 }
 
+// askNext opens the next waiting permission request, when no other list is open. Closing the list without a choice
+// denies: the agent is waiting for an answer and must always get one.
+func (m *model) askNext() {
+	if m.pick != nil || len(m.perms) == 0 {
+		return
+	}
+	req := m.perms[0]
+	m.perms = m.perms[1:]
+	answer := func(ok bool) { req.reply <- ok } // buffered: a closed turn cannot block it
+	desc := strings.Join(strings.Fields(req.desc), " ")
+	m.pick = &picker{title: "the agent wants to run: " + clipText(desc, 100) + " —",
+		all:    []Choice{{"allow", "run it this once"}, {"deny", "refuse it"}},
+		onPick: func(c Choice) { answer(c.Spec == "allow") }, onClose: func() { answer(false) }}
+	m.permPick = m.pick
+	m.dirty = true
+}
+
+// denyPermissions closes a permission list and drops the waiting ones: the turn they belonged to is over.
+func (m *model) denyPermissions() {
+	for _, r := range m.perms {
+		r.reply <- false
+	}
+	m.perms = nil
+	if m.permPick != nil && m.pick == m.permPick {
+		m.permPick.onClose()
+		m.pick = nil
+	}
+	m.permPick = nil
+}
+
 // hook connects agent events to the program.
 func (m *model) hook() {
 	m.ag.Ev = agent.Events{
@@ -211,7 +248,17 @@ func (m *model) hook() {
 		ToolStart: func(cmd, desc string) { m.send(toolStartMsg{cmd, desc}) },
 		ToolEnd:   func(r string) { m.send(toolEndMsg(r)) },
 		Notice:    func(t string) { m.send(noticeMsg(t)) },
-		Status:    func(string) { m.send(meterMsg(m.ag.Sess.Meta)) }, // called on the agent goroutine
+		Permission: func(ctx context.Context, desc string) bool {
+			reply := make(chan bool, 1)
+			m.send(permissionMsg{desc, reply})
+			select {
+			case ok := <-reply:
+				return ok
+			case <-ctx.Done():
+				return false
+			}
+		},
+		Status: func(string) { m.send(meterMsg(m.ag.Sess.Meta)) }, // called on the agent goroutine
 		Retry: func(n int, wait time.Duration, why string) {
 			m.send(retryMsg{n, wait, why})
 		},
@@ -387,6 +434,10 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 	case noticeMsg:
 		m.add(kInfo, "⟲ "+string(msg))
 		return nil
+	case permissionMsg:
+		m.perms = append(m.perms, msg)
+		m.askNext()
+		return nil
 	case meterMsg:
 		m.meta = session.Meta(msg)
 		return nil
@@ -405,6 +456,7 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		return nil
 	case doneMsg:
 		m.running, m.act, m.cancel = false, "", nil
+		m.denyPermissions()
 		m.flush()
 		switch {
 		case msg.err == nil:
@@ -448,6 +500,7 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 			if m.pick == p { // onPick may have opened another list
 				m.pick = nil
 			}
+			m.askNext()
 		}
 		return nil
 	}
@@ -1017,6 +1070,10 @@ func pastedImage(content, cwd string) (string, bool) {
 // rewind opens the list of earlier messages; choosing one takes the conversation (and, if wanted, the files) back to
 // before it and puts the message in the input to be edited.
 func (m *model) rewind() tea.Cmd {
+	if m.ag.Delegated() {
+		m.add(kInfo, "rewind is not available here: the agent keeps its own history")
+		return nil
+	}
 	if m.running {
 		m.add(kInfo, "wait until the turn ends (ctrl+c interrupts it)")
 		return nil

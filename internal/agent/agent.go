@@ -81,6 +81,9 @@ func (a *Agent) delegating() bool {
 	return ok && d.Delegating()
 }
 
+// Delegated reports whether the provider runs its own agent loop and tools.
+func (a *Agent) Delegated() bool { return a.delegating() }
+
 // ErrDelegated is why some commands do not work with a delegating provider.
 var ErrDelegated = errors.New("not available with a delegated agent: it keeps its own history and tools")
 
