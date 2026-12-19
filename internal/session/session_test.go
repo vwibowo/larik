@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -202,5 +203,42 @@ func TestOutPathDoesNotWrapAtTurn1000(t *testing.T) {
 	s.Meta.Turn = 7
 	if got := filepath.Base(s.OutPath(2)); got != "t007_c2.txt" {
 		t.Fatalf("old names changed: %s", got)
+	}
+}
+
+func TestOnlyOneWriterPerSession(t *testing.T) {
+	home := t.TempDir()
+	dir, _ := NewDir(home)
+	a, _ := Open(dir)
+	b, _ := Open(dir)
+	if err := a.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Lock(); err != nil {
+		t.Fatalf("locking twice must be harmless: %v", err)
+	}
+	if err := b.Lock(); !errors.Is(err, ErrInUse) {
+		t.Fatalf("a second writer must be refused, got %v", err)
+	}
+	if err := a.Save(); err != nil { // the lock file does not get in the way of a session's files
+		t.Fatal(err)
+	}
+	if err := Delete(home, dir); !errors.Is(err, ErrInUse) {
+		t.Fatalf("a session in use must not be deleted, got %v", err)
+	}
+	dst, err := Fork(home, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, lockName)); err == nil {
+		t.Fatal("a fork must not carry the lock file")
+	}
+	a.Unlock()
+	if err := b.Lock(); err != nil {
+		t.Fatalf("after Unlock the session is free: %v", err)
+	}
+	b.Unlock()
+	if err := Delete(home, dir); err != nil {
+		t.Fatal(err)
 	}
 }
