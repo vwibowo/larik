@@ -306,6 +306,10 @@ func (p *ACP) Send(ctx context.Context, req Request, onText func(string)) (*Resp
 	p.stream = nil
 	p.hmu.Unlock()
 	if err != nil {
+		if errors.Is(err, acp.ErrClosed) { // the agent died: the next turn starts it again and resumes the conversation
+			p.client.Close()
+			p.client, p.sid = nil, ""
+		}
 		return nil, err
 	}
 	if res.StopReason == "refusal" {

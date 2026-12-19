@@ -70,6 +70,9 @@ func (a *Agent) Turns() []Turn {
 // that turn and every later one are undone too (around any edits the person made since). The model is told what it
 // cannot see for itself.
 func (a *Agent) Rewind(t Turn, files bool) (*snapshots.Result, error) {
+	if a.delegating() {
+		return nil, fmt.Errorf("rewind is %w", ErrDelegated)
+	}
 	if t.Item < 0 || t.Item >= len(a.Sess.Items) {
 		return nil, errors.New("that message is no longer in the transcript")
 	}
