@@ -133,7 +133,7 @@ func (a *Agent) Switch(p provider.Provider, prices *Prices, window *int) {
 func (a *Agent) StatusLine() string {
 	m := a.Sess.Meta
 	cost := ""
-	if m.CostKnown && a.Prices != nil {
+	if m.CostKnown && (a.Prices != nil || m.CostUSD > 0) {
 		cost = fmt.Sprintf(" | $%.2f", m.CostUSD)
 	}
 	win := ""
@@ -397,7 +397,10 @@ func (a *Agent) account(u provider.Usage) {
 	m.CachedTokens += u.Cached
 	m.OutputTokens += u.Output
 	m.LastContext = u.Input
-	if a.Prices != nil {
+	switch {
+	case u.CostUSD > 0:
+		m.CostUSD += u.CostUSD
+	case a.Prices != nil:
 		m.CostUSD += (float64(u.Input-u.Cached)*a.Prices.In + float64(u.Cached)*a.Prices.Cached +
 			float64(u.Output)*a.Prices.Out) / 1e6
 	}

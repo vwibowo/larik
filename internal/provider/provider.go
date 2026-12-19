@@ -20,6 +20,9 @@ type Call struct {
 // Usage is the token accounting of one request.
 type Usage struct {
 	Input, Cached, CacheWrite, Output int
+	// CostUSD is the cost of the request when the provider itself reports it (a delegated agent that prices its own
+	// calls); the harness then uses it instead of computing one from prices.
+	CostUSD float64
 }
 
 // Request is everything one model call needs.
