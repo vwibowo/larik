@@ -173,3 +173,22 @@ func TestDisabledInHome(t *testing.T) {
 		t.Fatal(c, err)
 	}
 }
+
+// A second turn in the same workspace is refused an undo record while the first is running.
+func TestOverlappingTurnsAreNotRecordedTogether(t *testing.T) {
+	e := newEnv(t)
+	other := New(e.s.gitDir[:strings.LastIndex(e.s.gitDir, "/snapshots/")], t.TempDir(), e.s.workdir)
+	c1, err := e.s.Checkpoint("first")
+	if err != nil || c1 == "" {
+		t.Fatalf("first checkpoint: %q %v", c1, err)
+	}
+	if c2, err := other.Checkpoint("second"); err == nil || c2 != "" || other.Disabled == "" {
+		t.Fatalf("overlapping checkpoint must be refused: %q %v", c2, err)
+	}
+	if err := e.s.Finish(c1); err != nil {
+		t.Fatal(err)
+	}
+	if c3, err := other.Checkpoint("third"); err != nil || c3 == "" {
+		t.Fatalf("after Finish the workspace is free: %q %v", c3, err)
+	}
+}
