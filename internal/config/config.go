@@ -2,8 +2,10 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -73,6 +75,12 @@ func Load(home string) (Config, error) {
 	if err != nil {
 		return cfg, err
 	}
-	// Unmarshal onto the defaults so keys absent from the file keep their default.
-	return cfg, json.Unmarshal(b, &cfg)
+	// Decode onto the defaults so keys absent from the file keep their default. An unknown key is an error: a typo
+	// such as "sandbx" would otherwise leave the protection it was meant to turn on silently off.
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cfg); err != nil {
+		return cfg, fmt.Errorf("config.json: %w", err)
+	}
+	return cfg, nil
 }

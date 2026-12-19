@@ -172,8 +172,12 @@ func atomicWrite(path string, b []byte) error {
 }
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
-func pad(n int) string {
-	return string([]byte{byte('0' + n/100%10), byte('0' + n/10%10), byte('0' + n%10)})
+func pad(n int) string { // at least three digits, and never fewer: turn 1000 must not reuse turn 000's file name
+	s := itoa(n)
+	for len(s) < 3 {
+		s = "0" + s
+	}
+	return s
 }
 func pad1(n int) string { return itoa(n) }
 
