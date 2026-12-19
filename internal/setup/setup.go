@@ -32,6 +32,9 @@ type Result struct {
 // Build resolves cfg.Provider/cfg.Model. Credentials: the ChatGPT sign-in for OpenAI's own address when there is
 // one (auth auto|chatgpt), otherwise the key from the environment or auth.json.
 func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
+	if IsClaude(cfg) {
+		return buildClaude(cfg)
+	}
 	if IsACP(cfg) {
 		return buildACP(cfg)
 	}
@@ -122,6 +125,54 @@ const ACPType = catwalk.Type("acp")
 // IsACP reports whether the config selects an Agent Client Protocol agent instead of a model API.
 func IsACP(cfg *config.Config) bool {
 	return cfg.Provider == "agy" || cfg.APIType == string(ACPType)
+}
+
+// ClaudeType is the API type of the Claude Code CLI as a delegated agent.
+const ClaudeType = catwalk.Type("claude-code")
+
+// IsClaude reports whether the config selects the Claude Code CLI.
+func IsClaude(cfg *config.Config) bool {
+	return cfg.Provider == "claude-code" || cfg.APIType == string(ClaudeType)
+}
+
+// IsDelegated reports whether the config selects an agent that runs its own loop and tools (agy, Claude Code).
+func IsDelegated(cfg *config.Config) bool { return IsClaude(cfg) || IsACP(cfg) }
+
+// DelegatedPermission is the permission policy of the selected agent and the config key it comes from.
+func DelegatedPermission(cfg *config.Config) (value, key string) {
+	if IsClaude(cfg) {
+		return cfg.Claude.Permission, "claude.permission"
+	}
+	return cfg.ACP.Permission, "acp.permission"
+}
+
+// buildClaude makes the provider for the Claude Code CLI. It signs in and prices its own calls, so there is no
+// catalog entry or key here.
+func buildClaude(cfg *config.Config) (*Result, error) {
+	c := cfg.Claude
+	switch c.Permission {
+	case "", "ask", "allow", "deny":
+	default:
+		return nil, fmt.Errorf(`claude.permission %q: use "ask", "allow" or "deny"`, c.Permission)
+	}
+	if c.Permission == "" {
+		c.Permission = "ask"
+	}
+	model := cfg.Model
+	if model == "default" {
+		model = "" // what a session's record says when Claude Code chose
+	}
+	shown := model
+	if shown == "" {
+		shown = "default"
+	}
+	p := &provider.ClaudeCode{Command: c.Command, Args: c.Args, Env: c.Env, Dir: cfg.Workdir, Model: model, Permission: c.Permission}
+	r := &Result{Provider: p, Vision: true, Target: catalog.Target{ProviderID: "claude-code", ProviderName: "Claude Code",
+		APIType: ClaudeType, Model: catwalk.Model{ID: shown, Name: shown}}}
+	if cfg.Vision != nil {
+		r.Vision = *cfg.Vision
+	}
+	return r, nil
 }
 
 // buildACP makes the provider for an ACP agent. The agent signs in and prices its own models, so there is no

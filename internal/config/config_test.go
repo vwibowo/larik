@@ -39,3 +39,15 @@ func TestACPSettingsAreKnownKeys(t *testing.T) {
 		t.Fatalf("%+v %v", cfg.ACP, err)
 	}
 }
+
+func TestClaudeSettingsAreKnownKeys(t *testing.T) {
+	home := t.TempDir()
+	body := `{"provider":"claude-code","model":"sonnet","claude":{"command":"claude","args":["--add-dir","x"],"env":{"A":"b"},"permission":"deny"}}`
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(home)
+	if err != nil || cfg.Claude.Command != "claude" || cfg.Claude.Permission != "deny" || len(cfg.Claude.Args) != 2 || cfg.Claude.Env["A"] != "b" {
+		t.Fatalf("%+v %v", cfg.Claude, err)
+	}
+}

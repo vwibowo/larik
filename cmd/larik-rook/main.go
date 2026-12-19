@@ -147,20 +147,20 @@ func run(prompt string, cont bool, prov, model string) error {
 	if err != nil {
 		return err
 	}
-	delegated := setup.IsACP(&cfg)
+	delegated := setup.IsDelegated(&cfg)
 	if delegated && conf.Active() {
-		return errors.New("sandbox and bash_env do not apply to an ACP agent, which runs its own tools: " +
-			"turn them off in config.json, or use a model provider")
+		return errors.New("sandbox and bash_env do not apply to a delegated agent (agy, Claude Code), which runs its own " +
+			"tools: turn them off in config.json, or use a model provider")
 	}
 	a.Confine = conf
 	safety := conf.Describe()
 	if delegated {
 		safety = "the agent runs its own tools with your permissions; the sandbox does not apply."
-		if prompt != "" {
-			if cfg.ACP.Permission == "allow" {
-				safety += " Every request it makes is allowed (acp.permission)."
+		if perm, key := setup.DelegatedPermission(&cfg); prompt != "" {
+			if perm == "allow" {
+				safety += " Every request it makes is allowed (" + key + ")."
 			} else {
-				safety += ` Its requests to run commands or edit files are denied; set acp.permission to "allow" to allow them.`
+				safety += ` Its requests to run commands or edit files are denied; set ` + key + ` to "allow" to allow them.`
 			}
 		} else {
 			safety += " Its requests to run commands or edit files are asked here."

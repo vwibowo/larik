@@ -41,7 +41,9 @@ type Config struct {
 	// Sandbox and BashEnv are opt-in limits on the model's commands (see package sandbox).
 	Sandbox sandbox.Settings `json:"sandbox"`
 	// ACP says how to reach an Agent Client Protocol agent (provider "agy", or api_type "acp").
-	ACP        ACPSettings           `json:"acp"`
+	ACP ACPSettings `json:"acp"`
+	// Claude says how to run the Claude Code CLI (provider "claude-code").
+	Claude     ClaudeSettings        `json:"claude"`
 	BashEnv    sandbox.Env           `json:"bash_env"`
 	MCPServers map[string]mcp.Server `json:"mcp_servers"`
 }
@@ -53,6 +55,16 @@ type ACPSettings struct {
 	Env     map[string]string `json:"env"`
 	// Permission is what happens when the agent asks to run a command or edit: ask (default; you are asked, and in
 	// -p mode the request is denied), allow or deny.
+	Permission string `json:"permission"`
+}
+
+// ClaudeSettings is the "claude" key of config.json: the Claude Code CLI larik-rook hands its turns to.
+type ClaudeSettings struct {
+	Command string            `json:"command"` // default "claude"
+	Args    []string          `json:"args"`    // extra arguments, for example ["--add-dir", "../other"]
+	Env     map[string]string `json:"env"`
+	// Permission is what happens when Claude Code asks to run a command or edit: ask (default; you are asked, and
+	// in -p mode the request is denied), allow or deny.
 	Permission string `json:"permission"`
 }
 
