@@ -124,6 +124,10 @@ func run(prompt string, cont bool, prov, model string) error {
 	if err != nil {
 		return err
 	}
+	if err := sess.Lock(); err != nil {
+		return err
+	}
+	defer sess.Unlock()
 	sess.Info.Workdir, sess.Info.APIType = cfg.Workdir, apiType
 	sess.Info.Provider, sess.Info.Model = built.Target.ProviderID, built.Target.Model.ID
 	render := func(d string) string {
@@ -182,9 +186,14 @@ func run(prompt string, cont bool, prov, model string) error {
 		if err != nil {
 			return err
 		}
+		if err := s.Lock(); err != nil { // another larik-rook has it: stay in the current session
+			return err
+		}
 		s.Info.Workdir, s.Info.APIType = cfg.Workdir, apiType
 		snap = snapshots.New(home, dir, cfg.Workdir)
+		old := a.Sess
 		a.Rebind(s, render(dir), snap)
+		old.Unlock()
 		return nil
 	}
 	if prompt == "" {

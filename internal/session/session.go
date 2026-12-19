@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -59,6 +60,52 @@ type Session struct {
 	savedLen int
 	// EditPending is set when an edit was adopted and the API has not yet accepted a request since.
 	EditPending bool
+	lock        *os.File // holds the session's writer lock (see Lock)
+}
+
+// ErrInUse means another larik-rook is the session's writer.
+var ErrInUse = errors.New("this session is open in another larik-rook")
+
+const lockName = "session.lock"
+
+// tryLock takes the exclusive lock on dir's lock file without waiting.
+func tryLock(dir string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(dir, lockName), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, ErrInUse
+		}
+		return nil, err
+	}
+	return f, nil
+}
+
+// Lock makes this process the session's only writer, so two larik-rooks cannot overwrite each other's transcript,
+// meter and outputs. It does not wait: it returns ErrInUse when another process holds the session. The operating
+// system drops the lock when the process ends, even if it crashes. Locking twice is harmless.
+func (s *Session) Lock() error {
+	if s.lock != nil {
+		return nil
+	}
+	f, err := tryLock(s.Dir)
+	if err != nil {
+		return err
+	}
+	s.lock = f
+	return nil
+}
+
+// Unlock gives the session up, for another larik-rook or for this one to move to another session.
+func (s *Session) Unlock() {
+	if s.lock != nil {
+		_ = syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)
+		s.lock.Close()
+		s.lock = nil
+	}
 }
 
 // Open loads or creates the session in dir.
@@ -263,7 +310,7 @@ func Fork(home, src string) (string, error) {
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
 		}
-		if !d.Type().IsRegular() { // sockets, links: not part of a session's state
+		if !d.Type().IsRegular() || d.Name() == lockName { // sockets, links, the lock: not part of a session's state
 			return nil
 		}
 		b, err := os.ReadFile(p)
@@ -364,5 +411,11 @@ func Delete(home, dir string) error {
 	if _, err := os.Stat(filepath.Join(d, "info.json")); err != nil {
 		return errors.New("not a session folder: " + filepath.Base(d))
 	}
+	// A session that is open, here or in another larik-rook, is not deleted from under its writer.
+	lk, err := tryLock(d)
+	if err != nil {
+		return err
+	}
+	defer lk.Close()
 	return os.RemoveAll(d)
 }
