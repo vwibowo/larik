@@ -87,6 +87,37 @@ All keys are optional.
   `enabled: true` also compacts at the threshold. The full earlier conversation is archived under `outputs/`.
 - **MCP servers** are only read from your own config, never from a repository. HTTP redirects are not followed.
 
+## Limiting what the model can do (opt-in)
+
+By default the model's `bash` runs with your full user permissions: no sandbox, no approval prompts. That is FreeHand's
+design, and it means a mistake or a prompt injection can do whatever you can do. Two opt-in settings in `config.json`
+narrow that on macOS. Neither is a security boundary against a determined attacker (see the limits below); for code you
+do not trust, use a VM or container.
+
+```json
+"sandbox": {"mode": "project", "network": "all", "write": [], "deny_read": [], "allow_read": [], "allow_sockets": []},
+"bash_env": {"mode": "filter", "allow": [], "deny": []}
+```
+
+- `sandbox.mode: "project"` runs the model's commands under Seatbelt (`sandbox-exec`). Writes are allowed only in the working
+  folder, the session folder, temp folders, tool caches (`~/Library/Caches`, `~/.cache`, `~/.npm`, `~/go/pkg`, `~/.cargo`)
+  and anything in `write`. `~/.larik-rook` itself is not writable, so the model cannot edit `config.json` or trust a folder.
+  Reads are refused for `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.config/gh`, keychains, browser profiles, shell history
+  and `auth.json`, plus `deny_read`; `allow_read` exempts one (say `~/.ssh` when you push over ssh). Unix sockets are refused
+  (ssh-agent, the Docker socket) except `allow_sockets`. `network` is `all`, `local` (this machine only) or `none`; it
+  does not affect the model API calls, which the harness makes. A bad setting, or `project` off macOS, stops larik-rook from
+  starting rather than running unconfined. The model is told the limits in its first message.
+- `bash_env.mode`: `inherit` (default), `filter` (drop names that look like credentials: `*KEY*`, `*TOKEN*`, `*SECRET*`,
+  `*PASSWORD*`, `*AUTH*`, `AWS_*`, `OPENAI_*`, ...; `allow` exempts, `deny` adds) or `clean` (pass only PATH, HOME, locale and
+  common toolchain variables, plus `allow`).
+- Your own `!command` input is never confined; it is you.
+
+Limits you should know: the kernel lets a process read the environment its parent started with, so a command can still
+read secrets you exported before starting larik-rook (it lists their names at startup). Keep keys in `auth.json`
+(`larik-rook login key NAME`) and the sandbox hides that file. A narrow `network` setting also stops `git push` and package
+installs. Apple marks `sandbox-exec` deprecated, though it still works. The temp folders are writable, so a command can
+leave files there.
+
 ## Credit
 
 The design follows FreeHand (MIT, Microsoft); its compaction approach is in turn adapted from

@@ -3,8 +3,8 @@ package agent
 import (
 	"context"
 	"fmt"
+	"larik-rook/internal/sandbox"
 	"os"
-	"os/exec"
 	"syscall"
 	"time"
 )
@@ -25,14 +25,21 @@ func BashSpec(user string) (name, desc string, params map[string]any) {
 	}
 }
 
-// RunBash runs cmd, writing output to outfile, and returns the text shown to the model.
+// RunBash runs cmd as the person, with no confinement, writing output to outfile, and returns the text shown. The
+// interface's "!" command uses it: those are the person's own commands, not the model's.
 func RunBash(ctx context.Context, cmd, workdir, outfile string, timeout time.Duration, maxChars int) (string, error) {
+	return runBash(ctx, nil, "", cmd, workdir, outfile, timeout, maxChars)
+}
+
+// runBash runs the model's command, through conf when one is on.
+func runBash(ctx context.Context, conf *sandbox.Confinement, sessionDir, cmd, workdir, outfile string, timeout time.Duration,
+	maxChars int) (string, error) {
 	f, err := os.Create(outfile)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	c := exec.Command("bash", "-lc", cmd)
+	c := conf.Command(cmd, workdir, sessionDir)
 	c.Dir, c.Stdout, c.Stderr = workdir, f, f
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // own group so the kill reaches children
 	start := time.Now()

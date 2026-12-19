@@ -16,6 +16,7 @@ import (
 	"larik-rook/internal/compaction"
 	"larik-rook/internal/config"
 	"larik-rook/internal/provider"
+	"larik-rook/internal/sandbox"
 	"larik-rook/internal/session"
 )
 
@@ -61,7 +62,9 @@ type Agent struct {
 	FirstContext string
 	// Vision: the model takes images. Without it, an @image reference stays a path in the text.
 	Vision bool
-	gate   chan struct{} // closed once the turn's checkpoint is taken; commands wait for it
+	// Confine limits the model's commands (nil: they run with the person's full permissions).
+	Confine *sandbox.Confinement
+	gate    chan struct{} // closed once the turn's checkpoint is taken; commands wait for it
 }
 
 // New builds an agent with the bash tool.
@@ -291,7 +294,7 @@ func (a *Agent) runCall(ctx context.Context, k int, c provider.Call) string {
 		a.Ev.ToolStart(args.Command, args.Description)
 	}
 	a.Sess.Meta.BashCalls++
-	out, err := RunBash(ctx, args.Command, a.Cfg.Workdir, a.Sess.OutPath(k), time.Duration(timeout)*time.Second,
+	out, err := runBash(ctx, a.Confine, a.Sess.Dir, args.Command, a.Cfg.Workdir, a.Sess.OutPath(k), time.Duration(timeout)*time.Second,
 		a.Cfg.ToolOutputMaxChars)
 	if err != nil {
 		out = fmt.Sprintf("bash: the tool call failed (%v)", err)

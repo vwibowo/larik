@@ -9,6 +9,7 @@ import (
 
 	"larik-rook/internal/compaction"
 	"larik-rook/internal/mcp"
+	"larik-rook/internal/sandbox"
 )
 
 // Config mirrors FreeHand's DEFAULT_CONFIG. Zero pointers mean "unlimited" or "unset".
@@ -34,7 +35,10 @@ type Config struct {
 	RequestExtra      map[string]any `json:"request_extra"`
 	RequestMaxRetries int            `json:"request_max_retries"`
 	// MCPServers are the person's own: they come from config.json only, never from a repository.
-	Compaction compaction.Settings   `json:"compaction"`
+	Compaction compaction.Settings `json:"compaction"`
+	// Sandbox and BashEnv are opt-in limits on the model's commands (see package sandbox).
+	Sandbox    sandbox.Settings      `json:"sandbox"`
+	BashEnv    sandbox.Env           `json:"bash_env"`
 	MCPServers map[string]mcp.Server `json:"mcp_servers"`
 }
 

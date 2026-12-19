@@ -59,6 +59,8 @@ type Options struct {
 	// Untrusted says what project files were found but not loaded (empty when none); it is asked again after /trust,
 	// and shown in the footer for as long as it is non-empty, since the startup hint scrolls away.
 	Untrusted func() string
+	// Safety describes the limits on the model's commands (empty when there are none); shown under the header.
+	Safety string
 	// Skills lists the skills the person can invoke as /name; read each time so a trust given meanwhile shows.
 	Skills func() []Skill
 }
@@ -180,6 +182,9 @@ func newModel(root context.Context, o Options) *model {
 	m.resize(80, 24)
 	m.add(kInfo, fmt.Sprintf("larik-rook · %s%s\nenter send · shift+enter newline · / commands · @ files · ! shell · /help",
 		o.Title, map[bool]string{true: " · " + o.Cwd}[o.Cwd != ""]))
+	if o.Safety != "" {
+		m.add(kInfo, "🔒 "+o.Safety)
+	}
 	if o.Startup != "" {
 		m.add(kInfo, "⚠ "+o.Startup)
 	}

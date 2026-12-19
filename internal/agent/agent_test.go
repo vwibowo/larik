@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"larik-rook/internal/config"
 	"larik-rook/internal/provider"
+	"larik-rook/internal/sandbox"
 	"larik-rook/internal/session"
 	"larik-rook/internal/snapshots"
 )
@@ -528,4 +530,50 @@ func TestOverflowWithNowhereToCutShortensTheOversizedText(t *testing.T) {
 	if len(notices) < 1 || !strings.Contains(notices[len(notices)-1], "shortened") {
 		t.Fatalf("%q", notices)
 	}
+}
+
+func TestModelCommandsRunConfinedButPersonsDoNot(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("Seatbelt is macOS only")
+	}
+	home, err := os.MkdirTemp(mustHome(t), ".larik-agent-test-") // under home, where the sandbox allows no writes
+	if err != nil {
+		t.Skip("cannot create a folder under home")
+	}
+	defer os.RemoveAll(home)
+	conf, err := sandbox.New(sandbox.Settings{Mode: "project"}, sandbox.Env{}, filepath.Join(home, ".larik-rook"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(home, "work")
+	sess := filepath.Join(home, ".larik-rook", "sessions", "s")
+	os.MkdirAll(work, 0o755)
+	os.MkdirAll(sess, 0o755)
+	stray := filepath.Join(home, "stray.txt")
+	out, err := runBash(context.Background(), conf, sess, "echo x > "+stray+"; echo done > ok.txt", work,
+		filepath.Join(sess, "o.txt"), 5*time.Second, 1000)
+	if err != nil || !strings.Contains(out, "not permitted") {
+		t.Fatalf("the model's write outside the work folder must fail: %v %q", err, out)
+	}
+	if _, err := os.Stat(stray); err == nil {
+		t.Fatal("the stray file was written")
+	}
+	if _, err := os.Stat(filepath.Join(work, "ok.txt")); err != nil {
+		t.Fatal("a write in the work folder must work")
+	}
+	// the person's own "!" command is not confined
+	if _, err := RunBash(context.Background(), "echo mine > "+stray, work, filepath.Join(sess, "o2.txt"), 5*time.Second, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(stray); !strings.Contains(string(b), "mine") {
+		t.Fatal("the person's command should run with their own permissions")
+	}
+}
+
+func mustHome(t *testing.T) string {
+	h, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home")
+	}
+	return h
 }
