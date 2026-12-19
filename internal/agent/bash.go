@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"larik-rook/internal/sandbox"
 	"os"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -39,8 +40,13 @@ func runBash(ctx context.Context, conf *sandbox.Confinement, sessionDir, cmd, wo
 		return "", err
 	}
 	defer f.Close()
+	tailN := maxChars
+	if tailN <= 0 {
+		tailN = 64 << 10
+	}
+	w := &capWriter{f: f, limit: maxOutputFile, tailN: tailN}
 	c := conf.Command(cmd, workdir, sessionDir)
-	c.Dir, c.Stdout, c.Stderr = workdir, f, f
+	c.Dir, c.Stdout, c.Stderr = workdir, w, w
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // own group so the kill reaches children
 	start := time.Now()
 	if err := c.Start(); err != nil {
@@ -61,8 +67,8 @@ func runBash(ctx context.Context, conf *sandbox.Confinement, sessionDir, cmd, wo
 		<-done
 		return "", ctx.Err()
 	}
-	raw, _ := os.ReadFile(outfile)
-	text := TruncateMiddle(string(raw), maxChars, outfile)
+	raw, _ := os.ReadFile(outfile) // at most maxOutputFile bytes: the writer stops saving there
+	text := TruncateMiddle(w.text(string(raw)), maxChars, outfile)
 	dur := time.Since(start).Seconds()
 	tail := fmt.Sprintf("[exit %d, %.1fs]", c.ProcessState.ExitCode(), dur)
 	if killed {
@@ -72,6 +78,55 @@ func runBash(ctx context.Context, conf *sandbox.Confinement, sessionDir, cmd, wo
 		text += "\n"
 	}
 	return text + tail, nil
+}
+
+// maxOutputFile bounds what one command may write to its output file, so a runaway command cannot fill the disk or
+// be read back into memory whole.
+const maxOutputFile = 32 << 20
+
+// capWriter saves the start of the output (up to limit bytes) and remembers the last tailN bytes after that, so the
+// end of a long output, usually the useful part, is still shown.
+type capWriter struct {
+	mu      sync.Mutex
+	f       *os.File
+	limit   int64
+	written int64
+	dropped int64
+	tailN   int
+	tail    []byte
+}
+
+func (w *capWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	rest := p
+	if room := w.limit - w.written; room > 0 {
+		n := min(int64(len(p)), room)
+		if _, err := w.f.Write(p[:n]); err != nil {
+			return 0, err
+		}
+		w.written += n
+		rest = p[n:]
+	}
+	if len(rest) > 0 {
+		w.dropped += int64(len(rest))
+		w.tail = append(w.tail, rest...)
+		if len(w.tail) > w.tailN {
+			w.tail = append([]byte(nil), w.tail[len(w.tail)-w.tailN:]...)
+		}
+	}
+	return len(p), nil
+}
+
+// text joins the saved start and the remembered end, saying how much was not saved.
+func (w *capWriter) text(saved string) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.dropped == 0 {
+		return saved
+	}
+	lost := w.dropped - int64(len(w.tail))
+	return saved + fmt.Sprintf("\n…[output file limit of %d MiB reached; %d bytes were not saved]…\n", w.limit>>20, lost) + string(w.tail)
 }
 
 // TruncateMiddle keeps the head and tail of text and points to the full file for the rest.

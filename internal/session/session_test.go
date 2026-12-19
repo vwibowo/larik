@@ -190,3 +190,17 @@ func TestPendingEditKeepsLastGoodAcrossRestart(t *testing.T) {
 		t.Fatalf("restore: items=%q pending=%v err=%v", s2.Items, s2.EditPending, err)
 	}
 }
+
+func TestOutPathDoesNotWrapAtTurn1000(t *testing.T) {
+	s := &Session{Dir: "d"}
+	s.Meta.Turn = 0
+	a := s.OutPath(1)
+	s.Meta.Turn = 1000
+	if b := s.OutPath(1); a == b {
+		t.Fatalf("turn 1000 reuses %s", a)
+	}
+	s.Meta.Turn = 7
+	if got := filepath.Base(s.OutPath(2)); got != "t007_c2.txt" {
+		t.Fatalf("old names changed: %s", got)
+	}
+}
