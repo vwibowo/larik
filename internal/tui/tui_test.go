@@ -806,3 +806,14 @@ func TestProviderCommandStartsANewSessionOnTheChosenProvider(t *testing.T) {
 		t.Fatal("a running turn must not be left for another provider")
 	}
 }
+
+func TestMeterShowsACostTheProviderReported(t *testing.T) {
+	m, _, _ := newTestModel(t) // no price table
+	if strings.Contains(m.meter(), "$") {
+		t.Fatalf("no cost to show yet: %s", m.meter())
+	}
+	m.meta.CostUSD = 0.13
+	if got := m.meter(); !strings.Contains(got, "$0.13") {
+		t.Fatal(got)
+	}
+}

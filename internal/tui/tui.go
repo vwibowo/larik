@@ -910,7 +910,7 @@ func (m *model) meter() string {
 	} else {
 		parts = append(parts, "ctx "+short(m.meta.LastContext))
 	}
-	if m.ag.Prices != nil {
+	if m.ag.Prices != nil || m.meta.CostUSD > 0 { // a provider that prices its own calls (Claude Code) has no price table
 		parts = append(parts, fmt.Sprintf("$%.2f", m.meta.CostUSD))
 	}
 	parts = append(parts, fmt.Sprintf("%.1fm", time.Since(m.meta.T0).Minutes()))
