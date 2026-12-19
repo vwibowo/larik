@@ -107,6 +107,9 @@ as `"sandbx"`, which would otherwise leave the protection you meant to turn on s
   folder], `bash_timeout_s` [120], `tool_output_max_chars` [40000], `status_line` [true], `max_turns` [1000, per message],
   `max_cost_usd` [unset], `context_window` [from the catalog], `vision` [from the catalog], `request_extra` [none; extra
   fields added to every API request], `request_max_retries` [4], `compaction`, `sandbox`, `bash_env`, `mcp_servers`.
+- **`/model` and these settings.** `context_window` in config applies only to the model you started with: after `/model`,
+  the new model's catalog window is used. `vision` in config is not reset, so a forced `true` or `false` stays in force for
+  the model you switch to; after switching to a model with different image support, check `vision`.
 - **Compaction** is a last resort: it summarizes older context once when a request would overflow the window. When there is
   nothing to cut at (one message and one huge result), or what is kept is itself bigger than the window, oversized texts are
   cut down instead: the head and tail stay, the middle goes, and the full text is saved in `outputs/cut-*.txt` for the
