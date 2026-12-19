@@ -69,12 +69,12 @@ folder you trusted with `trust` or `/trust`; trusting a folder does not trust it
 
 Providers come from [catwalk](https://github.com/charmbracelet/catwalk) (embedded, offline): OpenAI Responses and
 Chat Completions through `openai-go`, Anthropic Messages through `anthropic-sdk-go`. A different kind of provider,
-Google's Antigravity agent `agy` over ACP, is described [below](#google-antigravity-agy-over-acp).
+Google's Antigravity agent `agy` over ACP and the Claude Code CLI, is described [below](#google-antigravity-agy-over-acp).
 
 ## Files
 
 `~/.larik-rook/` (or `$LARIK_ROOK_HOME`): `auth.json` (0600), `config.json`, `sessions/<id>/` (transcript, meta, info,
-outputs, snapshots list, `session.lock`, and `acp_session.json` when an agy agent is used), `snapshots/` (private git repos for undo), `mcp-out/`.
+outputs, snapshots list, `session.lock`, and `acp_session.json` or `claude_session.json` when agy or Claude Code is used), `snapshots/` (private git repos for undo), `mcp-out/`.
 
 The model may edit `transcript.json` through bash; the edit is loaded before the next call. The last transcript the API
 accepted is kept as `transcript.last_good.json`. If the API rejects an edited transcript, larik-rook restores that copy
@@ -108,7 +108,7 @@ as `"sandbx"`, which would otherwise leave the protection you meant to turn on s
   folder], `bash_timeout_s` [120], `tool_output_max_chars` [40000], `status_line` [true], `max_turns` [1000, per message],
   `max_cost_usd` [unset], `context_window` [from the catalog], `vision` [from the catalog], `request_extra` [none; extra
   fields added to every API request], `request_max_retries` [4], `compaction`, `sandbox`, `bash_env`, `mcp_servers`,
-  `acp` (see the agy section).
+  `acp` (see the agy section), `claude` (see the Claude Code section).
 - **`/model` and these settings.** `context_window` in config applies only to the model you started with: after `/model`,
   the new model's catalog window is used. `vision` in config is not reset, so a forced `true` or `false` stays in force for
   the model you switch to; after switching to a model with different image support, check `vision`.
@@ -178,6 +178,33 @@ larik-rook starts `agy acp`, sends your message, streams what the agent says and
   `acp.permission` to `"allow"`, which approves everything and lets the agent act with your full permissions. `"deny"`
   refuses everything; `"ask"` is the default. The startup line says which applies.
 - **Failure:** if the agent process ends, the next message starts it again and resumes the conversation.
+
+## Claude Code CLI
+
+`"provider": "claude-code"` (or `--provider claude-code`) hands each turn to your installed `claude` CLI. larik-rook runs
+one `claude -p --input-format stream-json --output-format stream-json` process per session, sends your messages, streams
+its text, shows the tools it runs, and answers its permission requests. Claude Code signs in and bills as it normally
+does (your subscription or key); larik-rook asks for none.
+
+```json
+{"provider": "claude-code", "model": "sonnet", "claude": {"permission": "ask", "args": ["--add-dir", "../shared"]}}
+```
+
+`model` is optional (an alias such as `opus`, `sonnet`, `haiku`, or a full id); `/model` lists the aliases and switches the
+running process. `claude` has `command` (default `claude`), `args` (extra arguments for it), `env` and `permission`.
+
+It is the same kind of mode as agy: **the agent runs its own loop and tools**, so the points in the agy section apply here
+too (what you keep, what does not apply, how permissions work, `-p` denies by default). What differs:
+
+- **Cost is real.** Claude Code reports what each turn cost, and the meter shows the running total.
+- **It is your normal Claude Code.** It reads your user and project settings, `CLAUDE.md` files, hooks, plugins and MCP
+  servers as it does in a terminal, so those rules apply and can change what it does. Use `claude.args` (for example
+  `--setting-sources`, `--permission-mode`) to narrow that.
+- **Resume** is by Claude Code's own session id, kept in `claude_session.json`; if Claude Code no longer has that
+  conversation, a new one starts with a recap of the earlier messages and you are told. `/fork` starts its own
+  conversation the same way.
+- **Version.** The stream-json messages are Claude Code's own protocol, not a published standard; this was built and
+  checked against `claude` 2.1.352 and may need an update if a later version changes them.
 
 ## Credit
 

@@ -119,3 +119,47 @@ func TestBuildACPValidatesItsSettings(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
+
+func TestBuildClaudeNeedsNoCatalogOrKey(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	cfg := config.Default()
+	cfg.Provider, cfg.Workdir = "claude-code", "/work"
+	if !IsClaude(&cfg) || !IsDelegated(&cfg) || IsACP(&cfg) {
+		t.Fatal("provider claude-code selects the Claude Code CLI")
+	}
+	r, err := Build(&cfg, &auth.Store{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := r.Provider.(*provider.ClaudeCode)
+	if !ok || p.Dir != "/work" || p.Permission != "ask" || p.Model != "" {
+		t.Fatalf("%T %+v", r.Provider, p)
+	}
+	if r.Target.APIType != ClaudeType || r.Target.ProviderID != "claude-code" || r.Target.Model.ID != "default" || r.Prices != nil || !r.Vision {
+		t.Fatalf("%+v", r)
+	}
+	if _, ok := r.Provider.(provider.Delegating); !ok {
+		t.Fatal("must be delegating")
+	}
+	if _, ok := r.Provider.(provider.ModelSwitcher); !ok {
+		t.Fatal("must switch models")
+	}
+	cfg.Model = "haiku"
+	cfg.Claude = config.ClaudeSettings{Command: "my-claude", Args: []string{"--add-dir", "x"}, Permission: "allow"}
+	r, _ = Build(&cfg, &auth.Store{Root: t.TempDir()})
+	p = r.Provider.(*provider.ClaudeCode)
+	if p.Model != "haiku" || p.Command != "my-claude" || p.Permission != "allow" || len(p.Args) != 2 || r.Target.Model.ID != "haiku" {
+		t.Fatalf("%+v", p)
+	}
+	if v, key := DelegatedPermission(&cfg); v != "allow" || key != "claude.permission" {
+		t.Fatalf("%q %q", v, key)
+	}
+	cfg.Claude.Permission = "sometimes"
+	if _, err := Build(&cfg, &auth.Store{Root: t.TempDir()}); err == nil {
+		t.Fatal("an unknown permission must stop startup")
+	}
+	cfg.Provider, cfg.Claude.Permission = "agy", ""
+	if _, key := DelegatedPermission(&cfg); key != "acp.permission" || !IsDelegated(&cfg) {
+		t.Fatalf("%q", key)
+	}
+}
