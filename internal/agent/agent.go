@@ -113,14 +113,22 @@ func (a *Agent) Submit(ctx context.Context, text string) (string, error) {
 		// The checkpoint runs while the model is first called, so it does not hold the model up; the first
 		// command waits for it, so it can never run before the files are recorded.
 		gate, commit := make(chan struct{}), ""
+		var cerr error
 		a.gate = gate
 		go func() {
-			commit, _ = a.Snap.Checkpoint(text)
+			commit, cerr = a.Snap.Checkpoint(text)
 			close(gate)
 		}()
 		defer func() {
 			<-gate
-			_ = a.Snap.Finish(commit) // also after an interrupt or an error: the turn's edits are still the turn's
+			if cerr != nil {
+				a.notice("undo is not available for this turn: " + cerr.Error())
+				return
+			}
+			// Also after an interrupt or an error: the turn's edits are still the turn's.
+			if err := a.Snap.Finish(commit); err != nil {
+				a.notice("undo may not restore this turn: its end could not be recorded: " + err.Error())
+			}
 		}()
 	}
 	return a.submit(ctx, text)
@@ -252,7 +260,9 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 		if err := a.Sess.Save(); err != nil {
 			return "", err
 		}
-		_ = a.Sess.MarkGood()
+		if err := a.Sess.MarkGood(); err != nil {
+			a.notice("could not record the recovery copy of the transcript: " + err.Error())
+		}
 		if len(resp.Calls) == 0 && !resp.Incomplete {
 			a.mu.Lock()
 			queued := len(a.pending)

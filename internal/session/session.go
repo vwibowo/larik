@@ -31,6 +31,9 @@ type Meta struct {
 	SessionID    string    `json:"session_id"`
 	BashCalls    int       `json:"bash_calls"`
 	Edits        int       `json:"transcript_edits"`
+	// EditPending persists Session.EditPending, so a restart still knows the transcript holds an edit the API has
+	// not accepted, and recovery restores the last accepted copy instead of the edit.
+	EditPending bool `json:"edit_pending,omitempty"`
 }
 
 // Info identifies a session in the resume list.
@@ -73,6 +76,7 @@ func Open(dir string) (*Session, error) {
 		if err := json.Unmarshal(b, &s.Meta); err != nil {
 			return nil, err
 		}
+		s.EditPending = s.Meta.EditPending
 	}
 	if b, err := os.ReadFile(s.transcriptPath()); err == nil {
 		var doc struct {
@@ -103,6 +107,7 @@ func (s *Session) Save() error {
 		return err
 	}
 	s.sha, s.savedLen = sha256.Sum256(b), len(s.Items)
+	s.Meta.EditPending = s.EditPending
 	m, _ := json.Marshal(s.Meta)
 	if err := atomicWrite(filepath.Join(s.Dir, "meta.json"), m); err != nil {
 		return err
@@ -112,8 +117,12 @@ func (s *Session) Save() error {
 	return atomicWrite(filepath.Join(s.Dir, "info.json"), in)
 }
 
-// MarkGood records the current transcript as one the API accepted, for revert after a bad edit.
+// MarkGood records the current transcript as one the API accepted, for revert after a bad edit. While an edit is
+// pending the API has not accepted this transcript, so the last accepted copy is kept.
 func (s *Session) MarkGood() error {
+	if s.EditPending {
+		return nil
+	}
 	b, err := os.ReadFile(s.transcriptPath())
 	if err != nil {
 		return err

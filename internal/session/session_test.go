@@ -3,6 +3,7 @@ package session
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -155,5 +156,37 @@ func TestSetTitleWorksBeforeTheFirstSave(t *testing.T) {
 	s.Info.Title = "" // as if a turn had set none; Submit only fills an empty title
 	if err := s.SetTitle("second"); err != nil || s.Info.Title != "second" {
 		t.Fatal(err)
+	}
+}
+
+// An adopted edit must not become the recovery copy, and the pending state must survive a restart.
+func TestPendingEditKeepsLastGoodAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	s.Items = []provider.Item{provider.Item(`{"a":1}`)}
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkGood(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "transcript.json"), []byte(`{"items":[{"bad":true}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if adopted, _ := s.AdoptEdit(); !adopted {
+		t.Fatal("edit not adopted")
+	}
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkGood(); err != nil { // must be a no-op while the edit is pending
+		t.Fatal(err)
+	}
+	s2, err := Open(dir) // restart
+	if err != nil || !s2.EditPending {
+		t.Fatalf("pending lost across restart: %v %v", s2.EditPending, err)
+	}
+	if err := s2.RestoreGood(); err != nil || len(s2.Items) != 1 || strings.Contains(string(s2.Items[0]), "bad") || !strings.Contains(string(s2.Items[0]), `"a"`) || s2.EditPending {
+		t.Fatalf("restore: items=%q pending=%v err=%v", s2.Items, s2.EditPending, err)
 	}
 }

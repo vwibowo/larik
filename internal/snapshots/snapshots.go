@@ -57,6 +57,7 @@ type Snapshots struct {
 	// Disabled says why undo is unavailable (empty when it works).
 	Disabled  string
 	permanent bool
+	turn      *os.File // holds the workspace's turn lock from Checkpoint until Finish
 }
 
 // New puts the repository for workdir under home/snapshots and the session's entries in sessionDir.
@@ -230,13 +231,54 @@ func (s *Snapshots) save(e []Entry) error {
 	return os.Rename(tmp, s.index)
 }
 
-// Checkpoint records the files before a turn and returns the commit ("" when undo is unavailable).
+// acquireTurn takes the workspace's turn lock without waiting. Two turns that overlap in one workspace would each
+// record the other's edits as their own, so the later one is refused an undo record instead.
+func (s *Snapshots) acquireTurn() error {
+	if err := os.MkdirAll(s.gitDir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(s.gitDir, "turn.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return errors.New("another turn is running in this workspace, so its edits cannot be told apart from this turn's")
+		}
+		return err
+	}
+	s.turn = f
+	return nil
+}
+
+func (s *Snapshots) releaseTurn() {
+	if s.turn != nil {
+		_ = syscall.Flock(int(s.turn.Fd()), syscall.LOCK_UN)
+		s.turn.Close()
+		s.turn = nil
+	}
+}
+
+// Checkpoint records the files before a turn and returns the commit ("" when undo is unavailable). On success the
+// workspace's turn lock is held until Finish; on an error it is not held.
 func (s *Snapshots) Checkpoint(label string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.permanent {
 		return "", nil
 	}
+	s.releaseTurn() // a turn that never finished must not block this one
+	if err := s.acquireTurn(); err != nil {
+		s.Disabled = "undo is off for this turn: " + err.Error()
+		return "", err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			s.releaseTurn()
+		}
+	}()
 	unlock, err := s.lock()
 	if err != nil {
 		s.Disabled = "undo is off: " + err.Error()
@@ -249,16 +291,21 @@ func (s *Snapshots) Checkpoint(label string) (string, error) {
 		return "", err
 	}
 	s.Disabled = ""
-	return c, s.save(append(s.Entries(), Entry{Commit: c, Label: clip(label, 200), Time: now()}))
+	if err := s.save(append(s.Entries(), Entry{Commit: c, Label: clip(label, 200), Time: now()})); err != nil {
+		return c, err
+	}
+	ok = true
+	return c, nil
 }
 
 // Finish records the end of a turn, so undo cannot claim later edits as that turn's work.
 func (s *Snapshots) Finish(commit string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer s.releaseTurn()
 	if commit == "" {
 		return nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	unlock, err := s.lock()
 	if err != nil {
 		return err
