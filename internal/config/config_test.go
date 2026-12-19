@@ -27,3 +27,15 @@ func TestKnownKeysKeepDefaults(t *testing.T) {
 		t.Fatalf("%+v %v", cfg, err)
 	}
 }
+
+func TestACPSettingsAreKnownKeys(t *testing.T) {
+	home := t.TempDir()
+	body := `{"provider":"agy","acp":{"command":"agy","args":["acp"],"env":{"A":"b"},"permission":"allow"}}`
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(home)
+	if err != nil || cfg.ACP.Command != "agy" || cfg.ACP.Permission != "allow" || cfg.ACP.Env["A"] != "b" {
+		t.Fatalf("%+v %v", cfg.ACP, err)
+	}
+}

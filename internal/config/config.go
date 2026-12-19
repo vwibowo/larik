@@ -39,9 +39,21 @@ type Config struct {
 	// MCPServers are the person's own: they come from config.json only, never from a repository.
 	Compaction compaction.Settings `json:"compaction"`
 	// Sandbox and BashEnv are opt-in limits on the model's commands (see package sandbox).
-	Sandbox    sandbox.Settings      `json:"sandbox"`
+	Sandbox sandbox.Settings `json:"sandbox"`
+	// ACP says how to reach an Agent Client Protocol agent (provider "agy", or api_type "acp").
+	ACP        ACPSettings           `json:"acp"`
 	BashEnv    sandbox.Env           `json:"bash_env"`
 	MCPServers map[string]mcp.Server `json:"mcp_servers"`
+}
+
+// ACPSettings is the "acp" key of config.json: the agent larik-rook hands its turns to.
+type ACPSettings struct {
+	Command string            `json:"command"` // default "agy"
+	Args    []string          `json:"args"`    // default ["acp"]
+	Env     map[string]string `json:"env"`
+	// Permission is what happens when the agent asks to run a command or edit: ask (default; you are asked, and in
+	// -p mode the request is denied), allow or deny.
+	Permission string `json:"permission"`
 }
 
 // Default returns the built-in settings.

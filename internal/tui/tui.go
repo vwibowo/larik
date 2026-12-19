@@ -611,8 +611,11 @@ func (m *model) command(text string) tea.Cmd {
 			return fail(fmt.Sprintf("%s speaks %s, this session %s; its transcript cannot be carried over. "+
 				"Start a new session.", f[1], r.Target.APIType, m.opt.APIType))
 		}
-		w := int(r.Target.Model.ContextWindow)
-		m.ag.Switch(r.Provider, r.Prices, &w)
+		var win *int // an agent that picks its own window (ACP) reports it later
+		if w := int(r.Target.Model.ContextWindow); w > 0 {
+			win = &w
+		}
+		m.ag.Switch(r.Provider, r.Prices, win)
 		m.ag.Vision = r.Vision
 		m.opt.Title = r.Target.ProviderID + "/" + r.Target.Model.ID
 		// Lists and -c go by what the session last used, so record the switch now rather than at the next turn.

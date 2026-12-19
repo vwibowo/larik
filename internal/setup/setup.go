@@ -3,6 +3,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -31,6 +32,9 @@ type Result struct {
 // Build resolves cfg.Provider/cfg.Model. Credentials: the ChatGPT sign-in for OpenAI's own address when there is
 // one (auth auto|chatgpt), otherwise the key from the environment or auth.json.
 func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
+	if IsACP(cfg) {
+		return buildACP(cfg)
+	}
 	if cfg.Model == "" {
 		for _, p := range catalog.Providers() {
 			if string(p.ID) == cfg.Provider {
@@ -108,6 +112,53 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 		r.Provider = p
 	default:
 		return nil, fmt.Errorf("unsupported API type %q", t.APIType)
+	}
+	return r, nil
+}
+
+// ACPType is the API type of a delegated agent. Its transcript is not interchangeable with any other.
+const ACPType = catwalk.Type("acp")
+
+// IsACP reports whether the config selects an Agent Client Protocol agent instead of a model API.
+func IsACP(cfg *config.Config) bool {
+	return cfg.Provider == "agy" || cfg.APIType == string(ACPType)
+}
+
+// buildACP makes the provider for an ACP agent. The agent signs in and prices its own models, so there is no
+// catalog entry, key or price here; its models come from the agent when it starts.
+func buildACP(cfg *config.Config) (*Result, error) {
+	a := cfg.ACP
+	switch a.Permission {
+	case "", "ask", "allow", "deny":
+	default:
+		return nil, fmt.Errorf(`acp.permission %q: use "ask", "allow" or "deny"`, a.Permission)
+	}
+	if a.Command == "" {
+		if cfg.Provider != "agy" {
+			return nil, errors.New(`api_type "acp" needs acp.command (provider "agy" defaults to "agy acp")`)
+		}
+		a.Command, a.Args = "agy", []string{"acp"}
+	}
+	if a.Permission == "" {
+		a.Permission = "ask"
+	}
+	model := cfg.Model
+	if model == "default" {
+		model = "" // what a session's record says when the agent chose
+	}
+	id := cfg.Provider
+	if id == "" || id == config.Default().Provider {
+		id = "agy"
+	}
+	shown := model
+	if shown == "" {
+		shown = "default"
+	}
+	p := &provider.ACP{Command: a.Command, Args: a.Args, Env: a.Env, Dir: cfg.Workdir, Model: model, Permission: a.Permission}
+	r := &Result{Provider: p, Vision: true, Target: catalog.Target{ProviderID: id, ProviderName: id, APIType: ACPType,
+		Model: catwalk.Model{ID: shown, Name: shown}}}
+	if cfg.Vision != nil {
+		r.Vision = *cfg.Vision
 	}
 	return r, nil
 }

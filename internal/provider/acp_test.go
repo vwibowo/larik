@@ -152,6 +152,14 @@ func TestACPPermissionPolicy(t *testing.T) {
 	}
 }
 
+func TestACPDenialIsCounted(t *testing.T) {
+	p := newACP(t, t.TempDir())
+	r, err := p.Send(context.Background(), Request{Items: []Item{p.User("ask")}}, nil)
+	if err != nil || r.Reply != "[ask|answer=d]" || p.denied.Load() != 1 {
+		t.Fatalf("%+v %v denied=%d", r, err, p.denied.Load())
+	}
+}
+
 func TestACPResumesTheSavedConversationAndFallsBack(t *testing.T) {
 	dir := t.TempDir()
 	p := newACP(t, dir)
