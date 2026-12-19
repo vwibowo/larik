@@ -90,6 +90,36 @@ Both machines need versions of larik that speak the same Desktop protocol. On an
 
 Launchers are buttons in the empty pane: a terminal that runs a command, or a browser at a URL. Add global ones under Settings › Workspace › Launchers, or a project's in `.larik/launchers.json`. Keys `1` to `9` in an empty pane open them, and `O` changes the folder the pane opens in. **Open Folder…** (⌘O, Ctrl+Shift+O elsewhere) does the same from an empty pane, and from any other pane opens a new tab in the folder you choose; on another machine there is no folder picker, since it shows this computer's disk. The command palette lists them too, as **Launch:** rows. A launcher runs in the focused pane when it is empty, and otherwise in a new pane split beside it.
 
+## Workspace: an AI team with a task board
+
+The **Workspace** button (the people icon beside **+** in the title bar, or **Open Workspace (AI Team)** in the command palette) opens a tab with the **Task Board**. You give an AI team tasks there, and each task runs as a CLI agent in a session of its own, without you.
+
+Write a task in the line at the top and press Enter. Start it with a role's handle to choose who takes it, as `@engineer upgrade the dependencies`. Without a handle, the planner takes it. Tasks work in the folder shown under the line, which **Change…** sets. For a big job, ask the planner, as `@planner upgrade the outdated dependencies of every repo in this folder`: it looks at the repositories and adds one task per repo to the board.
+
+The default team has three roles, all running Claude Code:
+
+| Role | Handle | Does |
+| --- | --- | --- |
+| Planner | `@planner` | Splits a job into tasks and adds them to the board; changes no code |
+| Engineer | `@engineer` | Does a task on a branch of its own and commits it |
+| Tech Lead | `@techlead` | Reviews what engineers finish: approves it, or sends it back with notes |
+
+Settings › Task Board edits the team: add any role (QA, Security, Docs, …) and give each one a command line. A role can use any CLI agent, such as `claude "$LARIK_TASK_PROMPT"`, `codex "$LARIK_TASK_PROMPT"`, `gemini -i "$LARIK_TASK_PROMPT"` or `larik "$LARIK_TASK_PROMPT"`. The command runs in the task's folder, and the agent gets its task in `$LARIK_TASK_PROMPT`: its role, the task, its branch, and the commands for the board. `$LARIK_TASK_ID`, `$LARIK_TASK_ROLE`, `$LARIK_TASK_TITLE` and `$LARIK_TASK_BRANCH` are set too. **Branch** marks a role that changes code; **Reviews** marks the role that reviews finished work. A project can have its own team in `.larik/workspace.json`, with the same fields as Settings: `{"workers": 2, "roles": [{"name": "Engineer", "handle": "engineer", "command": "codex \"$LARIK_TASK_PROMPT\"", "branch": true}]}`.
+
+How tasks run:
+
+- **Workers.** Up to 3 tasks run at once (Settings › Task Board › Workers, at most 16). A role's **At most at once** bounds it alone.
+- **One task at a time in a repository.** Tasks in the same git repository wait for each other, while those in other repositories run in parallel.
+- **A branch per task.** Before a branch role starts, Desktop checks out a new branch, `larik/task-<id>-<title>`, made from the repository's default branch (origin's HEAD, else `main` or `master`). The agent commits there. When the task ends, Desktop takes its commits and diff size for the board and switches the repository back to the branch it was on. Desktop never pushes, merges or opens a pull request: finished work stays on its local branch for you.
+- **Your work is never touched.** A repository with uncommitted changes is not used. Its task waits under **Needs you** until you commit or stash them, then **Retry** it. An agent that leaves uncommitted changes keeps its branch checked out, and holds the repository, until you commit or discard them.
+- **When a task ends.** It ends when its agent exits, reports `task done`, or (for an agent that stays open, as interactive Claude Code does) finishes its turn. A task on a branch then goes to **In review**, and the tech lead gets a review task on the same branch. It approves it or sends it back with notes for the engineer. After 3 rounds (Settings › Task Board › Review rounds) a task waits for you instead. A task without a branch, such as a plan, is done.
+- **Failures and limits.** A failed task runs again, on the same branch, up to 2 attempts in all. A task running longer than 60 minutes is stopped and counts as failed. **Pause** starts no new tasks and lets those running finish.
+- **Needs you.** An agent waiting on a permission prompt or a question puts its task under **Needs you**, counted on the Workspace tab and the Dock icon and notified from the menu bar while the window is closed. **Show** opens the task's terminal beside the board, where you answer it; the task carries on by itself.
+
+The board lives in Desktop's data directory and survives a restart. Tasks keep running while the window is closed, as long as Desktop runs in the menu bar, and Desktop keeps the computer from idle sleep while tasks are queued or running (`caffeinate` on macOS, `systemd-inhibit` on Linux). Closing a worker's pane only stops showing it; **Cancel** ends it. Desktop keeps the terminals of the latest finished tasks open to read (twice the number of workers, at least 6) and closes older ones. **Remove** and **Clear done** take tasks off the board and close their sessions; their branches stay. The team runs on this computer only, not on another machine the window shows.
+
+Agents use the board with `larik desktop control --agent team task …`; see [the control guide](desktop-control.md#task-board). The first such command asks you to grant the `team` agent access, once.
+
 ## Commands
 
 | Command | Action |

@@ -163,6 +163,9 @@ func (a *App) tabAttention(t *Tab) int {
 		if a.needsYou(p) {
 			n++
 		}
+		if paneKind(p) == "tasks" {
+			n += a.teamNeedsYou()
+		}
 	}
 	return n
 }
@@ -284,6 +287,9 @@ func paneProgram(p *Pane) program {
 	}
 	if p.filesState() != nil {
 		return program{Name: "Files", Glyph: "folder-open", TileBg: ui.Hex("#183b34"), TileFg: ui.Hex("#75d6b3")}
+	}
+	if p.tasksState() != nil {
+		return program{Name: "Task Board", Glyph: "users", TileBg: ui.Hex("#3a2a14"), TileFg: ui.Hex("#ffb547")}
 	}
 	if p.info.Idle || p.info.Program == "" {
 		return programOf(p.info.Shell)

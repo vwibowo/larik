@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"larik/internal/desktop"
 )
 
 func TestDesktopControlRejectsUnknownPaneKindBeforeConnecting(t *testing.T) {
@@ -107,5 +109,42 @@ func TestDesktopControlPaneCloseAndFocus(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), "flag provided") {
 			t.Errorf("workspace %s --pane 8: %v", action, err)
 		}
+	}
+}
+
+func TestParseTaskCommand(t *testing.T) {
+	t.Setenv("LARIK_TASK_ID", "7")
+	for _, tc := range []struct {
+		args   []string
+		op     string
+		task   int
+		action string
+		bad    bool
+	}{
+		{args: []string{"list"}, op: "task.list"},
+		{args: []string{"add", "--role", "engineer"}, op: "task.add"},
+		{args: []string{"done", "--text", "ok"}, op: "task.do", task: 7, action: "done"},
+		{args: []string{"3", "approve"}, op: "task.do", task: 3, action: "approve"},
+		{args: []string{"3", "remove"}, op: "task.remove", task: 3},
+		{args: []string{"3", "show"}, op: "task.list", task: 3},
+		{args: []string{"3", "explode"}, bad: true},
+		{args: []string{"x", "done"}, bad: true},
+		{args: nil, bad: true},
+	} {
+		req := desktop.ControlRequest{}
+		op, _, err := parseTaskCommand(&req, tc.args)
+		if tc.bad {
+			if err == nil {
+				t.Errorf("%v: no error", tc.args)
+			}
+			continue
+		}
+		if err != nil || op != tc.op || req.Task != tc.task || req.Action != tc.action {
+			t.Errorf("%v: op %q task %d action %q err %v", tc.args, op, req.Task, req.Action, err)
+		}
+	}
+	t.Setenv("LARIK_TASK_ID", "")
+	if _, _, err := parseTaskCommand(&desktop.ControlRequest{}, []string{"done"}); err == nil {
+		t.Error("done with no task ID passed")
 	}
 }

@@ -1,0 +1,517 @@
+package desktop
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	tasksplugin "larik/internal/desktop/plugins/tasks"
+	"larik/internal/desktop/team"
+)
+
+func (p *Pane) tasksState() *tasksplugin.State {
+	if p == nil {
+		return nil
+	}
+	s, _ := p.instance.(*tasksplugin.State)
+	return s
+}
+
+// startTasks makes an empty pane the Task Board.
+func (a *App) startTasks(p *Pane, saved *tasksplugin.Saved) {
+	if p == nil || p.closed || !p.empty {
+		return
+	}
+	dir := p.startDir
+	if saved != nil && saved.Dir != "" {
+		if st, err := os.Stat(saved.Dir); err == nil && st.IsDir() {
+			dir = saved.Dir
+		}
+	}
+	if dir == "" {
+		dir = homeDir()
+	}
+	s := &tasksplugin.State{Dir: dir, Focus: true}
+	p.empty, p.instance, p.startDir, p.info.Dir = false, s, dir, dir
+	if p.Tab != nil && p.Tab.Name == "" {
+		p.Tab.Name = "Workspace"
+	}
+	a.changed()
+}
+
+// parseDraft reads the line that adds a task: an optional @role, then
+// what to do. Its first line, cut short, is the title.
+func parseDraft(draft string, cfg team.Config) (role, title, instructions string, err error) {
+	draft = strings.TrimSpace(draft)
+	if draft == "" {
+		return "", "", "", fmt.Errorf("say what to do")
+	}
+	if strings.HasPrefix(draft, "@") {
+		word, rest, _ := strings.Cut(draft, " ")
+		r, ok := cfg.Role(word)
+		if !ok {
+			return "", "", "", fmt.Errorf("the team has no role %s; it has %s", word, roleList(cfg))
+		}
+		role, draft = r.Handle, strings.TrimSpace(rest)
+		if draft == "" {
+			return "", "", "", fmt.Errorf("say what @%s should do", role)
+		}
+	} else {
+		// With no role named, the planner takes it, else the first role.
+		role = cfg.Roles[0].Handle
+		if r, ok := cfg.Role("planner"); ok {
+			role = r.Handle
+		}
+	}
+	title, _, _ = strings.Cut(draft, "\n")
+	title = strings.TrimSpace(title)
+	if len(title) > 80 {
+		cut := strings.LastIndex(title[:80], " ")
+		if cut < 40 {
+			cut = 80
+		}
+		title = strings.TrimSpace(title[:cut]) + "…"
+	}
+	return role, title, draft, nil
+}
+
+func roleList(cfg team.Config) string {
+	var names []string
+	for _, r := range cfg.Roles {
+		names = append(names, "@"+r.Handle)
+	}
+	return strings.Join(names, ", ")
+}
+
+// stateLabel is how the board names a state.
+func stateLabel(s team.State) string {
+	switch s {
+	case team.NeedsYou:
+		return "Needs you"
+	case team.Running:
+		return "Running"
+	case team.Starting:
+		return "Starting"
+	case team.Open:
+		return "Queued"
+	case team.Review:
+		return "In review"
+	case team.Failed:
+		return "Failed"
+	case team.Done:
+		return "Done"
+	case team.Canceled:
+		return "Canceled"
+	}
+	return string(s)
+}
+
+func (a *App) stateColor(k *colors, s team.State) ui.Color {
+	switch s {
+	case team.NeedsYou, team.Failed:
+		return k.attention
+	case team.Running, team.Starting:
+		return k.busy
+	case team.Review:
+		return k.accent
+	case team.Done:
+		return ui.Hex("#34c759")
+	}
+	return k.textFaint
+}
+
+// The Task Board: a header with the team's state and its controls, a card
+// to add a task, and a card for each state the board has tasks in.
+
+const tasksPad = 14
+
+func (a *App) tasksView(c *ui.Context, k *colors, t *Tab, p *Pane) {
+	s := p.tasksState()
+	if s == nil || a.team == nil {
+		return
+	}
+	cfg := teamFor(s.Dir)
+	tasks := a.team.Board().Snapshot()
+	ui.Column(c.Key(fmt.Sprintf("tasks-%d", p.ID))).Fill().MinWidth(0).MinHeight(0).Children(func() {
+		a.tasksHeader(c, k, s, cfg, tasks)
+		a.tasksComposer(c, k, t, s, cfg)
+		ui.Scroll(c.Key("tasks-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Padding(2, tasksPad, tasksPad, tasksPad).Gap(10).Children(func() {
+				if len(tasks) == 0 {
+					a.tasksEmpty(c, k, cfg)
+					return
+				}
+				for _, state := range team.States {
+					var group []team.Task
+					for _, task := range tasks {
+						if task.State == state {
+							group = append(group, task)
+						}
+					}
+					if len(group) > 0 {
+						a.taskSection(c.Key(string(state)), k, p, s, state, group)
+					}
+				}
+			})
+		})
+	})
+}
+
+// toolButton is a borderless icon button with a tooltip; color tints its
+// icon, or leaves it muted.
+func toolButton(c *ui.Context, k *colors, glyph, tip string, color *ui.Color, disabled bool) bool {
+	b := ui.Box(c).Size(26, 26).Center().Radius(7).Role(ui.RoleButton).Label(tip).Tooltip(tip).Shrink(0)
+	if disabled {
+		b.Opacity(0.35).Disabled(true)
+	} else {
+		b.Cursor(ui.CursorPointer)
+		if b.Pressed() {
+			b.Background(k.pressed)
+		} else if b.Hovered() {
+			b.Background(k.hover)
+		}
+	}
+	col := k.iconMuted
+	if color != nil {
+		col = *color
+	} else if b.Hovered() && !disabled {
+		col = k.text
+	}
+	b.Children(func() { ui.Icon(c, icon(glyph)).Size(15, 15).TextColor(col) })
+	return !disabled && b.Clicked()
+}
+
+// pill is a small rounded label in a tint of color.
+func pill(c *ui.Context, text string, color ui.Color) {
+	ui.Row(c).Padding(1, 7).Radius(9).Background(color.Alpha(0.16)).Shrink(0).Children(func() {
+		ui.Text(c, text).FontSize(10.5).FontWeight(600).TextColor(color).SingleLine()
+	})
+}
+
+func (a *App) tasksHeader(c *ui.Context, k *colors, s *tasksplugin.State, cfg team.Config, tasks []team.Task) {
+	global := a.team.Config()
+	counts := map[team.State]int{}
+	for _, task := range tasks {
+		counts[task.State]++
+	}
+	ui.Row(c).FillWidth().Padding(12, tasksPad, 10, tasksPad).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
+			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "AI team").FontSize(14).FontWeight(700).TextColor(k.text)
+				if global.Paused {
+					pill(c, "Paused", k.attention)
+				}
+			})
+			ui.Row(c).Gap(5).AlignItems(ui.Center).MinWidth(0).ClipX().Children(func() {
+				shown := false
+				for _, st := range []team.State{team.NeedsYou, team.Running, team.Open, team.Review, team.Failed, team.Done} {
+					if n := counts[st]; n > 0 {
+						pill(c, fmt.Sprintf("%d %s", n, strings.ToLower(stateLabel(st))), a.stateColor(k, st))
+						shown = true
+					}
+				}
+				detail := fmt.Sprintf("%d workers · %s", global.Workers, roleList(cfg))
+				if shown {
+					detail = "· " + detail
+				}
+				ui.Text(c, detail).FontSize(11).TextColor(k.textFaint).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			})
+		})
+		glyph, tip := "pause", "Pause: start no new tasks; running ones finish"
+		if global.Paused {
+			glyph, tip = "play", "Resume: start queued tasks again"
+		}
+		if toolButton(c.Key("tasks-pause"), k, glyph, tip, nil, false) {
+			cfg := editTeam()
+			cfg.Paused = !cfg.Paused
+			a.savePreferences()
+			a.team.Poke()
+		}
+		if toolButton(c.Key("tasks-clear"), k, "list-checks", "Clear done and canceled tasks", nil, counts[team.Done]+counts[team.Canceled] == 0) {
+			a.team.Remove()
+		}
+		if toolButton(c.Key("tasks-team"), k, "settings-2", "Edit the team's roles", nil, false) {
+			a.openSettingsTo("Task Board")
+		}
+	})
+}
+
+func (a *App) tasksComposer(c *ui.Context, k *colors, t *Tab, s *tasksplugin.State, cfg team.Config) {
+	ui.Column(c).FillWidth().Padding(0, tasksPad, 12, tasksPad).Gap(5).Children(func() {
+		card := ui.Row(c).FillWidth().Padding(5, 5, 5, 12).Gap(8).AlignItems(ui.Center).Radius(10).
+			Background(k.hover).Border(1, k.cardBorder)
+		card.Children(func() {
+			in := ui.TextInputBase(c.Key("tasks-draft"), &s.Draft).Grow(1).MinWidth(0).FontSize(13).
+				Placeholder("Give the team a task: @engineer upgrade the deps · @planner upgrade every repo here").Label("New task")
+			if s.Focus && a.tab() == t {
+				in.Focus()
+				s.Focus = false
+			}
+			if in.Changed() {
+				s.Err = ""
+			}
+			dir := ui.ButtonBase(c.Key("tasks-dir")).Padding(3, 7).Radius(7).Gap(5).AlignItems(ui.Center).Role(ui.RoleButton).
+				Label("Folder new tasks work in: " + s.Dir).Tooltip("New tasks work in " + s.Dir + "; click to change").Cursor(ui.CursorPointer).Shrink(1).MinWidth(0).MaxWidth(200)
+			if dir.Hovered() {
+				dir.Background(k.hover)
+			}
+			dir.Children(func() {
+				ui.Icon(c, icon("folder-open")).Size(13, 13).TextColor(k.iconMuted).Shrink(0)
+				ui.Text(c, filepath.Base(s.Dir)).FontSize(11.5).TextColor(k.textMuted).SingleLine().Ellipsis("…").MinWidth(0)
+			})
+			if dir.Clicked() {
+				a.chooseFolder("Choose the folder new tasks work in", s.Dir, func(d string) {
+					if st, err := os.Stat(d); err == nil && st.IsDir() {
+						s.Dir = d
+						a.changed()
+					}
+				})
+			}
+			accent := k.accent
+			send := toolButton(c.Key("tasks-add"), k, "arrow-up", "Add the task (Enter)", &accent, strings.TrimSpace(s.Draft) == "")
+			if in.Submitted() || send {
+				a.addDraftTask(s, cfg)
+			}
+		})
+		if s.Err != "" {
+			ui.Text(c, s.Err).FontSize(11).TextColor(k.attention).Padding(0, 4)
+		}
+	})
+}
+
+func (a *App) tasksEmpty(c *ui.Context, k *colors, cfg team.Config) {
+	ui.Column(c).FillWidth().Padding(18, 18).Gap(12).Radius(10).Background(k.hover).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, icon("users")).Size(16, 16).TextColor(k.accent)
+			ui.Text(c, "Give your AI team work").FontSize(14).FontWeight(700).TextColor(k.text)
+		})
+		steps := []string{
+			"Start a task with a role to choose who takes it: " + roleList(cfg) + ". Without one, the planner takes it.",
+			"Ask the planner for a big job, such as “@planner upgrade the outdated dependencies of every repo here”. It adds a task per repo.",
+			fmt.Sprintf("Up to %d tasks run at once, one at a time per repository, each on its own branch. Finished work goes to review; nothing is pushed.", a.team.Config().Workers),
+			"Tasks keep running while the window is closed, as long as Larik Desktop runs in the menu bar.",
+		}
+		for i, l := range steps {
+			ui.Row(c).FillWidth().Gap(9).Children(func() {
+				ui.Text(c, fmt.Sprint(i+1)).FontSize(11).FontWeight(700).TextColor(k.accent).Width(12).Shrink(0)
+				ui.Text(c, l).FontSize(12).TextColor(k.textMuted).Grow(1).MinWidth(0)
+			})
+		}
+	})
+}
+
+// taskSection is the card of the tasks in one state, under a header that
+// folds it. Done and canceled ones start folded.
+func (a *App) taskSection(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, state team.State, group []team.Task) {
+	if s.Folded == nil {
+		s.Folded = map[string]bool{string(team.Done): true, string(team.Canceled): true}
+	}
+	folded := s.Folded[string(state)]
+	ui.Column(c).FillWidth().Radius(10).Background(k.hover).Border(1, k.cardBorder).Clip().Children(func() {
+		head := ui.ButtonBase(c.Key("head")).FillWidth().Padding(8, 12).Gap(8).AlignItems(ui.Center).Justify(ui.Start).Role(ui.RoleButton).
+			Label(stateLabel(state) + " section").Cursor(ui.CursorPointer)
+		head.Children(func() {
+			chevron := "chevron-down"
+			if folded {
+				chevron = "chevron-right"
+			}
+			ui.Icon(c, icon(chevron)).Size(13, 13).TextColor(k.iconMuted).Shrink(0)
+			ui.Box(c).Size(7, 7).Radius(4).Background(a.stateColor(k, state)).Shrink(0)
+			ui.Text(c, stateLabel(state)).FontSize(12).FontWeight(650).TextColor(k.text)
+			ui.Text(c, fmt.Sprint(len(group))).FontSize(11.5).TextColor(k.textFaint)
+		})
+		if head.Clicked() {
+			s.Folded[string(state)] = !folded
+		}
+		if folded {
+			return
+		}
+		for _, task := range group {
+			ui.Box(c).FillWidth().Height(1).Background(k.cardBorder)
+			a.taskRow(c.Key(task.ID), k, p, s, task)
+		}
+	})
+}
+
+// taskRow is a task: what, who, where, its note, and icons for what can be
+// done with it; its details open below when its title is clicked.
+func (a *App) taskRow(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, task team.Task) {
+	open := s.Open == task.ID
+	ui.Column(c).FillWidth().Padding(9, 10, 9, 12).Gap(6).Children(func() {
+		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
+			head := ui.ButtonBase(c.Key("title")).Grow(1).MinWidth(0).Justify(ui.Start).Role(ui.RoleButton).Cursor(ui.CursorPointer).
+				Label(fmt.Sprintf("Task %d: %s. Show details", task.ID, task.Title))
+			head.Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+					ui.Row(c).Gap(7).AlignItems(ui.Center).MinWidth(0).Children(func() {
+						ui.Text(c, fmt.Sprintf("#%d", task.ID)).FontSize(11.5).TextColor(k.textFaint).Shrink(0)
+						ui.Text(c, task.Title).FontSize(12.5).FontWeight(600).TextColor(k.text).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+						pill(c, "@"+task.Role, k.accent)
+					})
+					a.taskMeta(c, k, task)
+				})
+			})
+			if head.Clicked() {
+				if open {
+					s.Open = 0
+				} else {
+					s.Open = task.ID
+				}
+			}
+			a.taskActions(c, k, p, task)
+		})
+		if note := taskNote(task); note != "" {
+			color := k.textMuted
+			if task.State == team.NeedsYou || task.State == team.Failed || !task.Settled && task.Prev != "" && !task.State.Active() {
+				color = k.attention
+			}
+			ui.Text(c, note).FontSize(11.5).TextColor(color).MaxLines(2).Ellipsis("…")
+		}
+		if open {
+			a.taskDetails(c, k, s, task)
+		}
+	})
+}
+
+// taskNote is the line under a task, unless it only repeats its state.
+func taskNote(t team.Task) string {
+	switch t.Note {
+	case "the agent exited", "the agent finished its turn":
+		return ""
+	}
+	return t.Note
+}
+
+// taskMeta is the line under a task's title: where, on what branch, what
+// it reviews, how it went.
+func (a *App) taskMeta(c *ui.Context, k *colors, t team.Task) {
+	ui.Row(c).Gap(10).AlignItems(ui.Center).MinWidth(0).ClipX().Children(func() {
+		item := func(glyph, text string) {
+			ui.Row(c).Gap(4).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
+				ui.Icon(c, icon(glyph)).Size(11, 11).TextColor(k.textFaint).Shrink(0)
+				ui.Text(c, text).FontSize(11).TextColor(k.textFaint).SingleLine().Ellipsis("…").MinWidth(0)
+			})
+		}
+		item("folder-open", filepath.Base(t.Dir))
+		if t.Branch != "" {
+			item("git-branch", t.Branch)
+		}
+		var extra []string
+		if t.ReviewOf != 0 {
+			extra = append(extra, fmt.Sprintf("reviews #%d", t.ReviewOf))
+		}
+		if t.Rounds > 0 {
+			extra = append(extra, fmt.Sprintf("round %d", t.Rounds+1))
+		}
+		if t.Attempts > 0 {
+			extra = append(extra, fmt.Sprintf("%d failed", t.Attempts))
+		}
+		if t.State == team.Running && !t.Started.IsZero() {
+			extra = append(extra, runningFor(time.Since(t.Started)))
+		}
+		if len(extra) > 0 {
+			ui.Text(c, strings.Join(extra, " · ")).FontSize(11).TextColor(k.textFaint).SingleLine().Shrink(0)
+		}
+	})
+}
+
+// runningFor says how long a task has run, as "for 1h 5m".
+func runningFor(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "just started"
+	case d < time.Hour:
+		return fmt.Sprintf("for %dm", int(d.Minutes()))
+	}
+	return fmt.Sprintf("for %dh %dm", int(d.Hours()), int(d.Minutes())%60)
+}
+
+func (a *App) taskActions(c *ui.Context, k *colors, p *Pane, task team.Task) {
+	green, red := ui.Hex("#34c759"), ui.Hex("#ff453a")
+	ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+		do := func(action, glyph, tip string, color *ui.Color) {
+			if toolButton(c.Key(action), k, glyph, tip, color, false) {
+				if _, err := a.team.Do(task.ID, action, ""); err != nil {
+					a.err = err.Error()
+				}
+			}
+		}
+		switch task.State {
+		case team.Review:
+			do("approve", "check", "Approve: the work is ready; its branch stays for you to merge", &green)
+		case team.NeedsYou, team.Failed, team.Canceled:
+			do("retry", "rotate-ccw", "Retry: run it again", nil)
+		}
+		if a.team.Live(task) && !a.isRemote() {
+			if toolButton(c.Key("show"), k, "square-terminal", "Show its agent's terminal beside the board", nil, false) {
+				sid, dir := task.SID, task.Dir
+				a.later(c, func() { a.openTaskSession(p, sid, dir) })
+			}
+		}
+		if !task.State.Finished() && task.State != team.Review {
+			do("cancel", "x", "Cancel: stop it and end its agent", &red)
+		}
+		if task.State.Finished() || task.State == team.Review {
+			if toolButton(c.Key("remove"), k, "trash-2", "Remove it from the board; its branch stays", nil, false) {
+				a.team.Remove(task.ID)
+			}
+		}
+	})
+}
+
+// taskDetails shows what a task was asked, what it did and what happened
+// to it, and lets the user send work in review back.
+func (a *App) taskDetails(c *ui.Context, k *colors, s *tasksplugin.State, task team.Task) {
+	ui.Column(c).FillWidth().Padding(10, 12).Gap(8).Radius(8).Background(k.hover).Children(func() {
+		field := func(label, value string, faint bool) {
+			if strings.TrimSpace(value) == "" {
+				return
+			}
+			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
+				ui.Text(c, label).FontSize(11).FontWeight(600).TextColor(k.textFaint).Width(64).Shrink(0)
+				color, size := k.textMuted, float32(11.5)
+				if faint {
+					color, size = k.textFaint, 11
+				}
+				ui.Text(c, value).FontSize(size).TextColor(color).Selectable().Grow(1).MinWidth(0)
+			})
+		}
+		field("Asked", task.Instructions, false)
+		field("Folder", task.Dir, false)
+		if task.Branch != "" {
+			field("Branch", task.Branch+"  ← "+task.Base, false)
+		}
+		field("Commits", task.Summary, false)
+		field("History", strings.Join(task.Log, "\n"), true)
+		if task.State == team.Review {
+			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Padding(4, 0, 0, 0).Children(func() {
+				in := ui.TextInput(c.Key("notes"), &s.Notes).Grow(1).MinWidth(0).
+					Placeholder("What should change? Sends it back to @" + task.Role).Label("Review notes")
+				back := toolButton(c.Key("reopen"), k, "undo-2", "Send it back with these notes", nil, strings.TrimSpace(s.Notes) == "")
+				if (in.Submitted() || back) && strings.TrimSpace(s.Notes) != "" {
+					if _, err := a.team.Do(task.ID, "reopen", s.Notes); err != nil {
+						s.Err = err.Error()
+					} else {
+						s.Notes = ""
+					}
+				}
+			})
+		}
+	})
+}
+
+func (a *App) addDraftTask(s *tasksplugin.State, cfg team.Config) {
+	role, title, instructions, err := parseDraft(s.Draft, cfg)
+	if err == nil {
+		_, err = a.team.Add(team.NewTask{Title: title, Instructions: instructions, Role: role, Dir: s.Dir})
+	}
+	if err != nil {
+		s.Err = err.Error()
+		return
+	}
+	s.Draft, s.Err = "", ""
+}

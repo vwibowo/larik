@@ -32,13 +32,14 @@ func buildSettingsEntries() []settingsEntry {
 		{"Themes", "General", "appearance theme system light dark ghostty color palette", 1, (*App).appearanceSettings},
 		{"Workspace", "Workspace", "tab placement after current end split equalize launcher launchers button script run command url empty new pane custom project", 3, (*App).workspaceSettings},
 		{"Agents", "Agents", "agents skills codex claude install integration grant access", 7, (*App).agentSettings},
-		{"Keyboard Shortcuts", "Keyboard & Advanced", "keyboard shortcut keys commands reset customize binding", 8, (*App).shortcutSettings},
+		{"Keyboard Shortcuts", "Keyboard & Advanced", "keyboard shortcut keys commands reset customize binding", 9, (*App).shortcutSettings},
 	}
 	views := map[string]func(*App, *ui.Context){
 		"terminal": (*App).terminalSettings,
 		"browser":  (*App).browserSettings,
 		"files":    (*App).filesSettings,
 		"database": (*App).databaseSettings,
+		"tasks":    (*App).teamSettings,
 	}
 	for _, plugin := range panePlugins.All() {
 		view := views[plugin.Kind]

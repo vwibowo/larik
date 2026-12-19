@@ -296,7 +296,7 @@ func (a *App) needsYou(p *Pane) bool {
 // attentionCount is how many panes need the user, for the badge on the
 // application's icon.
 func (a *App) attentionCount() int {
-	n := 0
+	n := a.teamNeedsYou()
 	for _, t := range a.tabs {
 		for _, p := range t.panes() {
 			if a.needsYou(p) {

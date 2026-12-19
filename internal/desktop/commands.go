@@ -196,12 +196,13 @@ var (
 	cmdSearchPanes = command{Title: "Search Tabs and Panes", Accel: "CmdOrCtrl+Shift+F", Keys: "⇧⌘F", Other: ctrlShift(ui.KeyF), Run: func(a *App) { a.searchPanes() }}
 	cmdMachines    = command{Title: "Machines…", Accel: "CmdOrCtrl+Shift+M", Keys: "⇧⌘M", Other: ctrlShift(ui.KeyM), Run: func(a *App) { a.toggleMachines() }}
 	cmdCheatSheet  = command{Title: "Keyboard Shortcuts…", Accel: "CmdOrCtrl+/", Keys: "⌘/", Other: ctrlShift(ui.KeySlash), Run: func(a *App) { a.openCheatSheet() }}
+	cmdWorkspace   = command{Title: "Open Workspace (AI Team)", Run: func(a *App) { a.openWorkspace() }}
 	cmdEndAll      = command{Title: "Quit and End All Sessions", Accel: "CmdOrCtrl+Alt+Q", Keys: "⌥⌘Q", Run: func(a *App) { a.quitAndEnd() }}
 )
 
 // paletteCommands are those the command palette lists, before the tabs.
 var paletteCommands = []*command{
-	&cmdNewTab, &cmdOpenFolder, &cmdSplitRight, &cmdSplitDown, &cmdZoom, &cmdEqualize, &cmdClosePane, &cmdCloseTab, &cmdReopenClosed,
+	&cmdNewTab, &cmdWorkspace, &cmdOpenFolder, &cmdSplitRight, &cmdSplitDown, &cmdZoom, &cmdEqualize, &cmdClosePane, &cmdCloseTab, &cmdReopenClosed,
 	&cmdNextTab, &cmdPrevTab, &cmdLatestUnread, &cmdActivity, &cmdRenameTab,
 	&cmdFocusLeft, &cmdFocusRight, &cmdFocusUp, &cmdFocusDown,
 	&cmdSwapLeft, &cmdSwapRight, &cmdSwapUp, &cmdSwapDown,

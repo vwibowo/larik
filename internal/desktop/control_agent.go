@@ -196,6 +196,8 @@ func (a *App) runControl(request controlRequest) controlResponse {
 		return a.controlTerminal(request)
 	case "terminal.status":
 		return a.controlStatus(request)
+	case "task.list", "task.add", "task.do", "task.claim", "task.remove", "task.roles":
+		return a.controlTask(request)
 	default:
 		return controlResponse{Error: "unknown Desktop control operation"}
 	}

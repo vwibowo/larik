@@ -11,6 +11,7 @@ import (
 	browserplugin "larik/internal/desktop/plugins/browser"
 	databaseplugin "larik/internal/desktop/plugins/database"
 	filesplugin "larik/internal/desktop/plugins/files"
+	tasksplugin "larik/internal/desktop/plugins/tasks"
 	terminalplugin "larik/internal/desktop/plugins/terminal"
 )
 
@@ -46,7 +47,7 @@ func ControlOpenKindKnown(kind string) bool {
 // ControlHelp keeps CLI documentation aligned with the registered plugins.
 func ControlHelp() string {
 	var b strings.Builder
-	b.WriteString("Usage: larik desktop control [--agent name] workspace list|focus|close | pane open <kind> | pane <id> <action> | events | access revoke\n")
+	b.WriteString("Usage: larik desktop control [--agent name] workspace list|focus|close | pane open <kind> | pane <id> <action> | task ... | events | access revoke\n")
 	b.WriteString("Any pane: pane <id> focus | pane <id> close   (close ends a terminal pane's program)\n")
 	b.WriteString("Pane kinds: empty")
 	for _, plugin := range panePlugins.All() {
@@ -62,6 +63,13 @@ func ControlHelp() string {
 	b.WriteString("                                   with --report-to, a line is typed into that pane's agent when CMD needs it or ends\n")
 	b.WriteString("  pane <id> status                 what programs in the pane report (blocked, working, done, error)\n")
 	b.WriteString("  pane <id> wait [--until blocked,done,exit] [--timeout S] [--new]   wait for it to need you, finish or exit\n")
+	b.WriteString("Task board of the Workspace's AI team:\n")
+	b.WriteString("  task list [--role R]               the tasks; task <id> list shows one in full\n")
+	b.WriteString("  task roles                         the team's roles\n")
+	b.WriteString("  task add --role R --title T [--text INSTRUCTIONS] [--dir D]   add a task; Desktop runs it when a worker is free\n")
+	b.WriteString("  task claim --role R                take the next queued task of R yourself\n")
+	b.WriteString("  task [<id>] done|fail [--text ...]   report your task's end (the id defaults to $LARIK_TASK_ID)\n")
+	b.WriteString("  task <id> approve|reopen|retry|cancel|remove [--text ...]   review or manage a task\n")
 	b.WriteString("Events:\n")
 	b.WriteString("  events [--pane <id>] [--since SEQ] [--once] [--timeout S]   follow what changes, one JSON object a line:\n")
 	b.WriteString("                                   pane.opened, pane.closed, pane.kind, pane.status, pane.program, pane.attention, focus, gap\n")
@@ -69,7 +77,7 @@ func ControlHelp() string {
 }
 
 func mustPaneRegistry() *pane.Registry {
-	r, err := pane.NewRegistry(terminalplugin.Plugin(), browserplugin.Plugin(), filesplugin.Plugin(), databaseplugin.Plugin())
+	r, err := pane.NewRegistry(terminalplugin.Plugin(), browserplugin.Plugin(), filesplugin.Plugin(), databaseplugin.Plugin(), tasksplugin.Plugin())
 	if err != nil {
 		panic(err)
 	}
@@ -114,6 +122,15 @@ func mustPaneBindings() map[string]desktopPluginBinding {
 				a.databaseView(c, p, opacity)
 			},
 		},
+		"tasks": {
+			open: func(a *App, p *Pane) { a.startTasks(p, nil) },
+			restore: func(a *App, p *Pane, node *savedNode) {
+				a.startTasks(p, decodePaneData[tasksplugin.Saved](node.Data, nil))
+			},
+			render: func(a *App, c *ui.Context, k *colors, t *Tab, p *Pane, _ float32) {
+				a.tasksView(c, k, t, p)
+			},
+		},
 	}
 	for _, plugin := range panePlugins.All() {
 		binding, ok := bindings[plugin.Kind]
@@ -143,7 +160,7 @@ func (a *App) paneOffered(kind string) bool {
 	switch kind {
 	case "browser":
 		return prefs.browserOn()
-	case "files", "database":
+	case "files", "database", "tasks":
 		return !a.isRemote()
 	}
 	return true

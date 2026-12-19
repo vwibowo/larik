@@ -150,6 +150,9 @@ func (a *App) titleBar(c *ui.Context, k *colors, sidebarShown bool, windowWidth 
 			if iconButton(c, k, "command", "Command Palette", 30, 17).Tooltip(tip("Command Palette", &cmdPalette)).Clicked() {
 				a.openPalette()
 			}
+			if !a.isRemote() && iconButton(c, k, "users", "Workspace", 30, 17).Tooltip(tip("Workspace: your AI team's task board", &cmdWorkspace)).Clicked() {
+				a.openWorkspace()
+			}
 			if iconButton(c, k, "plus", "New Tab", 30, 19).Tooltip(tip("New Tab", &cmdNewTab)).Clicked() {
 				a.newTab(a.currentDir())
 			}

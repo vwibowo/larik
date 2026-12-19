@@ -13,7 +13,7 @@ import (
 )
 
 func TestSettingsPaneSectionsFollowRegistry(t *testing.T) {
-	want := []string{"App", "Themes", "Terminal", "Workspace", "Browser", "Files", "Database", "Agents", "Keyboard Shortcuts"}
+	want := []string{"App", "Themes", "Terminal", "Workspace", "Browser", "Files", "Database", "Agents", "Task Board", "Keyboard Shortcuts"}
 	if len(settingsEntries) != len(want) {
 		t.Fatalf("Settings sections: got %d, want %d", len(settingsEntries), len(want))
 	}

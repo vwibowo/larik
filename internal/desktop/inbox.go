@@ -49,6 +49,7 @@ func (a *App) startWatch(h *hostConn) {
 	if h.client == nil {
 		return
 	}
+	a.teamConnected(h)
 	go func() {
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()

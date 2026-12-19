@@ -47,6 +47,7 @@ func Run() error {
 	firstLaunch := os.IsNotExist(settingsErr)
 	loadSettings()
 	a := &App{}
+	a.startTeam()
 	mygo.App.OnWindowCreated(func(w *mygo.Window) {
 		if page := w.Page(); page != nil {
 			a.configureBrowserPage(nil, nil, page)

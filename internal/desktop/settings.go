@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 
 	"larik/internal/desktop/rex"
+	"larik/internal/desktop/team"
 )
 
 // Pane defaults are copied into new panes and saved with the layout.
@@ -55,6 +56,8 @@ type settings struct {
 	KeyboardPreset      string            `json:"keyboardPreset,omitempty"`
 	// Launchers are the user's own buttons of the empty pane.
 	Launchers []launcher `json:"launchers,omitempty"`
+	// Team is the Workspace's AI team; nil is the default one.
+	Team *team.Config `json:"team,omitempty"`
 	// Machines are the other machines the user added by hand, and
 	// HiddenHosts the hosts of ~/.ssh/config left out of the picker.
 	Machines []machine `json:"machines,omitempty"`
@@ -185,9 +188,11 @@ func loadSettings() {
 		}
 	}
 	applyAppearance()
+	publishTeam()
 }
 
 func saveSettings() error {
+	publishTeam()
 	b, err := json.MarshalIndent(prefs, "", "  ")
 	if err != nil {
 		return err

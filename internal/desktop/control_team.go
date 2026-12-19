@@ -1,0 +1,113 @@
+package desktop
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+
+	"larik/internal/desktop/team"
+)
+
+// controlledTask is a task as control commands show it.
+type controlledTask struct {
+	ID           int      `json:"id"`
+	Title        string   `json:"title"`
+	Role         string   `json:"role"`
+	State        string   `json:"state"`
+	Dir          string   `json:"dir"`
+	Instructions string   `json:"instructions,omitempty"`
+	Branch       string   `json:"branch,omitempty"`
+	Base         string   `json:"base,omitempty"`
+	ReviewOf     int      `json:"reviewOf,omitempty"`
+	Attempts     int      `json:"attempts,omitempty"`
+	Rounds       int      `json:"rounds,omitempty"`
+	Note         string   `json:"note,omitempty"`
+	Summary      string   `json:"summary,omitempty"`
+	Log          []string `json:"log,omitempty"`
+}
+
+func taskInfo(t team.Task, full bool) controlledTask {
+	out := controlledTask{ID: t.ID, Title: t.Title, Role: t.Role, State: string(t.State), Dir: t.Dir, Branch: t.Branch, Base: t.Base,
+		ReviewOf: t.ReviewOf, Attempts: t.Attempts, Rounds: t.Rounds, Note: t.Note, Summary: t.Summary}
+	if full {
+		out.Instructions, out.Log = t.Instructions, t.Log
+	}
+	return out
+}
+
+type controlledRole struct {
+	Handle  string `json:"handle"`
+	Name    string `json:"name"`
+	Command string `json:"command"`
+	Branch  bool   `json:"branch,omitempty"`
+	Reviews bool   `json:"reviews,omitempty"`
+}
+
+// controlTask answers the task.* requests of the AI team's board. The team
+// works on this computer, whichever machine the window shows.
+func (a *App) controlTask(request controlRequest) controlResponse {
+	if a.team == nil {
+		return controlResponse{Error: "the task board is not running"}
+	}
+	switch request.Op {
+	case "task.list":
+		tasks := a.team.Board().Snapshot()
+		out := make([]controlledTask, 0, len(tasks))
+		for _, t := range tasks {
+			if request.Task != 0 && t.ID != request.Task {
+				continue
+			}
+			if request.Role != "" && t.Role != request.Role {
+				continue
+			}
+			out = append(out, taskInfo(t, request.Task != 0))
+		}
+		return controlResponse{Data: out}
+	case "task.roles":
+		cfg := teamFor(request.Base)
+		out := make([]controlledRole, 0, len(cfg.Roles))
+		for _, r := range cfg.Roles {
+			out = append(out, controlledRole{Handle: r.Handle, Name: r.Name, Command: r.Command, Branch: r.Branch, Reviews: r.Reviews})
+		}
+		return controlResponse{Data: out}
+	case "task.add":
+		dir := request.Dir
+		if dir == "" {
+			dir = request.Base
+		} else if !filepath.IsAbs(dir) && request.Base != "" {
+			dir = filepath.Join(request.Base, dir)
+		}
+		dir, err := existingDirectory(dir)
+		if err != nil {
+			return controlError(err)
+		}
+		t, err := a.team.Add(team.NewTask{Title: request.Title, Instructions: request.Text, Role: request.Role, Dir: dir})
+		if err != nil {
+			return controlError(err)
+		}
+		return controlResponse{Data: taskInfo(t, false)}
+	case "task.claim":
+		if request.Role == "" {
+			return controlError(errors.New("--role is required"))
+		}
+		t, ok := a.team.Board().Claim(request.Role, request.Agent)
+		if !ok {
+			return controlResponse{Data: map[string]any{"claimed": false}}
+		}
+		a.team.Poke()
+		return controlResponse{Data: taskInfo(t, true)}
+	case "task.remove":
+		removed := a.team.Remove(request.Task)
+		if len(removed) == 0 {
+			return controlError(fmt.Errorf("task %d is not finished, or there is none", request.Task))
+		}
+		return controlResponse{Data: map[string]any{"removed": request.Task}}
+	case "task.do":
+		t, err := a.team.Do(request.Task, request.Action, request.Text)
+		if err != nil {
+			return controlError(err)
+		}
+		return controlResponse{Data: taskInfo(t, false)}
+	}
+	return controlResponse{Error: "unknown Desktop control operation"}
+}

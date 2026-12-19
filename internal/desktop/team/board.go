@@ -1,0 +1,469 @@
+package team
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// State is where a task is on the board.
+type State string
+
+const (
+	Open     State = "open"      // waiting for a free worker
+	Starting State = "starting"  // its branch and session are being made
+	Running  State = "running"   // an agent works on it
+	NeedsYou State = "needs-you" // waiting on the user: a prompt, a dirty repo, a dead end
+	Review   State = "review"    // finished, waiting for review
+	Done     State = "done"      // approved
+	Failed   State = "failed"    // gave up after its attempts
+	Canceled State = "canceled"  // stopped by the user
+)
+
+// States lists the states in the order the board shows them.
+var States = []State{NeedsYou, Running, Starting, Open, Review, Failed, Done, Canceled}
+
+// Active tells a state that holds its repository: no other task may work
+// in it meanwhile.
+func (s State) Active() bool { return s == Starting || s == Running || s == NeedsYou }
+
+// Finished tells a state the dispatcher leaves alone.
+func (s State) Finished() bool { return s == Done || s == Failed || s == Canceled }
+
+// Task is one piece of work for one role.
+type Task struct {
+	ID           int    `json:"id"`
+	Title        string `json:"title"`
+	Instructions string `json:"instructions,omitempty"`
+	Role         string `json:"role"`
+	Dir          string `json:"dir"`
+	State        State  `json:"state"`
+	// ReviewOf is the task a review task reviews.
+	ReviewOf int `json:"reviewOf,omitempty"`
+	// Repo is the root of the git repository the task works in; Branch
+	// its branch, made from Base; Prev the branch the repository was on
+	// before, to go back to.
+	Repo   string `json:"repo,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Base   string `json:"base,omitempty"`
+	Prev   string `json:"prev,omitempty"`
+	// SID is the session of its agent. Claimed tells a task an agent took
+	// by itself, with no session of Desktop's.
+	SID     string `json:"sid,omitempty"`
+	Claimed string `json:"claimed,omitempty"`
+	// Attempts counts its runs that failed; Rounds the times review sent
+	// it back.
+	Attempts int `json:"attempts,omitempty"`
+	Rounds   int `json:"rounds,omitempty"`
+	// Note says why it waits or failed; Summary what it did, as its
+	// commits and the size of its diff.
+	Note    string `json:"note,omitempty"`
+	Summary string `json:"summary,omitempty"`
+	// Worked tells that an agent in its session reported working, so a
+	// later done means the agent finished its turn. Waiting tells that it
+	// needs the user because the agent waits on a prompt, which clears by
+	// itself once answered. Reported is what the agent said of its end,
+	// done or failed, for the dispatcher to act on.
+	Worked   bool   `json:"worked,omitempty"`
+	Waiting  bool   `json:"waiting,omitempty"`
+	Reported string `json:"reported,omitempty"`
+	// Settled tells that the repository went back to Prev after the task
+	// and its summary was taken. Until then the task holds the repository.
+	Settled bool      `json:"settled,omitempty"`
+	Created time.Time `json:"created"`
+	Started time.Time `json:"started,omitzero"`
+	Updated time.Time `json:"updated"`
+	// Log is what happened to it, a line each, the latest last.
+	Log []string `json:"log,omitempty"`
+}
+
+// Bounds of what a task carries.
+const (
+	maxTitle        = 200
+	maxInstructions = 16 << 10
+	maxNote         = 4 << 10
+	maxLog          = 40
+	maxTasks        = 2000
+)
+
+// NewTask is what adding a task takes.
+type NewTask struct {
+	Title, Instructions, Role, Dir string
+	ReviewOf                       int
+	Branch, Base, Repo             string
+}
+
+// Board is the tasks of a Workspace, kept in a file.
+type Board struct {
+	mu     sync.Mutex
+	path   string
+	NextID int     `json:"nextId"`
+	Tasks  []*Task `json:"tasks"`
+	now    func() time.Time
+	// version counts changes, so a reader can tell the board changed.
+	version uint64
+}
+
+// OpenBoard reads the board kept in path, or makes an empty one. Tasks
+// caught half-started by a crash go back to the queue.
+func OpenBoard(path string) (*Board, error) {
+	b := &Board{path: path, now: time.Now}
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return b, err
+	}
+	if len(data) > 0 {
+		if err := json.Unmarshal(data, b); err != nil {
+			return &Board{path: path, now: time.Now}, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	b.Tasks = slices.DeleteFunc(b.Tasks, func(t *Task) bool { return t == nil })
+	for _, t := range b.Tasks {
+		b.NextID = max(b.NextID, t.ID)
+		if t.State == Starting {
+			t.State = Open
+			t.logf(b.now(), "back in the queue: Desktop stopped while it started")
+		}
+	}
+	return b, nil
+}
+
+// Version changes whenever the board does.
+func (b *Board) Version() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.version
+}
+
+// Snapshot is a copy of every task, safe to read without the lock.
+func (b *Board) Snapshot() []Task {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]Task, len(b.Tasks))
+	for i, t := range b.Tasks {
+		out[i] = *t
+		out[i].Log = slices.Clone(t.Log)
+	}
+	return out
+}
+
+// Get is a copy of a task.
+func (b *Board) Get(id int) (Task, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	t := b.find(id)
+	if t == nil {
+		return Task{}, false
+	}
+	c := *t
+	c.Log = slices.Clone(t.Log)
+	return c, true
+}
+
+func (b *Board) find(id int) *Task {
+	for _, t := range b.Tasks {
+		if t.ID == id {
+			return t
+		}
+	}
+	return nil
+}
+
+// Add puts a task on the board, open. The role must be one of team's.
+func (b *Board) Add(team Config, n NewTask) (Task, error) {
+	n.Title = strings.TrimSpace(n.Title)
+	n.Role = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(n.Role)), "@")
+	switch {
+	case n.Title == "":
+		return Task{}, errors.New("a task needs a title")
+	case len(n.Title) > maxTitle:
+		return Task{}, errors.New("the title exceeds 200 bytes")
+	case len(n.Instructions) > maxInstructions:
+		return Task{}, errors.New("the instructions exceed 16 KiB")
+	case strings.ContainsRune(n.Title+n.Instructions, 0):
+		return Task{}, errors.New("the task contains a NUL byte")
+	case n.Dir == "" || !filepath.IsAbs(n.Dir):
+		return Task{}, errors.New("a task needs an absolute folder")
+	}
+	if _, ok := team.Role(n.Role); !ok {
+		return Task{}, fmt.Errorf("the team has no role %q", n.Role)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.Tasks) >= maxTasks {
+		return Task{}, fmt.Errorf("the board holds at most %d tasks; remove finished ones", maxTasks)
+	}
+	b.NextID++
+	now := b.now()
+	t := &Task{ID: b.NextID, Title: n.Title, Instructions: n.Instructions, Role: n.Role, Dir: filepath.Clean(n.Dir),
+		State: Open, ReviewOf: n.ReviewOf, Branch: n.Branch, Base: n.Base, Repo: n.Repo, Created: now, Updated: now}
+	t.logf(now, "added for @%s", n.Role)
+	b.Tasks = append(b.Tasks, t)
+	b.dirty()
+	return *t, nil
+}
+
+// update changes a task under the lock, saving the board when fn reports a
+// change.
+func (b *Board) update(id int, fn func(t *Task, now time.Time) error) (Task, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	t := b.find(id)
+	if t == nil {
+		return Task{}, fmt.Errorf("no task %d", id)
+	}
+	if err := fn(t, b.now()); err != nil {
+		return *t, err
+	}
+	t.Updated = b.now()
+	b.dirty()
+	c := *t
+	c.Log = slices.Clone(t.Log)
+	return c, nil
+}
+
+func (b *Board) dirty() {
+	b.version++
+	if err := b.saveLocked(); err != nil {
+		// The board in memory is still right; the next change tries again.
+		fmt.Fprintf(os.Stderr, "larik desktop: save task board: %v\n", err)
+	}
+}
+
+// saveLocked writes the board through a temporary file, so a crash leaves
+// the old board or the new one, never half of one.
+func (b *Board) saveLocked() error {
+	if b.path == "" {
+		return nil
+	}
+	data, err := json.MarshalIndent(b, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(b.path), ".board-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), b.path)
+}
+
+func (t *Task) logf(now time.Time, format string, args ...any) {
+	line := now.Format("Jan 2 15:04") + "  " + fmt.Sprintf(format, args...)
+	t.Log = append(t.Log, line)
+	if len(t.Log) > maxLog {
+		t.Log = t.Log[len(t.Log)-maxLog:]
+	}
+}
+
+func clip(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+// Done marks a task finished by its agent: it waits for review.
+func (b *Board) Done(id int, summary string) (Task, error) {
+	return b.update(id, func(t *Task, now time.Time) error {
+		if t.State != Running && t.State != NeedsYou {
+			return fmt.Errorf("task %d is %s, not running", id, t.State)
+		}
+		t.Note = clip(summary, maxNote)
+		t.logf(now, "reported done")
+		if t.SID != "" {
+			// The dispatcher ends it, as it ends a task whose agent exits.
+			t.Reported = "done"
+			return nil
+		}
+		t.State, t.Claimed = Review, ""
+		return nil
+	})
+}
+
+// Fail marks a task its agent gave up on. It does not run again by itself.
+func (b *Board) Fail(id int, reason string) (Task, error) {
+	return b.update(id, func(t *Task, now time.Time) error {
+		if t.State != Running && t.State != NeedsYou {
+			return fmt.Errorf("task %d is %s, not running", id, t.State)
+		}
+		t.Note = clip(reason, maxNote)
+		t.logf(now, "reported failed: %s", clip(reason, 120))
+		if t.SID != "" {
+			t.Reported = "failed"
+			return nil
+		}
+		t.State, t.Claimed = Failed, ""
+		return nil
+	})
+}
+
+// Approve accepts a task in review.
+func (b *Board) Approve(id int, note string) (Task, error) {
+	return b.update(id, func(t *Task, now time.Time) error {
+		if t.State != Review {
+			return fmt.Errorf("task %d is %s, not in review", id, t.State)
+		}
+		t.State = Done
+		if note = clip(note, maxNote); note != "" {
+			t.Note = note
+		}
+		t.logf(now, "approved")
+		return nil
+	})
+}
+
+// Reopen sends a task in review back to its role with notes. After rounds
+// times it waits for the user instead, so two agents can't pass it back and
+// forth all night.
+func (b *Board) Reopen(id int, notes string, rounds int) (Task, error) {
+	return b.update(id, func(t *Task, now time.Time) error {
+		if t.State != Review && t.State != Done {
+			return fmt.Errorf("task %d is %s, not in review", id, t.State)
+		}
+		notes = clip(notes, maxNote)
+		if notes == "" {
+			return errors.New("say what to change")
+		}
+		t.Rounds++
+		if len(t.Instructions)+len(notes) < maxInstructions {
+			t.Instructions += fmt.Sprintf("\n\nReview notes, round %d:\n%s", t.Rounds, notes)
+		}
+		t.logf(now, "sent back: %s", clip(notes, 120))
+		if rounds > 0 && t.Rounds > rounds {
+			t.reset()
+			t.State, t.Note = NeedsYou, fmt.Sprintf("review sent it back %d times; retry it to go on", t.Rounds)
+			return nil
+		}
+		t.reset()
+		return nil
+	})
+}
+
+// reset readies a task to run again.
+func (t *Task) reset() {
+	t.State, t.Note, t.SID, t.Claimed = Open, "", "", ""
+	t.Worked, t.Waiting, t.Reported = false, false, ""
+}
+
+// Retry puts a task back in the queue with its attempts reset.
+func (b *Board) Retry(id int) (Task, error) {
+	return b.update(id, func(t *Task, now time.Time) error {
+		if t.State == Running || t.State == Starting || t.State == Open {
+			return fmt.Errorf("task %d is %s", id, t.State)
+		}
+		t.reset()
+		t.Attempts = 0
+		t.logf(now, "queued again")
+		return nil
+	})
+}
+
+// Cancel stops a task. It returns the session to end, if any.
+func (b *Board) Cancel(id int) (Task, error) {
+	return b.update(id, func(t *Task, now time.Time) error {
+		if t.State.Finished() {
+			return fmt.Errorf("task %d is already %s", id, t.State)
+		}
+		if t.State == Starting {
+			return fmt.Errorf("task %d is starting; try again in a moment", id)
+		}
+		t.State = Canceled
+		t.logf(now, "canceled")
+		return nil
+	})
+}
+
+// Claim gives the next open task of role to an agent that asks for work
+// itself, rather than one Desktop starts.
+func (b *Board) Claim(role, agent string) (Task, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	role = strings.TrimPrefix(strings.ToLower(role), "@")
+	for _, t := range b.Tasks {
+		if t.State != Open || t.Role != role || b.repoBusy(t) {
+			continue
+		}
+		now := b.now()
+		t.State, t.Claimed, t.Started, t.Updated = Running, agent, now, now
+		t.logf(now, "claimed by %s", agent)
+		b.dirty()
+		c := *t
+		c.Log = slices.Clone(t.Log)
+		return c, true
+	}
+	return Task{}, false
+}
+
+// repoBusy tells that another task holds t's repository.
+func (b *Board) repoBusy(t *Task) bool {
+	return t.Repo != "" && b.holder(t.Repo, t.ID) != nil
+}
+
+// holder is the task other than except that holds repo: one at work in
+// it, or one whose branch is still checked out there.
+func (b *Board) holder(repo string, except int) *Task {
+	for _, o := range b.Tasks {
+		if o.ID != except && o.Repo == repo && o.holds() {
+			return o
+		}
+	}
+	return nil
+}
+
+// holds tells that a task holds its repository.
+func (t *Task) holds() bool {
+	return t.Repo != "" && (t.State.Active() || t.Prev != "" && !t.Settled)
+}
+
+// Remove takes finished tasks off the board: those given, or with none,
+// every done and canceled one.
+func (b *Board) Remove(ids ...int) []Task {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var removed []Task
+	b.Tasks = slices.DeleteFunc(b.Tasks, func(t *Task) bool {
+		var hit bool
+		if len(ids) == 0 {
+			hit = (t.State == Done || t.State == Canceled) && !t.holds()
+		} else {
+			hit = slices.Contains(ids, t.ID) && !t.State.Active() && t.State != Open && !t.holds()
+		}
+		if hit {
+			removed = append(removed, *t)
+		}
+		return hit
+	})
+	if len(removed) > 0 {
+		b.dirty()
+	}
+	return removed
+}
+
+// Counts is how many tasks are in each state.
+func (b *Board) Counts() map[State]int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := map[State]int{}
+	for _, t := range b.Tasks {
+		out[t.State]++
+	}
+	return out
+}

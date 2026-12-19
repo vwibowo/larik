@@ -179,6 +179,11 @@ func runDesktopControl(args []string) error {
 		op, args = args[1], args[2:]
 	case "events":
 		op, args = "events", args[1:]
+	case "task":
+		var err error
+		if op, args, err = parseTaskCommand(&req, args[1:]); err != nil {
+			return err
+		}
 	case "pane":
 		if len(args) < 3 {
 			return fmt.Errorf("pane needs open <kind> or <id> <action>")
@@ -220,10 +225,14 @@ func runDesktopControl(args []string) error {
 		fs.Int64Var(&req.Since, "since", -1, "events: the seq of the last event seen (default: from now)")
 		fs.BoolVar(&once, "once", false, "events: print one batch and exit instead of following")
 	}
-	fs.StringVar(&req.Dir, "dir", "", "directory for open")
+	fs.StringVar(&req.Dir, "dir", "", "directory for open, or for task add (default: this folder)")
+	if strings.HasPrefix(op, "task.") {
+		fs.StringVar(&req.Title, "title", "", "task add: the task's title")
+		fs.StringVar(&req.Role, "role", "", "task add, claim and list: the role's handle, as engineer")
+	}
 	fs.StringVar(&req.URL, "url", "", "browser URL")
 	fs.StringVar(&req.Ref, "ref", "", "element ref from a browser snapshot")
-	fs.StringVar(&req.Text, "text", "", "terminal or browser input")
+	fs.StringVar(&req.Text, "text", "", "terminal or browser input; a task's instructions, summary or review notes")
 	fs.BoolVar(&req.Enter, "enter", false, "submit browser input or press Return in terminal")
 	fs.StringVar(&req.Profile, "profile", "", "agent-enabled database profile")
 	fs.StringVar(&req.Schema, "schema", "", "database schema")
@@ -261,6 +270,14 @@ func runDesktopControl(args []string) error {
 	if op != "pane.wait" && (req.Until != "" || req.New) || op != "pane.wait" && op != "events" && req.Timeout != 0 {
 		return fmt.Errorf("--until, --timeout and --new only work with: pane <id> wait")
 	}
+	if strings.HasPrefix(op, "task.") {
+		// A task's folder, and the team of the project, are this one's.
+		wd, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		req.Base = wd
+	}
 	if op == "open" && req.Dir != "" && !filepath.IsAbs(req.Dir) {
 		// The window resolves it: here against this folder, on another
 		// machine against the folder of its focused pane.
@@ -295,6 +312,42 @@ func runDesktopControl(args []string) error {
 		data = map[string]bool{"ok": true}
 	}
 	return json.NewEncoder(os.Stdout).Encode(data)
+}
+
+// parseTaskCommand reads `task list|roles|add|claim`, `task [<id>]
+// done|fail` and `task <id> approve|reopen|retry|cancel|remove|list`.
+func parseTaskCommand(req *desktop.ControlRequest, args []string) (string, []string, error) {
+	const usage = "task needs list, roles, add, claim, or <id> done|fail|approve|reopen|retry|cancel|remove"
+	if len(args) == 0 {
+		return "", nil, fmt.Errorf(usage)
+	}
+	switch args[0] {
+	case "list", "roles", "add", "claim":
+		return "task." + args[0], args[1:], nil
+	case "done", "fail":
+		// The agent of a task knows its own task from its environment.
+		id, err := strconv.Atoi(os.Getenv("LARIK_TASK_ID"))
+		if err != nil || id <= 0 {
+			return "", nil, fmt.Errorf("task %s needs a task ID: task <id> %s", args[0], args[0])
+		}
+		req.Task, req.Action = id, args[0]
+		return "task.do", args[1:], nil
+	}
+	id, err := strconv.Atoi(args[0])
+	if err != nil || id <= 0 || len(args) < 2 {
+		return "", nil, fmt.Errorf(usage)
+	}
+	req.Task = id
+	switch action := args[1]; action {
+	case "list", "show":
+		return "task.list", args[2:], nil
+	case "remove":
+		return "task.remove", args[2:], nil
+	case "done", "fail", "approve", "reopen", "retry", "cancel":
+		req.Action = action
+		return "task.do", args[2:], nil
+	}
+	return "", nil, fmt.Errorf(usage)
 }
 
 // followDesktopEvents prints Desktop's events, one JSON object a line, as

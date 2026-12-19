@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"larik/internal/desktop/pane"
 	terminalplugin "larik/internal/desktop/plugins/terminal"
 	"larik/internal/desktop/rex"
+	"larik/internal/desktop/team"
 )
 
 // Tab is a tab of the window: panes in a tree of splits.
@@ -118,6 +120,10 @@ func (p *Pane) terminalFontSize() float32 {
 
 // App is the state of Larik Desktop's window.
 type App struct {
+	// team is the Workspace's task board and its dispatcher; awake keeps
+	// the computer from sleeping while its tasks run.
+	team                   *team.Dispatcher
+	awake                  *exec.Cmd
 	win                    *mygo.Window
 	settingsWin            *mygo.Window
 	settingsSection        int
@@ -581,13 +587,15 @@ func (a *App) closePane(p *Pane, why closeReason) {
 	if p.closed {
 		return
 	}
-	kept := why == closeUser && a.keepClosedPane(p)
+	// A worker of the AI team runs on when its pane closes.
+	worker := a.teamWorking(p.SID)
+	kept := why == closeUser && !worker && a.keepClosedPane(p)
 	a.noteClose(p, why)
 	p.closed = true
 	if p.instance != nil {
 		p.instance.Close()
 	}
-	if sid := p.SID; sid != "" && !kept {
+	if sid := p.SID; sid != "" && !kept && !worker {
 		c := a.client
 		go c.Kill(sid)
 	}
@@ -671,7 +679,7 @@ func (a *App) closeTab(t *Tab, why closeReason) {
 		if p.instance != nil {
 			p.instance.Close()
 		}
-		if p.SID != "" && !kept {
+		if p.SID != "" && !kept && !a.teamWorking(p.SID) {
 			go a.client.Kill(p.SID)
 		}
 	}
@@ -866,6 +874,9 @@ func (p *Pane) baseLabel() (name, detail string) {
 	}
 	if p.filesState() != nil {
 		return "Files", shortDir(p.filesState().Root)
+	}
+	if s := p.tasksState(); s != nil {
+		return "Task Board", shortDir(s.Dir)
 	}
 	in := p.info
 	prog := programOf(in.Program)
@@ -1155,7 +1166,7 @@ func (a *App) restore() bool {
 	// Sessions no tab shows, as those of another window that crashed,
 	// get a tab of their own rather than running unseen.
 	for _, in := range sortedInfos(live) {
-		if used[in.ID] {
+		if used[in.ID] || a.teamOwns(in.ID) {
 			continue
 		}
 		t := &Tab{ID: a.id()}

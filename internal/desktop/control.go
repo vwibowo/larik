@@ -56,6 +56,12 @@ type controlRequest struct {
 	Since int64 `json:"since,omitempty"`
 	// Phone is the id of a paired phone, for phone.revoke.
 	Phone string `json:"phone,omitempty"`
+	// Task, Action, Title and Role are what task.* requests act on: the
+	// task board of the Workspace's AI team.
+	Task   int    `json:"task,omitempty"`
+	Action string `json:"action,omitempty"`
+	Title  string `json:"title,omitempty"`
+	Role   string `json:"role,omitempty"`
 }
 
 type controlResponse struct {
