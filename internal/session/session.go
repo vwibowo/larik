@@ -310,7 +310,9 @@ func Fork(home, src string) (string, error) {
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
 		}
-		if !d.Type().IsRegular() || d.Name() == lockName { // sockets, links, the lock: not part of a session's state
+		// Sockets, links, the lock and the delegated agent's conversation id are not part of the copy: a fork starts
+		// its own conversation with the agent.
+		if !d.Type().IsRegular() || d.Name() == lockName || d.Name() == "acp_session.json" {
 			return nil
 		}
 		b, err := os.ReadFile(p)
