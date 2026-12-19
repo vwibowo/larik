@@ -36,6 +36,7 @@ type ACP struct {
 	models  []acp.Model
 	current string
 	dir     string // the larik session's folder, where acp_session.json lives
+	fresh   bool   // the agent's conversation was just created: it has not seen this session's earlier messages
 
 	window atomic.Int64 // the agent's context size, from its usage updates
 	denied atomic.Int32 // permission requests refused during the current turn
@@ -173,7 +174,9 @@ func (p *ACP) ensure(ctx context.Context) error {
 			s = nil
 		}
 	}
+	created := false
 	if s == nil {
+		created = true
 		var err error
 		if s, err = p.client.NewSession(ctx, p.Dir); err != nil {
 			var re *acp.RPCError
@@ -184,6 +187,7 @@ func (p *ACP) ensure(ctx context.Context) error {
 		}
 	}
 	p.sid, p.models, p.current = s.ID, s.Models, s.Current
+	p.fresh = created
 	if p.dir != "" {
 		b, _ := json.Marshal(acpSessionFile{SessionID: s.ID})
 		if err := os.WriteFile(filepath.Join(p.dir, acpSessionName), b, 0o600); err != nil {
@@ -197,6 +201,27 @@ func (p *ACP) ensure(ctx context.Context) error {
 		p.current = p.Model
 	}
 	return nil
+}
+
+const recapLimit = 20000
+
+// recap is the earlier conversation as plain text, newest kept when it is long, for an agent that has none of it.
+func (p *ACP) recap(items []Item) string {
+	var lines []string
+	for _, raw := range items {
+		if role, text := p.Text(raw); role != "" && strings.TrimSpace(text) != "" {
+			lines = append(lines, role+": "+text)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	s := strings.Join(lines, "\n\n")
+	if len(s) > recapLimit {
+		s = "…" + s[len(s)-recapLimit:]
+	}
+	return "[Earlier conversation in this session, for context; you have no other memory of it]\n" + s +
+		"\n[End of the earlier conversation]"
 }
 
 // Models lists what the agent offers and the one in use.
@@ -300,6 +325,15 @@ func (p *ACP) Send(ctx context.Context, req Request, onText func(string)) (*Resp
 	}
 	if len(texts) == 0 && len(blocks) == 0 {
 		return nil, errors.New("nothing to send to the agent")
+	}
+	if p.fresh {
+		p.fresh = false
+		if recap := p.recap(req.Items[:start]); recap != "" {
+			texts = append([]string{recap}, texts...)
+			if n := p.observer().Notice; n != nil {
+				n("the agent starts a new conversation here; it is given a recap of the earlier messages, not its own memory of them")
+			}
+		}
 	}
 	blocks = append([]acp.Block{acp.Text(strings.Join(texts, "\n\n"))}, blocks...)
 	p.denied.Store(0)

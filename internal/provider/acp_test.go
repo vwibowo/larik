@@ -210,3 +210,21 @@ func TestACPModelsAndImages(t *testing.T) {
 		t.Fatal("ACP must be Delegating")
 	}
 }
+
+func TestACPNewConversationGetsARecapOfTheTranscript(t *testing.T) {
+	p := newACP(t, t.TempDir()) // no saved conversation, as after a fork
+	var notes []string
+	p.SetObserver(Observer{Notice: func(s string) { notes = append(notes, s) }})
+	items := []Item{p.User("first question"), acpMarshal(acpItem{Role: "assistant", Text: "first answer"}), p.User("second")}
+	r, err := p.Send(context.Background(), Request{Items: items}, nil)
+	if err != nil || !strings.Contains(r.Reply, "first question") || !strings.Contains(r.Reply, "assistant: first answer") ||
+		!strings.Contains(r.Reply, "second") || len(notes) != 1 {
+		t.Fatalf("%+v %v %v", r, err, notes)
+	}
+	// Once only: the agent has it now.
+	items = append(append(items, r.Items...), p.User("third"))
+	r2, _ := p.Send(context.Background(), Request{Items: items}, nil)
+	if r2.Reply != "[third]" {
+		t.Fatalf("%q", r2.Reply)
+	}
+}

@@ -68,12 +68,13 @@ Commands: `/model [provider/model]` (a picker; same API type only), `/resume [N]
 folder you trusted with `trust` or `/trust`; trusting a folder does not trust its parents or subfolders.
 
 Providers come from [catwalk](https://github.com/charmbracelet/catwalk) (embedded, offline): OpenAI Responses and
-Chat Completions through `openai-go`, Anthropic Messages through `anthropic-sdk-go`.
+Chat Completions through `openai-go`, Anthropic Messages through `anthropic-sdk-go`. A different kind of provider,
+Google's Antigravity agent `agy` over ACP, is described [below](#google-antigravity-agy-over-acp).
 
 ## Files
 
 `~/.larik-rook/` (or `$LARIK_ROOK_HOME`): `auth.json` (0600), `config.json`, `sessions/<id>/` (transcript, meta, info,
-outputs, snapshots list, `session.lock`), `snapshots/` (private git repos for undo), `mcp-out/`.
+outputs, snapshots list, `session.lock`, and `acp_session.json` when an agy agent is used), `snapshots/` (private git repos for undo), `mcp-out/`.
 
 The model may edit `transcript.json` through bash; the edit is loaded before the next call. The last transcript the API
 accepted is kept as `transcript.last_good.json`. If the API rejects an edited transcript, larik-rook restores that copy
@@ -106,7 +107,8 @@ as `"sandbx"`, which would otherwise leave the protection you meant to turn on s
   `api_key` or `none`], `stream` [true], `reasoning_effort` ["high"], `max_output_tokens` [unset], `workdir` [the current
   folder], `bash_timeout_s` [120], `tool_output_max_chars` [40000], `status_line` [true], `max_turns` [1000, per message],
   `max_cost_usd` [unset], `context_window` [from the catalog], `vision` [from the catalog], `request_extra` [none; extra
-  fields added to every API request], `request_max_retries` [4], `compaction`, `sandbox`, `bash_env`, `mcp_servers`.
+  fields added to every API request], `request_max_retries` [4], `compaction`, `sandbox`, `bash_env`, `mcp_servers`,
+  `acp` (see the agy section).
 - **`/model` and these settings.** `context_window` in config applies only to the model you started with: after `/model`,
   the new model's catalog window is used. `vision` in config is not reset, so a forced `true` or `false` stays in force for
   the model you switch to; after switching to a model with different image support, check `vision`.
@@ -147,6 +149,35 @@ read secrets you exported before starting larik-rook (it lists their names at st
 (`larik-rook login key NAME`) and the sandbox hides that file. A narrow `network` setting also stops `git push` and package
 installs. Apple marks `sandbox-exec` deprecated, though it still works. The temp folders are writable, so a command can
 leave files there.
+
+## Google Antigravity (`agy`) over ACP
+
+`"provider": "agy"` (or `--provider agy`) hands each turn to Google's Antigravity CLI through the Agent Client Protocol:
+larik-rook starts `agy acp`, sends your message, streams what the agent says and shows the commands it runs. You need
+`agy` installed and signed in (run `agy` once yourself); it signs in and bills on its own, so larik-rook asks for no key.
+
+```json
+{"provider": "agy", "model": "gemini-helium-high", "acp": {"permission": "ask"}}
+```
+
+`model` is optional (the agent's own choice); `/model` lists the agent's models. `acp` has `command` (default `agy`),
+`args` (default `["acp"]`), `env`, and `permission`. Another ACP agent can be used with `"api_type": "acp"` and
+`acp.command`.
+
+**This is a different mode.** The agent runs its own loop and its own tools; larik-rook's `bash` tool is not used.
+
+- **What you keep:** sessions and `/resume` or `-c` (they reopen the same agent conversation), `/fork` (the copy starts
+  a new agent conversation and is given a recap of the earlier messages), per-turn undo (the checkpoint is taken before
+  the agent starts, and `/undo` restores what it changed), steering, `@image` attachments, the token meter and the
+  context size (no cost: agy has no price here).
+- **What does not apply:** the sandbox and `bash_env` (larik-rook refuses to start with either on, rather than
+  pretend), compaction, editing `transcript.json` (it is not loaded back), `/rewind`, and the runtime prompt.
+  `AGENTS.md` and skills are still sent in the first message.
+- **Permissions.** The agent asks before it runs a command or edits a file. In the interface a list names the command:
+  allow it once, deny it, or Esc (denies). With `-p` nobody can answer, so requests are denied unless you set
+  `acp.permission` to `"allow"`, which approves everything and lets the agent act with your full permissions. `"deny"`
+  refuses everything; `"ask"` is the default. The startup line says which applies.
+- **Failure:** if the agent process ends, the next message starts it again and resumes the conversation.
 
 ## Credit
 

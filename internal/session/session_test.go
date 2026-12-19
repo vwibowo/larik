@@ -220,6 +220,7 @@ func TestOnlyOneWriterPerSession(t *testing.T) {
 	if err := b.Lock(); !errors.Is(err, ErrInUse) {
 		t.Fatalf("a second writer must be refused, got %v", err)
 	}
+	_ = os.WriteFile(filepath.Join(dir, "acp_session.json"), []byte(`{"session_id":"x"}`), 0o600)
 	if err := a.Save(); err != nil { // the lock file does not get in the way of a session's files
 		t.Fatal(err)
 	}
@@ -232,6 +233,9 @@ func TestOnlyOneWriterPerSession(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dst, lockName)); err == nil {
 		t.Fatal("a fork must not carry the lock file")
+	}
+	if _, err := os.Stat(filepath.Join(dst, "acp_session.json")); err == nil {
+		t.Fatal("a fork must not share the original's agent conversation")
 	}
 	a.Unlock()
 	if err := b.Lock(); err != nil {
