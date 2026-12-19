@@ -69,9 +69,12 @@ type Dispatcher struct {
 	poke   chan struct{}
 	seen   uint64
 	// finished are the sessions of tasks that ended, oldest first, still
-	// open to be read until there are too many.
+	// open to be read until there are too many. listed tells that they
+	// were checked against the server's sessions: those of a board from
+	// before a restart may be gone.
 	finMu    sync.Mutex
 	finished []string
+	listed   bool
 }
 
 type runnerBox struct{ Runner }
@@ -187,6 +190,7 @@ func (d *Dispatcher) Tick() {
 	if r != nil {
 		if sessions, err := r.Sessions(); err == nil {
 			d.follow(r, sessions)
+			d.forgetGone(sessions)
 		}
 	}
 	d.settle()
@@ -618,8 +622,23 @@ func (d *Dispatcher) trim(r Runner) {
 	}
 }
 
+// forgetGone drops the finished sessions the server no longer has, as
+// after a restart of the computer or of the server, so the board doesn't
+// offer to show a terminal that is not there.
+func (d *Dispatcher) forgetGone(sessions []Session) {
+	have := make(map[string]bool, len(sessions))
+	for _, s := range sessions {
+		have[s.ID] = true
+	}
+	d.finMu.Lock()
+	defer d.finMu.Unlock()
+	d.finished = slices.DeleteFunc(d.finished, func(sid string) bool { return !have[sid] })
+	d.listed = true
+}
+
 // Live tells that a task's session is still open to show: the task is at
-// work, or ended recently enough that its terminal was kept.
+// work, or ended recently enough that its terminal was kept, and the
+// server still has it.
 func (d *Dispatcher) Live(t Task) bool {
 	if t.SID == "" {
 		return false
@@ -629,7 +648,7 @@ func (d *Dispatcher) Live(t Task) bool {
 	}
 	d.finMu.Lock()
 	defer d.finMu.Unlock()
-	return slices.Contains(d.finished, t.SID)
+	return d.listed && slices.Contains(d.finished, t.SID)
 }
 
 // dropQueuedReviews cancels the reviews of task id not yet started: the

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWorkspacesAreKeptUntilDeleted(t *testing.T) {
@@ -142,4 +143,32 @@ func TestReviewStaysInTheWorkspaceOfItsTask(t *testing.T) {
 		}
 	}
 	t.Fatal("no review task")
+}
+
+// After a restart, a finished task whose session the server no longer has
+// offers no terminal to show; one whose session is still there does.
+func TestFinishedSessionsGoneAfterARestartAreNotLive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board.json")
+	b, _ := OpenBoard(path)
+	cfg := DefaultConfig()
+	for _, sid := range []string{"gone", "kept"} {
+		task, _ := b.Add(cfg, NewTask{Title: sid, Role: "planner", Dir: "/tmp"})
+		b.update(task.ID, func(t *Task, _ time.Time) error { t.State, t.SID = Done, sid; return nil })
+	}
+	b, _ = OpenBoard(path)
+	r := newFakeRunner()
+	r.sessions["kept"] = &Session{ID: "kept", Exited: true}
+	d := NewDispatcher(Options{Board: b})
+	tasks := b.Snapshot()
+	if d.Live(tasks[0]) || d.Live(tasks[1]) {
+		t.Fatal("sessions counted live before the server was asked")
+	}
+	d.SetRunner(r)
+	d.Tick()
+	if d.Live(tasks[0]) {
+		t.Error("a session the server no longer has is live")
+	}
+	if !d.Live(tasks[1]) {
+		t.Error("a session the server still has is not live")
+	}
 }
