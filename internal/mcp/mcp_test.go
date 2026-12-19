@@ -163,3 +163,39 @@ func TestExpandAndNote(t *testing.T) {
 		t.Fatal(n)
 	}
 }
+
+// A server that answers and then keeps its event stream open must not delay the reply until the deadline.
+func TestHTTPStreamLeftOpenAfterTheAnswer(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		id, has := m["id"]
+		switch m["method"] {
+		case "initialize":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(msg{"jsonrpc": "2.0", "id": id, "result": msg{"protocolVersion": Protocol}})
+		case "tools/list":
+			w.Header().Set("Content-Type", "text/event-stream")
+			b, _ := json.Marshal(msg{"jsonrpc": "2.0", "id": id, "result": msg{"tools": []msg{{"name": "t"}}}})
+			_, _ = w.Write([]byte("event: message\ndata: " + string(b) + "\n\n"))
+			w.(http.Flusher).Flush()
+			<-release // the stream stays open
+		default:
+			if !has {
+				w.WriteHeader(202)
+			}
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	c, err := Open(context.Background(), Server{URL: srv.URL}, 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	tools, err := c.Tools(context.Background())
+	if err != nil || len(tools) != 1 || time.Since(start) > 3*time.Second {
+		t.Fatalf("tools=%+v err=%v after %v", tools, err, time.Since(start))
+	}
+}

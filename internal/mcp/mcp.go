@@ -140,12 +140,24 @@ func (t *stdio) said() string {
 	return s
 }
 
-func (t *stdio) send(_ context.Context, m msg) error {
+func (t *stdio) send(ctx context.Context, m msg) error {
 	b, _ := json.Marshal(m)
-	if _, err := t.in.Write(append(b, '\n')); err != nil {
-		return errf("the server is not running%s", suffix(t.said()))
+	// A server that stops reading fills the pipe and blocks the write, so the write must not hold the call past its
+	// deadline. close() ends the pipe, which releases the writer.
+	res := make(chan error, 1)
+	go func() {
+		_, err := t.in.Write(append(b, '\n'))
+		res <- err
+	}()
+	select {
+	case err := <-res:
+		if err != nil {
+			return errf("the server is not running%s", suffix(t.said()))
+		}
+		return nil
+	case <-ctx.Done():
+		return errf("the server did not accept the request in time")
 	}
-	return nil
 }
 
 func (t *stdio) receive(ctx context.Context) (msg, error) {
@@ -251,6 +263,7 @@ func (t *httpT) send(ctx context.Context, m msg) error {
 				data = nil
 			}
 		}
+		_, isRequest := m["method"]
 		for sc.Scan() {
 			line := strings.TrimRight(sc.Text(), "\r")
 			switch {
@@ -258,6 +271,10 @@ func (t *httpT) send(ctx context.Context, m msg) error {
 				data = append(data, strings.TrimLeft(line[5:], " "))
 			case line == "":
 				flush()
+				// The answer is here: a server may keep the stream open, which must not delay the turn.
+				if isRequest && t.answered(m["id"]) {
+					return nil
+				}
 			}
 		}
 		flush()
@@ -268,6 +285,28 @@ func (t *httpT) send(ctx context.Context, m msg) error {
 		t.take(string(body))
 	}
 	return nil
+}
+
+// answered reports whether the inbox holds the reply to request id.
+func (t *httpT) answered(id any) bool {
+	var want float64
+	switch v := id.(type) {
+	case int:
+		want = float64(v)
+	case float64:
+		want = v
+	default:
+		return false
+	}
+	for _, in := range t.inbox {
+		if _, isReq := in["method"]; isReq {
+			continue
+		}
+		if got, ok := in["id"].(float64); ok && got == want {
+			return true
+		}
+	}
+	return false
 }
 
 func (t *httpT) take(text string) {
