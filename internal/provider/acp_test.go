@@ -17,6 +17,10 @@ func TestMain(m *testing.M) {
 		fakeACP()
 		return
 	}
+	if os.Getenv("LARIK_FAKE_CLAUDE") != "" {
+		fakeClaude()
+		return
+	}
 	os.Exit(m.Run())
 }
 
