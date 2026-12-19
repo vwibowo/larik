@@ -50,22 +50,20 @@ func parseDraft(draft string, cfg team.Config) (role, title, instructions string
 	if draft == "" {
 		return "", "", "", fmt.Errorf("say what to do")
 	}
-	if strings.HasPrefix(draft, "@") {
-		word, rest, _ := strings.Cut(draft, " ")
-		r, ok := cfg.Role(word)
-		if !ok {
-			return "", "", "", fmt.Errorf("the team has no role %s; it has %s", word, roleList(cfg))
-		}
-		role, draft = r.Handle, strings.TrimSpace(rest)
+	handle, start, end, err := findMention(draft, cfg)
+	if err != nil {
+		return "", "", "", err
+	}
+	if handle != "" {
+		// The mention says who; the rest says what.
+		role = handle
+		draft = withoutMention(draft, start, end)
 		if draft == "" {
 			return "", "", "", fmt.Errorf("say what @%s should do", role)
 		}
 	} else {
-		// With no role named, the planner takes it, else the first role.
-		role = cfg.Roles[0].Handle
-		if r, ok := cfg.Role("planner"); ok {
-			role = r.Handle
-		}
+		// With no one named, the planner takes it, else the first role.
+		role = defaultRole(cfg)
 	}
 	title, _, _ = strings.Cut(draft, "\n")
 	title = strings.TrimSpace(title)
@@ -252,8 +250,10 @@ func (a *App) tasksComposer(c *ui.Context, k *colors, t *Tab, s *tasksplugin.Sta
 				s.Focus = false
 			}
 			if in.Changed() {
-				s.Err = ""
+				s.Err, s.MentionHidden, s.MentionSel = "", false, 0
 			}
+			mention, chose := a.mentionInput(in, s, cfg)
+			s.Mention = mention.matches != nil
 			dir := ui.ButtonBase(c.Key("tasks-dir")).Padding(3, 7).Radius(7).Gap(5).AlignItems(ui.Center).Role(ui.RoleButton).
 				Label("Folder new tasks work in: " + s.Dir).Tooltip("New tasks work in " + s.Dir + "; click to change").Cursor(ui.CursorPointer).Shrink(1).MinWidth(0).MaxWidth(200)
 			if dir.Hovered() {
@@ -273,10 +273,16 @@ func (a *App) tasksComposer(c *ui.Context, k *colors, t *Tab, s *tasksplugin.Sta
 			}
 			accent := k.accent
 			send := toolButton(c.Key("tasks-add"), k, "arrow-up", "Add the task (Enter)", &accent, strings.TrimSpace(s.Draft) == "")
-			if in.Submitted() || send {
+			if (in.Submitted() && !chose && !s.Mention) || send {
 				a.addDraftTask(s, cfg)
 			}
+			a.composerInput = in
+			a.composerMention = mention
 		})
+		if a.composerMention.matches != nil {
+			a.mentionList(c, k, a.composerInput, s, a.composerMention)
+		}
+		a.assignChips(c, k, a.composerInput, s, cfg)
 		if s.Err != "" {
 			ui.Text(c, s.Err).FontSize(11).TextColor(k.attention).Padding(0, 4)
 		}

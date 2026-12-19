@@ -547,6 +547,7 @@ func (d *Dispatcher) start(r Runner, cfg Config, role Role, t Task) {
 	}
 	t.Branch, t.Base = branch, base
 	prompt := Prompt(cfg, role, t, d.opts.Control)
+	run, agentEnv := role.Launch()
 	env := []string{
 		"LARIK_TASK_ID=" + strconv.Itoa(t.ID),
 		"LARIK_TASK_ROLE=" + role.Handle,
@@ -554,7 +555,8 @@ func (d *Dispatcher) start(r Runner, cfg Config, role Role, t Task) {
 		"LARIK_TASK_BRANCH=" + branch,
 		"LARIK_TASK_PROMPT=" + prompt,
 	}
-	sid, err := r.Start(WorkerSpec{TaskID: t.ID, Dir: t.Dir, Run: role.Command, Env: env})
+	env = append(env, agentEnv...)
+	sid, err := r.Start(WorkerSpec{TaskID: t.ID, Dir: t.Dir, Run: run, Env: env})
 	if err != nil {
 		if prev != "" {
 			_, _ = restoreBranch(t.Repo, prev)

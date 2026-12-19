@@ -34,3 +34,43 @@ func TestTeamSettingsShowTheirNumbers(t *testing.T) {
 		t.Fatalf("drawing Settings changed the team's bounds: %+v", c)
 	}
 }
+
+func TestRoleSettingsPickAnAgentAndModel(t *testing.T) {
+	old := prefs
+	t.Cleanup(func() { prefs = old; publishTeam() })
+	prefs = defaultSettings()
+	cfg := editTeam()
+	cfg.Roles[1].Model = "opus"
+	cfg.Roles[2].Agent, cfg.Roles[2].Model = "codex", "gpt-6-sol"
+	a := &App{}
+	tt := ui.NewTester(a.teamSettings, 900, 1100)
+	tt.SetDark(true)
+	tt.Frame()
+	if path := os.Getenv("ROLE_SETTINGS_PNG"); path != "" {
+		f, _ := os.Create(path)
+		png.Encode(f, tt.Image())
+		f.Close()
+	}
+	for _, want := range []string{
+		`claude "$LARIK_TASK_PROMPT"`,
+		`claude --model opus "$LARIK_TASK_PROMPT"`,
+		`codex --model gpt-6-sol "$LARIK_TASK_PROMPT"`,
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q", want)
+		}
+	}
+	if _, ok := tt.Find("Agent that plays the role"); !ok {
+		t.Error("no agent picker")
+	}
+}
+
+func TestSavedRolesShowTheirAgent(t *testing.T) {
+	p, err := decodeSettings([]byte(`{"team": {"roles": [{"name": "Planner", "handle": "planner", "command": "claude \"$LARIK_TASK_PROMPT\""}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := p.Team.Roles[0]; r.Agent != "claude" || r.Command != "" {
+		t.Fatalf("the saved role came back as %+v", r)
+	}
+}

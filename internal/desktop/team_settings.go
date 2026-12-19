@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -57,40 +58,10 @@ func (a *App) teamSettings(c *ui.Context) {
 			}
 		})
 	})
-	settingsGroup(c, "Roles", func() {
-		settingsRow(c, "The team", "Each role is a CLI agent: Claude Code, Codex, Gemini, opencode, Larik or any other. Its command runs in the task's folder with the task in $LARIK_TASK_PROMPT. "+
-			"Branch roles change code on a branch of their own per task; the reviewing role gets their finished work.", func() {
-			ui.Row(c).Gap(6).Children(func() {
-				if ui.Button(c.Key("team-add"), "Add role").Clicked() {
-					cfg.Roles = append(cfg.Roles, team.Role{Name: "New role", Handle: newHandle(cfg), Command: `claude "$LARIK_TASK_PROMPT"`})
-					save()
-				}
-				if ui.Button(c.Key("team-reset"), "Reset").Tooltip("Go back to the planner, engineer and tech lead").Clicked() {
-					cfg.Roles = team.DefaultConfig().Roles
-					save()
-				}
-			})
-		})
-		var after func()
-		for i := range cfg.Roles {
-			settingsDivider(c)
-			if fn := a.roleRow(c, t, cfg, i, save); fn != nil {
-				after = fn
-			}
-		}
-		if after != nil {
-			after()
-			save()
-			c.Invalidate()
-		}
-		if err := cfg.Validate(); err != nil {
-			settingsDivider(c)
-			ui.Text(c, "Not in use until fixed: "+err.Error()).FontSize(11.5).TextColor(t.Danger).Padding(10, 16)
-		}
-	})
+	a.teamRoles(c, t, cfg, save)
 	settingsGroup(c, "A project's own team", func() {
 		settingsRow(c, "Project team", "Save a "+team.ProjectFile+" in a project to give tasks in it their own roles or bounds. "+
-			`For example: {"workers": 2, "roles": [{"name": "Engineer", "handle": "engineer", "command": "codex \"$LARIK_TASK_PROMPT\"", "branch": true}]}`, func() {})
+			`For example: {"workers": 2, "roles": [{"name": "Engineer", "handle": "engineer", "agent": "codex", "model": "gpt-6-sol", "branch": true}]}`, func() {})
 	})
 }
 
@@ -103,54 +74,104 @@ func newHandle(cfg *team.Config) string {
 	}
 }
 
-// roleRow edits the i-th role. It returns a move or a removal, to be done
-// once the list is drawn.
-func (a *App) roleRow(c *ui.Context, t *ui.Theme, cfg *team.Config, i int, save func()) func() {
+// teamRoles is the team's roles, a card each, under a heading with what
+// adds one or brings the starting team back.
+func (a *App) teamRoles(c *ui.Context, t *ui.Theme, cfg *team.Config, save func()) {
+	var after func()
+	ui.Column(c).FillWidth().Gap(9).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.End).Padding(0, 2).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Text(c, "Roles").FontSize(12).Bold().TextColor(t.TextMuted)
+				settingsHint(c, "Each role is a CLI agent with the model you pick. Mention it in a task, as @engineer, to give it the task.")
+			})
+			if ui.Button(c.Key("team-reset"), "Reset").Tooltip("Go back to the planner, engineer and tech lead").Clicked() {
+				cfg.Roles = team.DefaultConfig().Roles
+				save()
+			}
+			if ui.Button(c.Key("team-add"), "Add role").Disabled(len(cfg.Roles) >= team.MaxRoles).Clicked() {
+				cfg.Roles = append(cfg.Roles, team.Role{Name: "New role", Handle: newHandle(cfg), Agent: "claude"})
+				save()
+			}
+		})
+		for i := range cfg.Roles {
+			if fn := a.roleCard(c, t, cfg, i, save); fn != nil {
+				after = fn
+			}
+		}
+		if err := cfg.Validate(); err != nil {
+			ui.Text(c, "The team is not in use until this is fixed: "+err.Error()).FontSize(11.5).TextColor(t.Danger).Padding(0, 2)
+		}
+	})
+	if after != nil {
+		after()
+		save()
+		c.Invalidate()
+	}
+}
+
+// roleCard edits the i-th role. It returns a move or a removal, to be done
+// once the cards are built.
+func (a *App) roleCard(c *ui.Context, t *ui.Theme, cfg *team.Config, i int, save func()) func() {
 	r := &cfg.Roles[i]
+	k := colorsOf(c)
 	remove, up, down := false, false, false
 	key := func(s string) any { return fmt.Sprintf("role-%s-%d", s, i) }
-	ui.Column(c.Key(key("row"))).FillWidth().Padding(12, 16).Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.TextInput(c.Key(key("name")), &r.Name).Width(130).Placeholder("Name").Label("Role name").Changed() {
+	settingsGroup(c, "", func() {
+		// Who: an icon for what it does, its name and its handle.
+		ui.Row(c.Key(key("head"))).FillWidth().Padding(12, 12, 12, 16).Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(30, 30).Radius(15).Center().Background(k.accent.Alpha(0.16)).Shrink(0).Children(func() {
+				ui.Icon(c, icon(roleGlyph(*r))).Size(15, 15).TextColor(k.accent)
+			})
+			if ui.TextInput(c.Key(key("name")), &r.Name).Width(170).FontWeight(600).Placeholder("Name").Label("Role name").Changed() {
 				save()
 			}
-			if ui.TextInput(c.Key(key("handle")), &r.Handle).Width(110).Placeholder("handle").Label("Role handle").Changed() {
-				r.Handle = strings.ToLower(strings.TrimPrefix(r.Handle, "@"))
-				save()
-			}
-			if ui.TextInput(c.Key(key("command")), &r.Command).Grow(1).MinWidth(140).Placeholder(`claude "$LARIK_TASK_PROMPT"`).Label("Command").Changed() {
-				save()
-			}
-			up = ui.Button(c.Key(key("up")), "↑").Disabled(i == 0).Label("Move up").Clicked()
-			down = ui.Button(c.Key(key("down")), "↓").Disabled(i == len(cfg.Roles)-1).Label("Move down").Clicked()
-			remove = ui.Button(c.Key(key("remove")), "Remove").Label("Remove role").Disabled(len(cfg.Roles) == 1).Clicked()
-		})
-		if ui.TextArea(c.Key(key("prompt")), &r.Prompt).FillWidth().Height(54).Placeholder("What this role does, as the agent is told it").Label("Role prompt").Changed() {
-			save()
-		}
-		ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Center).Children(func() {
-			if ui.Switch(c.Key(key("branch")), &r.Branch).Label("Changes code on a branch per task").Changed() {
-				save()
-			}
-			ui.Text(c, "Branch").FontSize(11.5).TextColor(t.TextMuted)
-			if ui.Switch(c.Key(key("reviews")), &r.Reviews).Label("Reviews finished work").Changed() {
-				save()
-			}
-			ui.Text(c, "Reviews").FontSize(11.5).TextColor(t.TextMuted)
+			ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "@").FontSize(13).TextColor(t.TextMuted)
+				if ui.TextInput(c.Key(key("handle")), &r.Handle).Width(130).Placeholder("handle").Label("Role handle, as tasks mention it").Changed() {
+					r.Handle = strings.ToLower(strings.TrimPrefix(r.Handle, "@"))
+					save()
+				}
+			})
 			ui.Spacer(c)
-			ui.Text(c, "At most at once").FontSize(11.5).TextColor(t.TextMuted)
-			v := float64(r.Max)
-			if ui.NumberInput(c.Key(key("max")), &v, 0, team.MaxWorkers, 1).Width(110).Label("At most at once, 0 for no limit of its own").Changed() {
-				r.Max = int(v)
-				save()
+			up = toolButton(c.Key(key("up")), k, "arrow-up", "Move up", nil, i == 0)
+			down = toolButton(c.Key(key("down")), k, "arrow-down", "Move down", nil, i == len(cfg.Roles)-1)
+			remove = toolButton(c.Key(key("remove")), k, "trash-2", "Remove the role", nil, len(cfg.Roles) == 1)
+		})
+		settingsDivider(c)
+		ui.Column(c).FillWidth().Padding(12, 16, 14, 16).Gap(10).Children(func() {
+			a.roleAgent(c, t, r, key, save)
+			formRow(c, "Instructions", func() {
+				if ui.TextArea(c.Key(key("prompt")), &r.Prompt).Grow(1).MinWidth(0).Height(64).
+					Placeholder("What this role does, as the agent is told it").Label("Role instructions").Changed() {
+					save()
+				}
+			})
+			formRow(c, "Works", func() {
+				ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+					if ui.Switch(c.Key(key("branch")), &r.Branch).Label("Changes code on a branch of its own per task").Changed() {
+						save()
+					}
+					ui.Text(c, "On a branch per task").FontSize(12).TextColor(t.Text).Margin(0, 14, 0, 0)
+					if ui.Switch(c.Key(key("reviews")), &r.Reviews).Label("Reviews finished work").Changed() {
+						save()
+					}
+					ui.Text(c, "Reviews finished work").FontSize(12).TextColor(t.Text)
+					ui.Spacer(c)
+					ui.Text(c, "At most at once").FontSize(12).TextColor(t.TextMuted)
+					v := float64(r.Max)
+					if ui.NumberInput(c.Key(key("max")), &v, 0, team.MaxWorkers, 1).Width(110).Label("At most at once, 0 for no limit of its own").Changed() {
+						r.Max = int(v)
+						save()
+					}
+				})
+			})
+			if r.AgentID() == team.CustomAgent && !strings.Contains(r.Command, "LARIK_TASK_PROMPT") && strings.TrimSpace(r.Command) != "" {
+				ui.Text(c, "The command doesn't pass $LARIK_TASK_PROMPT, so the agent won't be told its task.").FontSize(11.5).TextColor(t.Danger)
+			}
+			if err := r.Validate(); err != nil {
+				ui.Text(c, err.Error()).FontSize(11.5).TextColor(t.Danger)
 			}
 		})
-		if !strings.Contains(r.Command, "LARIK_TASK_PROMPT") && strings.TrimSpace(r.Command) != "" {
-			ui.Text(c, "The command doesn't pass $LARIK_TASK_PROMPT, so the agent won't be told its task.").FontSize(11.5).TextColor(t.Danger)
-		}
-		if err := r.Validate(); err != nil {
-			ui.Text(c, err.Error()).FontSize(11.5).TextColor(t.Danger)
-		}
 	})
 	list := cfg.Roles
 	switch {
@@ -162,4 +183,89 @@ func (a *App) roleRow(c *ui.Context, t *ui.Theme, cfg *team.Config, i int, save 
 		return func() { list[i], list[i+1] = list[i+1], list[i] }
 	}
 	return nil
+}
+
+// roleGlyph is the icon of what a role does.
+func roleGlyph(r team.Role) string {
+	switch {
+	case r.Reviews:
+		return "check"
+	case r.Branch:
+		return "git-branch"
+	}
+	return "bot"
+}
+
+// formLabel is the width of the labels of a role's fields.
+const formLabel = 84
+
+// formRow is a field of a role: its label on the left, aligned with the
+// others, and what edits it.
+func formRow(c *ui.Context, label string, content func()) {
+	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
+		ui.Text(c, label).FontSize(12).TextColor(c.Theme().TextMuted).Width(formLabel).Shrink(0).Padding(6, 0, 0, 0)
+		ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(content)
+	})
+}
+
+// roleAgent picks the agent that plays a role and its model, or its own
+// command, and shows the command line it makes.
+func (a *App) roleAgent(c *ui.Context, t *ui.Theme, r *team.Role, key func(string) any, save func()) {
+	agent := r.AgentID()
+	var names []string
+	for _, ag := range team.Agents {
+		names = append(names, ag.Name)
+	}
+	current, _ := team.AgentFor(agent)
+	choice := current.Name
+	formRow(c, "Agent", func() {
+		if ui.Select(c.Key(key("agent")), &choice, names).Width(170).Label("Agent that plays the role").Changed() {
+			for _, ag := range team.Agents {
+				if ag.Name != choice || ag.ID == agent {
+					continue
+				}
+				if ag.ID == team.CustomAgent && r.Command == "" {
+					// Start the command from what the role ran.
+					r.Command, _ = r.Launch()
+				}
+				if !slices.Contains(ag.Models, r.Model) {
+					r.Model = ""
+				}
+				r.Agent, agent, current = ag.ID, ag.ID, ag
+				save()
+			}
+		}
+		ui.Text(c, "Model").FontSize(12).TextColor(t.TextMuted).Shrink(0).Margin(0, 0, 0, 8)
+		hint := current.ModelHint
+		if agent == team.CustomAgent {
+			hint = "optional, in $LARIK_TASK_MODEL"
+		}
+		if ui.Autocomplete(c.Key(key("model")), &r.Model, current.Models).Grow(1).MinWidth(120).
+			Placeholder(hint).Label("Model, empty for the agent's default").Changed() {
+			r.Model = strings.TrimSpace(r.Model)
+			save()
+		}
+	})
+	if agent == team.CustomAgent {
+		formRow(c, "Command", func() {
+			if ui.TextInput(c.Key(key("command")), &r.Command).Grow(1).MinWidth(0).Font(termFont.Family).FontSize(12).
+				Placeholder(`aider --model "$LARIK_TASK_MODEL" --message "$LARIK_TASK_PROMPT"`).Label("Command").Changed() {
+				save()
+			}
+		})
+		return
+	}
+	formRow(c, "Arguments", func() {
+		if ui.TextInput(c.Key(key("args")), &r.Args).Grow(1).MinWidth(0).Font(termFont.Family).FontSize(12).
+			Placeholder("optional, as --permission-mode acceptEdits").Label("Extra arguments for the agent").Changed() {
+			save()
+		}
+	})
+	run, _ := r.Launch()
+	run = strings.ReplaceAll(run, `"$LARIK_TASK_MODEL"`, r.Model)
+	formRow(c, "Runs", func() {
+		ui.Row(c).Grow(1).MinWidth(0).Padding(6, 10).Radius(7).Background(t.Border.Alpha(0.35)).Children(func() {
+			ui.Text(c, run).FontSize(11.5).Font(termFont.Family).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Selectable().MinWidth(0)
+		})
+	})
 }

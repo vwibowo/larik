@@ -132,7 +132,7 @@ The Workspace's task board ([docs/desktop.md](desktop.md#workspace-an-ai-team-wi
 ```sh
 larik desktop control task list [--role engineer]     # every task, briefly
 larik desktop control task 12 show                    # one task in full, with its history
-larik desktop control task roles                      # the team's roles
+larik desktop control task roles                      # the team's roles: handle, name, agent, model, command
 larik desktop control task add --role engineer --title "Upgrade React" --text "to v19; fix what breaks" --dir ~/Code/app
 larik desktop control task done --text "upgraded; tests pass"     # in a worker: ends its own task ($LARIK_TASK_ID)
 larik desktop control task fail --text "needs a newer Node"

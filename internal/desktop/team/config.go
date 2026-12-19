@@ -23,10 +23,18 @@ type Role struct {
 	// mentions name it, as "techlead".
 	Name   string `json:"name"`
 	Handle string `json:"handle"`
-	// Command is the shell command line that starts the agent. It runs in
-	// the task's folder with the task's prompt in $LARIK_TASK_PROMPT, as
-	// `claude "$LARIK_TASK_PROMPT"`.
-	Command string `json:"command"`
+	// Agent is the CLI agent that plays the role, one of Agents: claude,
+	// codex, gemini, opencode, or custom for Command. Model is the model it
+	// runs, or empty for the agent's default; Args are flags added to its
+	// command line, as "--permission-mode acceptEdits".
+	Agent string `json:"agent,omitempty"`
+	Model string `json:"model,omitempty"`
+	Args  string `json:"args,omitempty"`
+	// Command is the shell command line of a custom agent. It runs in the
+	// task's folder with the task's prompt in $LARIK_TASK_PROMPT, and the
+	// model in $LARIK_TASK_MODEL, as `aider --model "$LARIK_TASK_MODEL"
+	// --message "$LARIK_TASK_PROMPT"`.
+	Command string `json:"command,omitempty"`
 	// Prompt tells the agent its role, before the task.
 	Prompt string `json:"prompt,omitempty"`
 	// Branch makes the role work on a branch of its own for each task, in
@@ -75,11 +83,11 @@ var handleRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
 // into tasks, an engineer who does them, and a tech lead who reviews them.
 func DefaultConfig() Config {
 	return Config{Roles: []Role{
-		{Name: "Planner", Handle: "planner", Command: `claude "$LARIK_TASK_PROMPT"`,
+		{Name: "Planner", Handle: "planner", Agent: "claude",
 			Prompt: "You are the planner and architect. Study what is asked, split it into tasks small enough for one engineer session each (one repository per task), and add them to the board. Do not change code yourself."},
-		{Name: "Engineer", Handle: "engineer", Command: `claude "$LARIK_TASK_PROMPT"`, Branch: true,
+		{Name: "Engineer", Handle: "engineer", Agent: "claude", Branch: true,
 			Prompt: "You are a senior software engineer. Do the task completely, keep the change focused, run the project's build and tests, and commit your work with a clear message."},
-		{Name: "Tech Lead", Handle: "techlead", Command: `claude "$LARIK_TASK_PROMPT"`, Reviews: true,
+		{Name: "Tech Lead", Handle: "techlead", Agent: "claude", Reviews: true,
 			Prompt: "You are the tech lead. Review the change for correctness, safety and fit with the codebase, and run its tests. Approve it only when it is ready to merge; otherwise send it back with concrete notes."},
 	}}
 }
@@ -102,6 +110,11 @@ func (c Config) Normalized() Config {
 		c.TimeoutMinutes = DefaultTimeout
 	}
 	c.TimeoutMinutes = min(c.TimeoutMinutes, 24*60)
+	roles := make([]Role, len(c.Roles))
+	for i, r := range c.Roles {
+		roles[i] = r.normalized()
+	}
+	c.Roles = roles
 	return c
 }
 
@@ -112,8 +125,8 @@ func (r Role) Validate() error {
 		return errors.New("a role needs a name")
 	case !handleRe.MatchString(r.Handle):
 		return fmt.Errorf("handle %q: use 1–24 lowercase letters, digits or dashes, starting with a letter", r.Handle)
-	case strings.TrimSpace(r.Command) == "":
-		return fmt.Errorf("role %s needs a command", r.Handle)
+	case r.validateAgent() != nil:
+		return r.validateAgent()
 	case len(r.Command) > maxCommand:
 		return fmt.Errorf("role %s: command exceeds 4 KiB", r.Handle)
 	case strings.ContainsRune(r.Command, 0):

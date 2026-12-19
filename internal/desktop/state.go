@@ -190,17 +190,21 @@ type App struct {
 	// quitConfirmed lets a quit the user confirmed while the AI team had
 	// work go through.
 	quitConfirmed bool
-	cheatQuery    string
-	renaming      *Tab
-	renameText    string
-	renameFocus   bool
-	saveDue       bool
-	lastSave      time.Time
-	quitting      bool
-	focusedWin    bool
-	badge         int // panes counted on the Dock icon
-	lastSnapshot  string
-	title         string
+	// composerInput and composerMention are the Task Board's task line and
+	// the mention typed in it, as built this frame.
+	composerInput   ui.Element
+	composerMention mentionState
+	cheatQuery      string
+	renaming        *Tab
+	renameText      string
+	renameFocus     bool
+	saveDue         bool
+	lastSave        time.Time
+	quitting        bool
+	focusedWin      bool
+	badge           int // panes counted on the Dock icon
+	lastSnapshot    string
+	title           string
 	// closed are the panes and tabs Undo Close can bring back, the
 	// latest last.
 	closed []*closedItem

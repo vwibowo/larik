@@ -38,6 +38,8 @@ func taskInfo(t team.Task, full bool) controlledTask {
 type controlledRole struct {
 	Handle  string `json:"handle"`
 	Name    string `json:"name"`
+	Agent   string `json:"agent"`
+	Model   string `json:"model,omitempty"`
 	Command string `json:"command"`
 	Branch  bool   `json:"branch,omitempty"`
 	Reviews bool   `json:"reviews,omitempty"`
@@ -64,10 +66,11 @@ func (a *App) controlTask(request controlRequest) controlResponse {
 		}
 		return controlResponse{Data: out}
 	case "task.roles":
-		cfg := teamFor(request.Base)
+		cfg := teamFor(request.Base).Normalized()
 		out := make([]controlledRole, 0, len(cfg.Roles))
 		for _, r := range cfg.Roles {
-			out = append(out, controlledRole{Handle: r.Handle, Name: r.Name, Command: r.Command, Branch: r.Branch, Reviews: r.Reviews})
+			run, _ := r.Launch()
+			out = append(out, controlledRole{Handle: r.Handle, Name: r.Name, Agent: r.AgentID(), Model: r.Model, Command: run, Branch: r.Branch, Reviews: r.Reviews})
 		}
 		return controlResponse{Data: out}
 	case "task.add":

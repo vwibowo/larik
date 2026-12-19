@@ -28,6 +28,12 @@ type State struct {
 	Open int
 	// Folded are the states whose section is folded.
 	Folded map[string]bool
+	// MentionSel is the role chosen in the list a mention being typed
+	// shows; MentionHidden tells that Escape closed it, Mention that it
+	// shows.
+	MentionSel    int
+	MentionHidden bool
+	Mention       bool
 	// Notes is what the user writes to send a task in review back.
 	Notes string
 	Err   string

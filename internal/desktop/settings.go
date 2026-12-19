@@ -121,6 +121,9 @@ func decodeSettings(b []byte) (settings, error) {
 	if p.FontSize < 6 || p.FontSize > 40 {
 		p.FontSize = defaultFontSize
 	}
+	if p.Team != nil {
+		p.Team.UpgradeRoles()
+	}
 	if p.ScrollSpeed < 0.25 || p.ScrollSpeed > 4 {
 		p.ScrollSpeed = 1
 	}
