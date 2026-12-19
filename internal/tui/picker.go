@@ -20,6 +20,8 @@ type picker struct {
 	filter string
 	sel    int // index into visible()
 	onPick func(Choice)
+	// onClose runs when the list closes without a choice (esc, or enter with nothing to pick).
+	onClose func()
 }
 
 func (p *picker) visible() []int {
@@ -41,10 +43,15 @@ func (p *picker) key(msg tea.KeyPressMsg) (done bool) {
 	vis := p.visible()
 	switch s := msg.String(); s {
 	case "esc", "ctrl+c":
+		if p.onClose != nil {
+			p.onClose()
+		}
 		return true
 	case "enter":
 		if len(vis) > 0 {
 			p.onPick(p.all[vis[p.sel]])
+		} else if p.onClose != nil {
+			p.onClose()
 		}
 		return true
 	case "up":

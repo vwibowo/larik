@@ -698,3 +698,66 @@ func TestSwitchingModelUpdatesTheSessionRecord(t *testing.T) {
 		t.Fatalf("it should be saved at once: %v %s", err, b)
 	}
 }
+
+func TestPermissionRequestIsAskedAndAnswered(t *testing.T) {
+	for _, c := range []struct {
+		keys []tea.KeyPressMsg
+		want bool
+	}{
+		{[]tea.KeyPressMsg{{Code: tea.KeyEnter}}, true},                       // allow is first
+		{[]tea.KeyPressMsg{{Code: tea.KeyDown}, {Code: tea.KeyEnter}}, false}, // deny
+		{[]tea.KeyPressMsg{{Code: tea.KeyEscape}}, false},                     // closing denies
+	} {
+		m, ch, _ := newTestModel(t)
+		got := make(chan bool, 1)
+		go func() { got <- m.ag.Ev.Permission(context.Background(), "rm -rf\n  build") }()
+		m.Update(waitFor[permissionMsg](t, ch))
+		if m.pick == nil || !strings.Contains(m.pick.title, "rm -rf build") {
+			t.Fatalf("the request must open a list showing the command: %+v", m.pick)
+		}
+		for _, k := range c.keys {
+			press(m, k)
+		}
+		select {
+		case v := <-got:
+			if v != c.want {
+				t.Fatalf("keys %v: got %v want %v", c.keys, v, c.want)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("the agent was never answered")
+		}
+		if m.pick != nil {
+			t.Fatal("the list must close")
+		}
+	}
+}
+
+func TestPermissionRequestsQueueBehindAnOpenListAndEndWithTheTurn(t *testing.T) {
+	m, ch, _ := newTestModel(t)
+	m.pick = &picker{title: "other", all: []Choice{{"a", ""}}, onPick: func(Choice) {}}
+	first, second := make(chan bool, 1), make(chan bool, 1)
+	m.Update(permissionMsg{"one", first})
+	m.Update(permissionMsg{"two", second})
+	if m.pick.title != "other" || len(m.perms) != 2 {
+		t.Fatalf("an open list must not be replaced: %q %d", m.pick.title, len(m.perms))
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // closes "other"; the first request opens
+	if m.pick == nil || !strings.Contains(m.pick.title, "one") {
+		t.Fatalf("%+v", m.pick)
+	}
+	m.Update(doneMsg{}) // the turn ends: both are denied, the list goes away
+	for _, c := range []chan bool{first, second} {
+		select {
+		case v := <-c:
+			if v {
+				t.Fatal("a request left open when the turn ends is denied")
+			}
+		default:
+			t.Fatal("no answer")
+		}
+	}
+	if m.pick != nil || len(m.perms) != 0 {
+		t.Fatalf("%+v %d", m.pick, len(m.perms))
+	}
+	_ = ch
+}
