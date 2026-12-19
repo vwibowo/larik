@@ -29,6 +29,9 @@ type Settings struct {
 	DenyRead     []string `json:"deny_read"`     // more places commands may not read
 	AllowRead    []string `json:"allow_read"`    // places the built-in list would deny, such as "~/.ssh" for git over ssh
 	AllowSockets []string `json:"allow_sockets"` // unix sockets commands may connect to; all others are refused
+	// AllowAgents lets agents that run their own tools (agy, Claude Code) be used while these limits are on. The limits
+	// cannot confine them; they stay on for model providers. Without it, picking an agent is refused.
+	AllowAgents bool `json:"allow_agents"`
 }
 
 // Env is the "bash_env" key of config.json.

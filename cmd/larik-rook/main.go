@@ -6,7 +6,6 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -152,9 +151,8 @@ func run(prompt string, cont bool, prov, model string) error {
 		return err
 	}
 	delegated := setup.IsDelegated(&cfg)
-	if delegated && conf.Active() {
-		return errors.New("sandbox and bash_env do not apply to a delegated agent (agy, Claude Code), which runs its own " +
-			"tools: turn them off in config.json, or use a model provider")
+	if err := setup.CheckAgents(&cfg, conf.Active()); err != nil {
+		return err
 	}
 	a.Confine = conf
 	safety := conf.Describe()
@@ -171,7 +169,7 @@ func run(prompt string, cont bool, prov, model string) error {
 		if t := agentsmd.Load(home, cfg.Workdir).Text; t != "" {
 			parts = append(parts, t)
 		}
-		if n := conf.Note(); n != "" {
+		if n := conf.Note(); n != "" && !delegated { // an agent's own tools are not inside the sandbox it describes
 			parts = append(parts, n)
 		}
 		if n := skills.Note(skills.Load(home, cfg.Workdir).Skills); n != "" {
@@ -237,8 +235,8 @@ func run(prompt string, cont bool, prov, model string) error {
 		if err != nil {
 			return nil, "", err
 		}
-		if setup.IsDelegated(&c) && conf.Active() {
-			return nil, "", errors.New("sandbox and bash_env do not apply to a delegated agent: turn them off in config.json first")
+		if err := setup.CheckAgents(&c, conf.Active()); err != nil {
+			return nil, "", err
 		}
 		ndir, err := session.NewDir(home)
 		if err != nil {
@@ -268,6 +266,7 @@ func run(prompt string, cont bool, prov, model string) error {
 			cl.Close()
 		}
 		built, apiType = nb, string(nb.Target.APIType)
+		delegated = setup.IsDelegated(&c)
 		notice := ""
 		if setup.IsDelegated(&c) {
 			notice = delegatedSafety(&c, false)
@@ -342,6 +341,9 @@ func run(prompt string, cont bool, prov, model string) error {
 // delegatedSafety says what is and is not limited when an agent runs its own tools.
 func delegatedSafety(cfg *config.Config, headless bool) string {
 	s := "the agent runs its own tools with your permissions; the sandbox does not apply."
+	if cfg.Sandbox.AllowAgents {
+		s += " (sandbox.allow_agents: your limits stay on for model providers.)"
+	}
 	perm, key := setup.DelegatedPermission(cfg)
 	switch {
 	case !headless:

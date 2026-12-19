@@ -128,6 +128,17 @@ func IsACP(cfg *config.Config) bool {
 	return cfg.Provider == "agy" || cfg.APIType == string(ACPType)
 }
 
+// CheckAgents refuses a delegated agent while sandbox or bash_env limits are on, unless sandbox.allow_agents says the
+// person knows the limits cannot confine it. limitsOn is whether any limit is on.
+func CheckAgents(cfg *config.Config, limitsOn bool) error {
+	if !IsDelegated(cfg) || !limitsOn || cfg.Sandbox.AllowAgents {
+		return nil
+	}
+	return errors.New("sandbox and bash_env cannot confine an agent that runs its own tools (agy, Claude Code). " +
+		`To use one anyway while keeping them on for model providers, add "allow_agents": true under "sandbox" in ` +
+		"config.json; otherwise turn them off")
+}
+
 // ProviderInfo describes one provider a session can use.
 type ProviderInfo struct {
 	ID        string

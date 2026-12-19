@@ -143,6 +143,8 @@ do not trust, use a VM or container.
   (ssh-agent, the Docker socket) except `allow_sockets`. `network` is `all`, `local` (this machine only) or `none`; it
   does not affect the model API calls, which the harness makes. A bad value, a mistyped key, or `project` off macOS, stops
   larik-rook from starting rather than running unconfined. The model is told the limits in its first message.
+- `sandbox.allow_agents: true` lets the agents agy and Claude Code be used while these limits are on. They run their
+  own tools, which neither setting can confine; without this key, picking one (`--provider`, `/provider`) is refused.
 - `bash_env.mode`: `inherit` (default), `filter` (drop names that look like credentials: `*KEY*`, `*TOKEN*`, `*SECRET*`,
   `*PASSWORD*`, `*AUTH*`, `AWS_*`, `OPENAI_*`, ...; `allow` exempts, `deny` adds) or `clean` (pass only PATH, HOME, locale and
   common toolchain variables, plus `allow`).
@@ -177,8 +179,10 @@ Start it with `larik-rook --provider agy`, or from inside larik-rook with `/prov
   a new agent conversation and is given a recap of the earlier messages), per-turn undo (the checkpoint is taken before
   the agent starts, and `/undo` restores what it changed), steering, `@image` attachments, the token meter and the
   context size (no cost: agy has no price here).
-- **What does not apply:** the sandbox and `bash_env` (larik-rook refuses to start with either on, rather than
-  pretend), compaction, editing `transcript.json` (it is not loaded back), `/rewind`, and the runtime prompt.
+- **What does not apply:** the sandbox and `bash_env`: they confine larik-rook's own `bash` tool, not an agent's tools.
+  larik-rook refuses to start an agent while either is on, rather than pretend, unless you say you accept that with
+  `"sandbox": {"allow_agents": true}`; the limits then stay on for model providers, an agent runs unconfined, and you
+  are told so (the `<sandbox>` note is not sent to it). Also not applying: compaction, editing `transcript.json` (it is not loaded back), `/rewind`, and the runtime prompt.
   `AGENTS.md` and skills are still sent in the first message.
 - **Permissions.** The agent asks before it runs a command or edits a file. In the interface a list names the command:
   allow it once, deny it, or Esc (denies). With `-p` nobody can answer, so requests are denied unless you set

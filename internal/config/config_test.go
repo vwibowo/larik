@@ -51,3 +51,15 @@ func TestClaudeSettingsAreKnownKeys(t *testing.T) {
 		t.Fatalf("%+v %v", cfg.Claude, err)
 	}
 }
+
+func TestAllowAgentsIsAKnownSandboxKey(t *testing.T) {
+	home := t.TempDir()
+	body := `{"sandbox":{"mode":"project","allow_agents":true},"bash_env":{"mode":"filter"}}`
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(home)
+	if err != nil || !cfg.Sandbox.AllowAgents || cfg.Sandbox.Mode != "project" {
+		t.Fatalf("%+v %v", cfg.Sandbox, err)
+	}
+}
