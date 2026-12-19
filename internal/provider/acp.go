@@ -78,55 +78,20 @@ func (p *ACP) Close() {
 	}
 }
 
-type acpImage struct {
-	Name string `json:"name,omitempty"`
-	MIME string `json:"mime"`
-	Data []byte `json:"data"`
-}
-
-type acpItem struct {
-	Role   string     `json:"role"`
-	Text   string     `json:"text"`
-	Images []acpImage `json:"images,omitempty"`
-}
-
-func acpMarshal(it acpItem) Item { b, _ := json.Marshal(it); return b }
-
 // User makes a user message.
-func (p *ACP) User(text string) Item { return acpMarshal(acpItem{Role: "user", Text: text}) }
+func (p *ACP) User(text string) Item { return delUser(text) }
 
 // UserImages makes a user message with pictures.
-func (p *ACP) UserImages(text string, imgs []Image) Item {
-	it := acpItem{Role: "user", Text: text}
-	for _, im := range imgs {
-		it.Images = append(it.Images, acpImage{im.Name, im.MIME, im.Data})
-	}
-	return acpMarshal(it)
-}
+func (p *ACP) UserImages(text string, imgs []Image) Item { return delUserImages(text, imgs) }
 
 // ToolResult is unused: the agent keeps its tool results to itself.
-func (p *ACP) ToolResult(callID, text string) Item {
-	return acpMarshal(acpItem{Role: "user", Text: text})
-}
+func (p *ACP) ToolResult(callID, text string) Item { return delUser(text) }
 
 // Text is the visible text of an item.
-func (p *ACP) Text(item Item) (string, string) {
-	var it acpItem
-	if json.Unmarshal(item, &it) != nil || (it.Role != "user" && it.Role != "assistant") {
-		return "", ""
-	}
-	return it.Role, it.Text
-}
+func (p *ACP) Text(item Item) (string, string) { return delText(item) }
 
 // Shape classifies an item.
-func (p *ACP) Shape(item Item) Shape {
-	var it acpItem
-	_ = json.Unmarshal(item, &it)
-	if it.Role == "assistant" {
-		return Shape{Kind: KindAssistant}
-	}
-	return Shape{Kind: KindUser}
-}
+func (p *ACP) Shape(item Item) Shape { return delShape(item) }
 
 type acpSessionFile struct {
 	SessionID string `json:"session_id"`
@@ -203,35 +168,18 @@ func (p *ACP) ensure(ctx context.Context) error {
 	return nil
 }
 
-const recapLimit = 20000
-
-// recap is the earlier conversation as plain text, newest kept when it is long, for an agent that has none of it.
-func (p *ACP) recap(items []Item) string {
-	var lines []string
-	for _, raw := range items {
-		if role, text := p.Text(raw); role != "" && strings.TrimSpace(text) != "" {
-			lines = append(lines, role+": "+text)
-		}
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	s := strings.Join(lines, "\n\n")
-	if len(s) > recapLimit {
-		s = "…" + s[len(s)-recapLimit:]
-	}
-	return "[Earlier conversation in this session, for context; you have no other memory of it]\n" + s +
-		"\n[End of the earlier conversation]"
-}
-
-// Models lists what the agent offers and the one in use.
-func (p *ACP) Models(ctx context.Context) ([]acp.Model, string, error) {
+// ModelList lists what the agent offers and the one in use.
+func (p *ACP) ModelList(ctx context.Context) ([]ModelChoice, string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := p.ensure(ctx); err != nil {
 		return nil, "", err
 	}
-	return append([]acp.Model(nil), p.models...), p.current, nil
+	var out []ModelChoice
+	for _, m := range p.models {
+		out = append(out, ModelChoice{m.ID, m.Name})
+	}
+	return out, p.current, nil
 }
 
 // UseModel selects a model for this and later turns.
@@ -298,29 +246,12 @@ func (p *ACP) Send(ctx context.Context, req Request, onText func(string)) (*Resp
 	if err := p.ensure(ctx); err != nil {
 		return nil, err
 	}
-	// The messages since the last assistant item are new to the agent; everything before it is already in its history.
-	start := len(req.Items)
-	for start > 0 {
-		var it acpItem
-		if json.Unmarshal(req.Items[start-1], &it) == nil && it.Role == "assistant" {
-			break
-		}
-		start--
-	}
-	var texts []string
+	start := delStart(req.Items)
+	texts, imgs := delPrompt(req.Items[start:])
 	var blocks []acp.Block
-	for _, raw := range req.Items[start:] {
-		var it acpItem
-		if json.Unmarshal(raw, &it) != nil {
-			continue
-		}
-		if strings.TrimSpace(it.Text) != "" {
-			texts = append(texts, it.Text)
-		}
-		for _, im := range it.Images {
-			if p.info != nil && p.info.Images {
-				blocks = append(blocks, acp.Image(im.MIME, base64.StdEncoding.EncodeToString(im.Data)))
-			}
+	if p.info != nil && p.info.Images {
+		for _, im := range imgs {
+			blocks = append(blocks, acp.Image(im.MIME, base64.StdEncoding.EncodeToString(im.Data)))
 		}
 	}
 	if len(texts) == 0 && len(blocks) == 0 {
@@ -328,7 +259,7 @@ func (p *ACP) Send(ctx context.Context, req Request, onText func(string)) (*Resp
 	}
 	if p.fresh {
 		p.fresh = false
-		if recap := p.recap(req.Items[:start]); recap != "" {
+		if recap := delRecap(req.Items[:start]); recap != "" {
 			texts = append([]string{recap}, texts...)
 			if n := p.observer().Notice; n != nil {
 				n("the agent starts a new conversation here; it is given a recap of the earlier messages, not its own memory of them")
@@ -366,7 +297,7 @@ func (p *ACP) Send(ctx context.Context, req Request, onText func(string)) (*Resp
 	}
 	u := res.Usage
 	return &Response{
-		Items: []Item{acpMarshal(acpItem{Role: "assistant", Text: reply})},
+		Items: []Item{delAssistant(reply)},
 		Reply: reply,
 		// The agent's input count leaves out what it read from its cache; the harness counts it in.
 		Usage: Usage{Input: u.InputTokens + u.CachedReadTokens, Cached: u.CachedReadTokens, CacheWrite: u.CachedWriteTokens, Output: u.OutputTokens},

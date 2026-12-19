@@ -133,3 +133,21 @@ func TestDelegatedObserverReachesTheUI(t *testing.T) {
 		t.Fatal("without a way to ask, a request is denied")
 	}
 }
+
+func TestProviderReportedCostIsUsedAndShown(t *testing.T) {
+	d := &delegate{fake: fake{script: []*provider.Response{
+		{Reply: "a", Usage: provider.Usage{Input: 10, Output: 2, CostUSD: 0.25}},
+		{Reply: "b", Usage: provider.Usage{Input: 10, Output: 2, CostUSD: 0.5}}}}}
+	a, _ := newAgent(t, d)
+	var line string
+	a.Ev.Status = func(s string) { line = s }
+	if _, err := a.Submit(context.Background(), "one"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Submit(context.Background(), "two"); err != nil {
+		t.Fatal(err)
+	}
+	if a.Sess.Meta.CostUSD != 0.75 || !strings.Contains(a.StatusLine(), "$0.75") || line == "" {
+		t.Fatalf("cost=%v line=%q", a.Sess.Meta.CostUSD, a.StatusLine())
+	}
+}

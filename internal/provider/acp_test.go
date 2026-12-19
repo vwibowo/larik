@@ -191,7 +191,7 @@ func TestACPResumesTheSavedConversationAndFallsBack(t *testing.T) {
 
 func TestACPModelsAndImages(t *testing.T) {
 	p := newACP(t, t.TempDir())
-	ms, cur, err := p.Models(context.Background())
+	ms, cur, err := p.ModelList(context.Background())
 	if err != nil || len(ms) != 2 || cur != "m1" {
 		t.Fatalf("%v %q %v", ms, cur, err)
 	}
@@ -215,7 +215,7 @@ func TestACPNewConversationGetsARecapOfTheTranscript(t *testing.T) {
 	p := newACP(t, t.TempDir()) // no saved conversation, as after a fork
 	var notes []string
 	p.SetObserver(Observer{Notice: func(s string) { notes = append(notes, s) }})
-	items := []Item{p.User("first question"), acpMarshal(acpItem{Role: "assistant", Text: "first answer"}), p.User("second")}
+	items := []Item{p.User("first question"), delAssistant("first answer"), p.User("second")}
 	r, err := p.Send(context.Background(), Request{Items: items}, nil)
 	if err != nil || !strings.Contains(r.Reply, "first question") || !strings.Contains(r.Reply, "assistant: first answer") ||
 		!strings.Contains(r.Reply, "second") || len(notes) != 1 {

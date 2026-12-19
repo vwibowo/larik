@@ -237,8 +237,8 @@ func run(prompt string, cont bool, prov, model string) error {
 				return switchTo(dst)
 			},
 			models: func() []tui.Choice {
-				if p, ok := built.Provider.(*provider.ACP); ok {
-					return acpChoices(p, built.Target.ProviderID)
+				if p, ok := built.Provider.(provider.ModelSwitcher); ok {
+					return delegatedChoices(p, built.Target.ProviderID)
 				}
 				return modelChoices(built.Target)
 			},
@@ -363,14 +363,14 @@ func runTUI(a *agent.Agent, built *setup.Result, cfg config.Config, store *auth.
 		Undo: h.undo, Sessions: h.sessions, Resume: h.resume, ShowHistory: h.history,
 		Cwd: cfg.Workdir, History: loadHistory(), SaveHistory: saveHistory, Startup: h.startup, Trust: h.trust, Fork: h.fork, Models: h.models, Skills: h.skills, Safety: h.safety, Untrusted: h.untrusted, Rename: h.rename, Delete: h.delete,
 		Build: func(spec string) (*setup.Result, error) {
-			if p, ok := built.Provider.(*provider.ACP); ok { // the same agent process, another of its models
+			if p, ok := built.Provider.(provider.ModelSwitcher); ok { // the same agent, another of its models
 				id := strings.TrimPrefix(spec, built.Target.ProviderID+"/")
 				if err := p.UseModel(context.Background(), id); err != nil {
 					return nil, err
 				}
 				t := built.Target
 				t.Model.ID, t.Model.Name = id, id
-				return &setup.Result{Provider: p, Target: t, Vision: built.Vision}, nil
+				return &setup.Result{Provider: built.Provider, Target: t, Vision: built.Vision}, nil
 			}
 			c := cfg
 			prov, model := c.Provider, spec
@@ -631,9 +631,9 @@ func skillsCmd() error {
 	return nil
 }
 
-// acpChoices lists the models an ACP agent offers.
-func acpChoices(p *provider.ACP, id string) []tui.Choice {
-	ms, _, err := p.Models(context.Background())
+// delegatedChoices lists the models a delegated agent offers.
+func delegatedChoices(p provider.ModelSwitcher, id string) []tui.Choice {
+	ms, _, err := p.ModelList(context.Background())
 	if err != nil {
 		return nil
 	}
