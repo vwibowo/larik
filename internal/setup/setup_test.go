@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"strings"
 	"testing"
 
 	"larik-rook/internal/auth"
@@ -161,5 +162,30 @@ func TestBuildClaudeNeedsNoCatalogOrKey(t *testing.T) {
 	cfg.Provider, cfg.Claude.Permission = "agy", ""
 	if _, key := DelegatedPermission(&cfg); key != "acp.permission" || !IsDelegated(&cfg) {
 		t.Fatalf("%q", key)
+	}
+}
+
+func TestAgentsAreRefusedWhileLimitsAreOnUnlessAllowed(t *testing.T) {
+	cfg := config.Default()
+	cfg.Provider = "claude-code"
+	err := CheckAgents(&cfg, true)
+	if err == nil || !strings.Contains(err.Error(), `"allow_agents": true`) {
+		t.Fatalf("the refusal must name the line to add: %v", err)
+	}
+	if CheckAgents(&cfg, false) != nil {
+		t.Fatal("nothing is on: nothing to refuse")
+	}
+	cfg.Sandbox.AllowAgents = true
+	if CheckAgents(&cfg, true) != nil {
+		t.Fatal("allow_agents lets an agent be used with limits on")
+	}
+	cfg = config.Default() // a model provider is never refused: the limits apply to it
+	cfg.Provider = "anthropic"
+	if CheckAgents(&cfg, true) != nil {
+		t.Fatal("limits apply to model providers; nothing to refuse")
+	}
+	cfg.Provider = "agy"
+	if CheckAgents(&cfg, true) == nil {
+		t.Fatal("agy is an agent too")
 	}
 }
