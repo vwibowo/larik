@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -207,5 +208,36 @@ func TestBoardSwitchesBetweenListAndKanban(t *testing.T) {
 	tt.Frame()
 	if prefs.TaskBoardKanban || tt.HasText("In review") {
 		t.Fatal("the list did not come back")
+	}
+}
+
+// Renaming in place, a tab or a workspace, shows a field that fits its
+// row and is wide enough to read the name.
+func TestRenameFieldsFitTheirRows(t *testing.T) {
+	sidebarTestPrefs(t)
+	a := &App{team: testTeam(t)}
+	dir := t.TempDir()
+	a.newTab(dir)
+	a.createWorkspace(dir)
+	tt := ui.NewTester(a.view, 1200, 500)
+	a.startRename()
+	tt.Frame()
+	field, ok := tt.Find("Tab name")
+	if !ok {
+		t.Fatal("no tab name field")
+	}
+	if field.H > tabH || field.W < 150 || field.Y < 0 {
+		t.Fatalf("tab name field %v does not fit a tab of height %v", field, tabH)
+	}
+	a.renaming = nil
+	a.renamingWorkspace = a.workspaces()[0].ID
+	tt.Frame()
+	field, ok = tt.Find("Workspace name")
+	if !ok {
+		t.Fatal("no workspace name field")
+	}
+	row, _ := tt.Find(fmt.Sprintf("ws:%d", a.renamingWorkspace))
+	if field.H > 30 || field.W < 150 || row.H > 0 && (field.Y < row.Y || field.Y+field.H > row.Y+row.H) {
+		t.Fatalf("workspace name field %v does not fit its row %v", field, row)
 	}
 }

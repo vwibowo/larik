@@ -29,6 +29,10 @@ func (a *App) tabStrip(c *ui.Context, k *colors) {
 	total := float32(4 + max(len(a.tabs)-1, 0)) // the padding and separators
 	for i, t := range a.tabs {
 		widths[i] = tabWidth(c, t)
+		if a.renaming == t {
+			// Room to read the name being typed.
+			widths[i] = max(widths[i], renameTabW)
+		}
 		total += widths[i]
 	}
 	track := ui.Row(c).Basis(total).Shrink(1).MinWidth(0).Height(tabH+4).Padding(2).Radius((tabH+4)/2).
@@ -66,6 +70,9 @@ func tabLabel(name, detail string, nameColor, detailColor ui.Color) []ui.Span {
 	}
 }
 
+// renameTabW is the width of a tab whose name is being edited.
+const renameTabW = 220
+
 // titleFree is how much of the title bar the tabs leave free, after
 // them, to drag the window by.
 const titleFree = 56
@@ -73,7 +80,11 @@ const titleFree = 56
 // tabItem draws a tab: the tiles of its panes' programs and its label.
 func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
 	active := i == a.active
-	e := ui.Row(c.Key(t.ID)).Height(tabH).Basis(width).Shrink(1).MinWidth(64).
+	minWidth := float32(64)
+	if a.renaming == t {
+		minWidth = renameTabW
+	}
+	e := ui.Row(c.Key(t.ID)).Height(tabH).Basis(width).Shrink(1).MinWidth(minWidth).
 		Padding(0, 10, 0, 6).Gap(9).AlignItems(ui.Center).Radius(tabH / 2).Role(ui.RoleTab).Selected(active)
 	name, detail := t.label()
 	e.Label(name + " " + detail)
@@ -135,7 +146,7 @@ func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
 // away keeps it, Escape goes back, and an empty name follows the panes
 // again.
 func (a *App) renameField(c *ui.Context, t *Tab, name string) {
-	in := ui.TextInput(c, &a.renameText).Placeholder(name).Grow(1).MinWidth(0).Height(22).FontSize(13).AutoFocus()
+	in := compactField(c, ui.TextInput(c, &a.renameText).Placeholder(name).Grow(1).MinWidth(0)).AutoFocus().Label("Tab name")
 	done := func(keep bool) {
 		if keep {
 			t.Name = strings.TrimSpace(a.renameText)
@@ -158,6 +169,15 @@ func (a *App) renameField(c *ui.Context, t *Tab, name string) {
 
 // boardProgram is the tile of a Task Board, and of a workspace.
 var boardProgram = program{Name: "Task Board", Glyph: "users", TileBg: ui.Hex("#3a2a14"), TileFg: ui.Hex("#ffb547")}
+
+// compactField fits a text field in a row as tall as a tab or a sidebar
+// item, as renaming in place does: the field's own padding is for a
+// taller one, and the row's text color, as a selected tab's, is not the
+// one for the field's surface.
+func compactField(c *ui.Context, in ui.Element) ui.Element {
+	t := c.Theme()
+	return in.Height(24).Padding(3, 7).FontSize(13).TextColor(t.Text).Background(t.Surface)
+}
 
 // tabAttention is how many panes of the tab need the user.
 func (a *App) tabAttention(t *Tab) int {

@@ -338,7 +338,12 @@ func (a *App) workspaceItem(c *ui.Context, k *colors, w team.Workspace, targets 
 		}
 	}
 	tip := w.Name + "  " + shortDir(w.Dir)
-	item := twoLineItem(c, k, id, w.Name, a.workspaceSummary(w, tasks), "", tip, 36, func() {
+	title, summary := w.Name, a.workspaceSummary(w, tasks)
+	if a.renamingWorkspace == w.ID {
+		// The field takes the row's place.
+		title, summary = "", ""
+	}
+	item := twoLineItem(c, k, id, title, summary, "", tip, 36, func() {
 		ui.Box(c).Absolute().Start(8).Top(8).Size(tileW+2, tileH+4).Draw(func(p *ui.Painter, r ui.Rect) {
 			drawTile(p, k, ui.Rect{X: r.X + 1, Y: r.Y + 2, W: tileW, H: tileH}, boardProgram, true)
 		})
@@ -374,8 +379,8 @@ func (a *App) workspaceItem(c *ui.Context, k *colors, w team.Workspace, targets 
 // workspaceRenameField edits a workspace's name over its row, as the tab
 // strip renames a tab: Enter or moving away keeps it, Escape goes back.
 func (a *App) workspaceRenameField(c *ui.Context, w team.Workspace) {
-	in := ui.TextInput(c.Key("ws-rename"), &a.workspaceRenameText).Placeholder(filepath.Base(w.Dir)).
-		Absolute().Start(32).Right(6).Top(4).Height(22).FontSize(13).AutoFocus().Label("Workspace name")
+	in := compactField(c, ui.TextInput(c.Key("ws-rename"), &a.workspaceRenameText).Placeholder(filepath.Base(w.Dir)).
+		Absolute().Start(32).Right(6).Top(8)).AutoFocus().Label("Workspace name")
 	done := func(keep bool) {
 		if keep {
 			a.renameWorkspace(w.ID, a.workspaceRenameText)
