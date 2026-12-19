@@ -207,41 +207,6 @@ func (a *App) keepAwake(on bool) {
 	go func() { _ = cmd.Wait() }()
 }
 
-// workspaceTab is the tab that shows the Task Board, if one does.
-func (a *App) workspaceTab() (*Tab, *Pane) {
-	for _, t := range a.tabs {
-		for _, p := range t.panes() {
-			if paneKind(p) == "tasks" {
-				return t, p
-			}
-		}
-	}
-	return nil, nil
-}
-
-// openWorkspace shows the Workspace: the tab of the Task Board, or a new
-// one with it.
-func (a *App) openWorkspace() {
-	if a.isRemote() {
-		a.err = "The AI team works on " + thisMachine() + "; switch the window to it to open the Workspace."
-		return
-	}
-	t, p := a.workspaceTab()
-	if t == nil {
-		t = a.newTab(a.currentDir())
-		t.Name = "Workspace"
-		p = t.Focus
-		a.startRegisteredPane(p, "tasks")
-	}
-	a.selectTab(slices.Index(a.tabs, t))
-	t.setFocus(p)
-	if s := p.tasksState(); s != nil {
-		s.Focus = true
-	}
-	a.focusReq = p
-	a.changed()
-}
-
 // openTaskSession shows a task's session in a terminal pane beside the
 // board, or focuses the pane that already shows it.
 func (a *App) openTaskSession(board *Pane, sid, dir string) {
@@ -331,14 +296,6 @@ func (a *App) teamWork() teamWork {
 		w.queued = n[team.Open]
 	}
 	return w
-}
-
-// workspaceCloseQuestion asks before closing the Task Board while the team
-// has work. The work goes on: only the board closes.
-func workspaceCloseQuestion(w teamWork) closeQuestion {
-	return closeQuestion{message: "Close the Workspace?", button: "Close",
-		detail: w.String() + ". They keep going in the background; the Workspace button beside + opens the board again. " +
-			"To stop them, pause the team or cancel tasks on the board."}
 }
 
 // askQuit asks before quitting while the AI team has work, and tells what

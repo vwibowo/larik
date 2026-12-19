@@ -127,10 +127,11 @@ Desktop keeps the last 1024 events. `seq` numbers start again when Desktop resta
 
 ## Task board
 
-The Workspace's task board ([docs/desktop.md](desktop.md#workspace-an-ai-team-with-a-task-board)) takes commands too. Desktop tells each worker agent these commands in its prompt, with `--agent team`; any other agent can use them under its own name.
+The task boards of the Workspaces ([docs/desktop.md](desktop.md#workspace-an-ai-team-with-a-task-board)) take commands too. Desktop tells each worker agent these commands in its prompt, with `--agent team`; any other agent can use them under its own name.
 
 ```sh
-larik desktop control task list [--role engineer]     # every task, briefly
+larik desktop control task workspaces                 # the Workspaces: id, name, dir, and how many tasks
+larik desktop control task list [--role engineer] [--workspace 2]     # every task, or one Workspace's, briefly
 larik desktop control task 12 show                    # one task in full, with its history
 larik desktop control task roles                      # the team's roles: handle, name, agent, model, command
 larik desktop control task add --role engineer --title "Upgrade React" --text "to v19; fix what breaks" --dir ~/Code/app
@@ -142,7 +143,7 @@ larik desktop control task 12 retry|cancel|remove
 larik desktop control task claim --role qa             # take the next queued QA task yourself
 ```
 
-`task add` puts the task in the queue: Desktop starts it, as the role's command in its own session, when a worker is free and its repository is not busy. `--dir` defaults to the folder the command runs in, and a relative one is relative to it. Its project's `.larik/workspace.json` decides its team. Tasks are JSON objects with `id`, `title`, `role`, `state` (`open`, `starting`, `running`, `needs-you`, `review`, `done`, `failed` or `canceled`), `dir`, and, where they apply, `branch`, `base`, `reviewOf`, `attempts`, `rounds`, `note` and `summary` (the branch's commits and diff size).
+`task add` puts the task in the queue: Desktop starts it, as the role's command in its own session, when a worker is free and its repository is not busy. `--dir` defaults to the folder the command runs in, and a relative one is relative to it. The task goes on the board of the Workspace given with `--workspace`. Without it, a worker's task goes to the Workspace of its own task (`$LARIK_TASK_WORKSPACE`). Otherwise it goes to the Workspace whose folder holds `--dir`, the deepest one if several do, or to a new Workspace for that folder, which then shows in the sidebar. Its project's `.larik/workspace.json` decides its team. Tasks are JSON objects with `id`, `title`, `role`, `state` (`open`, `starting`, `running`, `needs-you`, `review`, `done`, `failed` or `canceled`), `workspace`, `dir`, and, where they apply, `branch`, `base`, `reviewOf`, `attempts`, `rounds`, `note` and `summary` (the branch's commits and diff size).
 
 `task done` and `task fail` without an ID end the caller's own task, from `$LARIK_TASK_ID`. A worker's task also ends when its agent exits, so reporting is optional, but `--text` puts a summary on the board. `reopen` needs `--text`. `claim` is for an agent that runs on its own and pulls work, rather than one Desktop starts: it marks the task running under the caller's agent name, with no session or branch of Desktop's, and the claimer reports `done` or `fail` with the task's ID. It returns `{"claimed": false}` when nothing is queued for the role. These commands work while the Desktop window is open, like the rest of this interface; the board itself keeps running while the window is closed.
 

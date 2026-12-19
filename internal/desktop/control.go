@@ -62,6 +62,9 @@ type controlRequest struct {
 	Action string `json:"action,omitempty"`
 	Title  string `json:"title,omitempty"`
 	Role   string `json:"role,omitempty"`
+	// Workspace is the board task add puts a task on, and task list
+	// lists; 0 is, for add, the workspace of the task's folder.
+	Workspace int `json:"workspace,omitempty"`
 }
 
 type controlResponse struct {

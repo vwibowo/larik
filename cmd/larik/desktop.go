@@ -229,6 +229,7 @@ func runDesktopControl(args []string) error {
 	if strings.HasPrefix(op, "task.") {
 		fs.StringVar(&req.Title, "title", "", "task add: the task's title")
 		fs.StringVar(&req.Role, "role", "", "task add, claim and list: the role's handle, as engineer")
+		fs.IntVar(&req.Workspace, "workspace", 0, "task add and list: the workspace's ID, from task workspaces (default for add: the task's own workspace, else the one of the folder)")
 	}
 	fs.StringVar(&req.URL, "url", "", "browser URL")
 	fs.StringVar(&req.Ref, "ref", "", "element ref from a browser snapshot")
@@ -269,6 +270,12 @@ func runDesktopControl(args []string) error {
 	}
 	if op != "pane.wait" && (req.Until != "" || req.New) || op != "pane.wait" && op != "events" && req.Timeout != 0 {
 		return fmt.Errorf("--until, --timeout and --new only work with: pane <id> wait")
+	}
+	if op == "task.add" && req.Workspace == 0 {
+		// An agent's tasks go on the board of its own task.
+		if id, err := strconv.Atoi(os.Getenv("LARIK_TASK_WORKSPACE")); err == nil && id > 0 {
+			req.Workspace = id
+		}
 	}
 	if strings.HasPrefix(op, "task.") {
 		// A task's folder, and the team of the project, are this one's.
@@ -314,15 +321,15 @@ func runDesktopControl(args []string) error {
 	return json.NewEncoder(os.Stdout).Encode(data)
 }
 
-// parseTaskCommand reads `task list|roles|add|claim`, `task [<id>]
+// parseTaskCommand reads `task list|workspaces|roles|add|claim`, `task [<id>]
 // done|fail` and `task <id> approve|reopen|retry|cancel|remove|list`.
 func parseTaskCommand(req *desktop.ControlRequest, args []string) (string, []string, error) {
-	const usage = "task needs list, roles, add, claim, or <id> done|fail|approve|reopen|retry|cancel|remove"
+	const usage = "task needs list, workspaces, roles, add, claim, or <id> done|fail|approve|reopen|retry|cancel|remove"
 	if len(args) == 0 {
 		return "", nil, fmt.Errorf(usage)
 	}
 	switch args[0] {
-	case "list", "roles", "add", "claim":
+	case "list", "workspaces", "roles", "add", "claim":
 		return "task." + args[0], args[1:], nil
 	case "done", "fail":
 		// The agent of a task knows its own task from its environment.

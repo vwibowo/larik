@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -78,12 +79,21 @@ func TestParseDraft(t *testing.T) {
 
 func TestWorkspaceOpensOneTaskBoardTab(t *testing.T) {
 	a := &App{team: testTeam(t)}
-	a.newTab(t.TempDir())
-	a.openWorkspace()
-	tab, board := a.workspaceTab()
-	if tab == nil || board == nil || tab.Name != "Workspace" || a.tab() != tab {
-		t.Fatalf("no Workspace tab: %+v", a.tabs)
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "web")
+	os.Mkdir(sub, 0o755)
+	a.newTab(sub)
+	a.createWorkspace(dir)
+	ws := a.workspaces()
+	if len(ws) != 1 || ws[0].Name != filepath.Base(dir) {
+		t.Fatalf("workspaces = %+v", ws)
 	}
+	tab := a.tab()
+	board := tab.Focus
+	if s := board.tasksState(); s == nil || s.Workspace != ws[0].ID || tab.Name != ws[0].Name {
+		t.Fatalf("no board of the Workspace: %+v", a.tabs)
+	}
+	// The Workspace button, from a folder inside it, opens the same tab.
 	a.selectTab(0)
 	a.openWorkspace()
 	if len(a.tabs) != 2 || a.tab() != tab {

@@ -100,6 +100,7 @@ func (a *App) sidebarView(c *ui.Context, k *colors) {
 			if a.sidebarNeedsOnly {
 				return
 			}
+			a.workspacesSection(c, k, query, targets)
 			machineName := a.currentMachine().Name
 			if n := a.attentionCount(); n > 0 {
 				machineName = fmt.Sprintf("%s · %d need you", machineName, n)

@@ -156,6 +156,9 @@ func (a *App) renameField(c *ui.Context, t *Tab, name string) {
 	}
 }
 
+// boardProgram is the tile of a Task Board, and of a workspace.
+var boardProgram = program{Name: "Task Board", Glyph: "users", TileBg: ui.Hex("#3a2a14"), TileFg: ui.Hex("#ffb547")}
+
 // tabAttention is how many panes of the tab need the user.
 func (a *App) tabAttention(t *Tab) int {
 	n := 0
@@ -163,8 +166,8 @@ func (a *App) tabAttention(t *Tab) int {
 		if a.needsYou(p) {
 			n++
 		}
-		if paneKind(p) == "tasks" {
-			n += a.teamNeedsYou()
+		if s := p.tasksState(); s != nil {
+			n += a.workspaceWork(s.Workspace).waiting
 		}
 	}
 	return n
@@ -289,7 +292,7 @@ func paneProgram(p *Pane) program {
 		return program{Name: "Files", Glyph: "folder-open", TileBg: ui.Hex("#183b34"), TileFg: ui.Hex("#75d6b3")}
 	}
 	if p.tasksState() != nil {
-		return program{Name: "Task Board", Glyph: "users", TileBg: ui.Hex("#3a2a14"), TileFg: ui.Hex("#ffb547")}
+		return boardProgram
 	}
 	if p.info.Idle || p.info.Program == "" {
 		return programOf(p.info.Shell)

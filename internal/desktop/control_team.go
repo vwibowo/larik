@@ -14,6 +14,7 @@ type controlledTask struct {
 	Title        string   `json:"title"`
 	Role         string   `json:"role"`
 	State        string   `json:"state"`
+	Workspace    int      `json:"workspace,omitempty"`
 	Dir          string   `json:"dir"`
 	Instructions string   `json:"instructions,omitempty"`
 	Branch       string   `json:"branch,omitempty"`
@@ -27,12 +28,19 @@ type controlledTask struct {
 }
 
 func taskInfo(t team.Task, full bool) controlledTask {
-	out := controlledTask{ID: t.ID, Title: t.Title, Role: t.Role, State: string(t.State), Dir: t.Dir, Branch: t.Branch, Base: t.Base,
+	out := controlledTask{ID: t.ID, Title: t.Title, Role: t.Role, State: string(t.State), Workspace: t.Workspace, Dir: t.Dir, Branch: t.Branch, Base: t.Base,
 		ReviewOf: t.ReviewOf, Attempts: t.Attempts, Rounds: t.Rounds, Note: t.Note, Summary: t.Summary}
 	if full {
 		out.Instructions, out.Log = t.Instructions, t.Log
 	}
 	return out
+}
+
+type controlledWorkspace struct {
+	ID    int    `json:"id"`
+	Name  string `json:"name"`
+	Dir   string `json:"dir"`
+	Tasks int    `json:"tasks"`
 }
 
 type controlledRole struct {
@@ -62,7 +70,24 @@ func (a *App) controlTask(request controlRequest) controlResponse {
 			if request.Role != "" && t.Role != request.Role {
 				continue
 			}
+			if request.Workspace != 0 && t.Workspace != request.Workspace {
+				continue
+			}
 			out = append(out, taskInfo(t, request.Task != 0))
+		}
+		return controlResponse{Data: out}
+	case "task.workspaces":
+		tasks := a.team.Board().Snapshot()
+		ws := a.team.Board().Workspaces()
+		out := make([]controlledWorkspace, 0, len(ws))
+		for _, w := range ws {
+			n := 0
+			for _, t := range tasks {
+				if t.Workspace == w.ID {
+					n++
+				}
+			}
+			out = append(out, controlledWorkspace{ID: w.ID, Name: w.Name, Dir: w.Dir, Tasks: n})
 		}
 		return controlResponse{Data: out}
 	case "task.roles":
@@ -84,7 +109,11 @@ func (a *App) controlTask(request controlRequest) controlResponse {
 		if err != nil {
 			return controlError(err)
 		}
-		t, err := a.team.Add(team.NewTask{Title: request.Title, Instructions: request.Text, Role: request.Role, Dir: dir})
+		ws, err := a.taskWorkspace(request.Workspace, dir)
+		if err != nil {
+			return controlError(err)
+		}
+		t, err := a.team.Add(team.NewTask{Title: request.Title, Instructions: request.Text, Role: request.Role, Dir: dir, Workspace: ws})
 		if err != nil {
 			return controlError(err)
 		}
@@ -113,4 +142,24 @@ func (a *App) controlTask(request controlRequest) controlResponse {
 		return controlResponse{Data: taskInfo(t, false)}
 	}
 	return controlResponse{Error: "unknown Desktop control operation"}
+}
+
+// taskWorkspace is the workspace a task an agent adds goes to: the one it
+// names, else the one of the task's folder, else a new one for the folder,
+// which the sidebar then shows.
+func (a *App) taskWorkspace(id int, dir string) (int, error) {
+	if id != 0 {
+		if _, ok := a.team.Board().Workspace(id); !ok {
+			return 0, fmt.Errorf("there is no workspace %d; task workspaces lists them", id)
+		}
+		return id, nil
+	}
+	if w, ok := a.workspaceFor(dir); ok {
+		return w.ID, nil
+	}
+	w, err := a.team.Board().AddWorkspace("", dir)
+	if err == nil {
+		a.changed()
+	}
+	return w.ID, err
 }

@@ -44,6 +44,8 @@ type Task struct {
 	Role         string `json:"role"`
 	Dir          string `json:"dir"`
 	State        State  `json:"state"`
+	// Workspace is the workspace whose board shows the task.
+	Workspace int `json:"workspace,omitempty"`
 	// ReviewOf is the task a review task reviews.
 	ReviewOf int `json:"reviewOf,omitempty"`
 	// Repo is the root of the git repository the task works in; Branch
@@ -95,17 +97,34 @@ const (
 // NewTask is what adding a task takes.
 type NewTask struct {
 	Title, Instructions, Role, Dir string
-	ReviewOf                       int
+	ReviewOf, Workspace            int
 	Branch, Base, Repo             string
 }
 
-// Board is the tasks of a Workspace, kept in a file.
+// Workspace is a board of its own for a project folder: the user makes
+// one, and it stays, tasks and all, until the user deletes it.
+type Workspace struct {
+	ID      int       `json:"id"`
+	Name    string    `json:"name"`
+	Dir     string    `json:"dir"`
+	Created time.Time `json:"created"`
+}
+
+const (
+	maxWorkspaceName = 80
+	maxWorkspaces    = 200
+)
+
+// Board is the tasks of every Workspace, kept in a file. The workspaces
+// share it, and so its workers and its hold on each repository.
 type Board struct {
-	mu     sync.Mutex
-	path   string
-	NextID int     `json:"nextId"`
-	Tasks  []*Task `json:"tasks"`
-	now    func() time.Time
+	mu            sync.Mutex
+	path          string
+	NextID        int          `json:"nextId"`
+	Tasks         []*Task      `json:"tasks"`
+	NextWorkspace int          `json:"nextWorkspace,omitempty"`
+	Spaces        []*Workspace `json:"workspaces,omitempty"`
+	now           func() time.Time
 	// version counts changes, so a reader can tell the board changed.
 	version uint64
 }
@@ -124,14 +143,171 @@ func OpenBoard(path string) (*Board, error) {
 		}
 	}
 	b.Tasks = slices.DeleteFunc(b.Tasks, func(t *Task) bool { return t == nil })
+	b.Spaces = slices.DeleteFunc(b.Spaces, func(w *Workspace) bool { return w == nil })
+	for _, w := range b.Spaces {
+		b.NextWorkspace = max(b.NextWorkspace, w.ID)
+	}
+	var home *Workspace
 	for _, t := range b.Tasks {
 		b.NextID = max(b.NextID, t.ID)
 		if t.State == Starting {
 			t.State = Open
 			t.logf(b.now(), "back in the queue: Desktop stopped while it started")
 		}
+		if t.Workspace == 0 {
+			// A board from before workspaces: its tasks make the first.
+			if home == nil {
+				home = b.newWorkspace("", t.Dir)
+			}
+			t.Workspace = home.ID
+		}
 	}
 	return b, nil
+}
+
+// newWorkspace adds a workspace; the caller holds the lock, or owns b.
+func (b *Board) newWorkspace(name, dir string) *Workspace {
+	dir = filepath.Clean(dir)
+	if name = strings.TrimSpace(name); name == "" {
+		name = filepath.Base(dir)
+	}
+	b.NextWorkspace++
+	w := &Workspace{ID: b.NextWorkspace, Name: name, Dir: dir, Created: b.now()}
+	b.Spaces = append(b.Spaces, w)
+	return w
+}
+
+func checkWorkspaceName(name string) error {
+	switch {
+	case len(name) > maxWorkspaceName:
+		return fmt.Errorf("a workspace name has at most %d bytes", maxWorkspaceName)
+	case strings.ContainsAny(name, "\x00\n\r"):
+		return errors.New("a workspace name is one line")
+	}
+	return nil
+}
+
+// Workspaces is a copy of every workspace, oldest first.
+func (b *Board) Workspaces() []Workspace {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]Workspace, len(b.Spaces))
+	for i, w := range b.Spaces {
+		out[i] = *w
+	}
+	return out
+}
+
+// Workspace is a copy of workspace id.
+func (b *Board) Workspace(id int) (Workspace, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if w := b.workspace(id); w != nil {
+		return *w, true
+	}
+	return Workspace{}, false
+}
+
+func (b *Board) workspace(id int) *Workspace {
+	for _, w := range b.Spaces {
+		if w.ID == id {
+			return w
+		}
+	}
+	return nil
+}
+
+// AddWorkspace makes a workspace for a folder. With no name it takes the
+// folder's.
+func (b *Board) AddWorkspace(name, dir string) (Workspace, error) {
+	name = strings.TrimSpace(name)
+	if dir == "" || !filepath.IsAbs(dir) {
+		return Workspace{}, errors.New("a workspace needs an absolute folder")
+	}
+	if err := checkWorkspaceName(name); err != nil {
+		return Workspace{}, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.Spaces) >= maxWorkspaces {
+		return Workspace{}, fmt.Errorf("there are at most %d workspaces; delete one first", maxWorkspaces)
+	}
+	w := b.newWorkspace(name, dir)
+	b.dirty()
+	return *w, nil
+}
+
+// RenameWorkspace names workspace id anew; an empty name is its folder's.
+func (b *Board) RenameWorkspace(id int, name string) (Workspace, error) {
+	name = strings.TrimSpace(name)
+	if err := checkWorkspaceName(name); err != nil {
+		return Workspace{}, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	w := b.workspace(id)
+	if w == nil {
+		return Workspace{}, fmt.Errorf("no workspace %d", id)
+	}
+	if name == "" {
+		name = filepath.Base(w.Dir)
+	}
+	if w.Name != name {
+		w.Name = name
+		b.dirty()
+	}
+	return *w, nil
+}
+
+// deleteWorkspace takes workspace id away with its tasks: those not over
+// are canceled, and those that leave no repository on their branch go at
+// once. The rest stay, unseen, until the dispatcher settles their
+// repositories and prunes them. It returns the sessions to end.
+func (b *Board) deleteWorkspace(id int) ([]string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.workspace(id) == nil {
+		return nil, fmt.Errorf("no workspace %d", id)
+	}
+	b.Spaces = slices.DeleteFunc(b.Spaces, func(w *Workspace) bool { return w.ID == id })
+	var sids []string
+	now := b.now()
+	for _, t := range b.Tasks {
+		if t.Workspace != id {
+			continue
+		}
+		if t.SID != "" {
+			sids = append(sids, t.SID)
+		}
+		if !t.State.Finished() {
+			t.State, t.Waiting, t.Reported, t.Claimed = Canceled, false, "", ""
+			t.Updated = now
+			t.logf(now, "canceled: its workspace was deleted")
+		}
+	}
+	b.pruneLocked(false)
+	b.dirty()
+	return sids, nil
+}
+
+// prune takes the tasks of deleted workspaces off the board, after the
+// dispatcher had one go at putting their repositories back on the branch
+// they were on. A repository it could not put back stays as the task left
+// it, on the task's branch, which no task then holds.
+func (b *Board) prune() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.pruneLocked(true) {
+		b.dirty()
+	}
+}
+
+func (b *Board) pruneLocked(holding bool) bool {
+	n := len(b.Tasks)
+	b.Tasks = slices.DeleteFunc(b.Tasks, func(t *Task) bool {
+		return t.Workspace != 0 && b.workspace(t.Workspace) == nil && !t.State.Active() && (holding || !t.holds())
+	})
+	return len(b.Tasks) != n
 }
 
 // Version changes whenever the board does.
@@ -196,13 +372,16 @@ func (b *Board) Add(team Config, n NewTask) (Task, error) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if n.Workspace != 0 && b.workspace(n.Workspace) == nil {
+		return Task{}, fmt.Errorf("there is no workspace %d", n.Workspace)
+	}
 	if len(b.Tasks) >= maxTasks {
 		return Task{}, fmt.Errorf("the board holds at most %d tasks; remove finished ones", maxTasks)
 	}
 	b.NextID++
 	now := b.now()
 	t := &Task{ID: b.NextID, Title: n.Title, Instructions: n.Instructions, Role: n.Role, Dir: filepath.Clean(n.Dir),
-		State: Open, ReviewOf: n.ReviewOf, Branch: n.Branch, Base: n.Base, Repo: n.Repo, Created: now, Updated: now}
+		State: Open, ReviewOf: n.ReviewOf, Workspace: n.Workspace, Branch: n.Branch, Base: n.Base, Repo: n.Repo, Created: now, Updated: now}
 	t.logf(now, "added for @%s", n.Role)
 	b.Tasks = append(b.Tasks, t)
 	b.dirty()

@@ -21,7 +21,10 @@ func (p *Pane) tasksState() *tasksplugin.State {
 	return s
 }
 
-// startTasks makes an empty pane the Task Board.
+// startTasks makes an empty pane the Task Board of a workspace: the one
+// it showed before, or for a new pane, or one saved before workspaces,
+// the workspace of its folder, made if there is none. A workspace deleted
+// meanwhile stays named, and the board says it is gone.
 func (a *App) startTasks(p *Pane, saved *tasksplugin.Saved) {
 	if p == nil || p.closed || !p.empty {
 		return
@@ -35,10 +38,30 @@ func (a *App) startTasks(p *Pane, saved *tasksplugin.Saved) {
 	if dir == "" {
 		dir = homeDir()
 	}
-	s := &tasksplugin.State{Dir: dir, Focus: true}
+	var w team.Workspace
+	if saved != nil && saved.Workspace != 0 {
+		w.ID = saved.Workspace
+		if found, ok := a.workspace(w.ID); ok {
+			w = found
+		}
+	} else if found, ok := a.workspaceFor(dir); ok {
+		w = found
+	} else if a.team != nil {
+		w, _ = a.team.Board().AddWorkspace("", dir)
+	}
+	a.startTasksIn(p, w, dir)
+}
+
+// startTasksIn makes an empty pane the Task Board of workspace w, adding
+// tasks in dir.
+func (a *App) startTasksIn(p *Pane, w team.Workspace, dir string) {
+	if p == nil || p.closed || !p.empty {
+		return
+	}
+	s := &tasksplugin.State{Workspace: w.ID, Name: w.Name, Dir: dir, Focus: true}
 	p.empty, p.instance, p.startDir, p.info.Dir = false, s, dir, dir
-	if p.Tab != nil && p.Tab.Name == "" {
-		p.Tab.Name = "Workspace"
+	if p.Tab != nil && p.Tab.Name == "" && w.Name != "" {
+		p.Tab.Name = w.Name
 	}
 	a.changed()
 }
@@ -132,10 +155,16 @@ func (a *App) tasksView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 	if s == nil || a.team == nil {
 		return
 	}
+	w, ok := a.workspace(s.Workspace)
+	if !ok {
+		a.workspaceGone(c, k, p)
+		return
+	}
+	s.Name = w.Name
 	cfg := teamFor(s.Dir)
-	tasks := a.team.Board().Snapshot()
+	tasks := a.workspaceTasks(w.ID)
 	ui.Column(c.Key(fmt.Sprintf("tasks-%d", p.ID))).Fill().MinWidth(0).MinHeight(0).Children(func() {
-		a.tasksHeader(c, k, s, cfg, tasks)
+		a.tasksHeader(c, k, w, cfg, tasks)
 		a.tasksComposer(c, k, t, s, cfg)
 		ui.Scroll(c.Key("tasks-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(2, tasksPad, tasksPad, tasksPad).Gap(10).Children(func() {
@@ -190,7 +219,20 @@ func pill(c *ui.Context, text string, color ui.Color) {
 	})
 }
 
-func (a *App) tasksHeader(c *ui.Context, k *colors, s *tasksplugin.State, cfg team.Config, tasks []team.Task) {
+// workspaceGone is the board of a workspace the user deleted, as a tab
+// brought back by Undo Close shows it.
+func (a *App) workspaceGone(c *ui.Context, k *colors, p *Pane) {
+	ui.Column(c.Key(fmt.Sprintf("tasks-gone-%d", p.ID))).Fill().Center().Gap(10).Padding(24).Children(func() {
+		ui.Icon(c, icon("users")).Size(22, 22).TextColor(k.iconMuted)
+		ui.Text(c, "This Workspace was deleted").FontSize(14).FontWeight(700).TextColor(k.text)
+		ui.Text(c, "Its tasks are gone. Make a new one from Workspaces in the sidebar.").FontSize(12).TextColor(k.textMuted)
+		if ui.Button(c.Key("close"), "Close").Clicked() {
+			a.later(c, func() { a.closePane(p, closeExit) })
+		}
+	})
+}
+
+func (a *App) tasksHeader(c *ui.Context, k *colors, w team.Workspace, cfg team.Config, tasks []team.Task) {
 	global := a.team.Config()
 	counts := map[team.State]int{}
 	for _, task := range tasks {
@@ -199,7 +241,8 @@ func (a *App) tasksHeader(c *ui.Context, k *colors, s *tasksplugin.State, cfg te
 	ui.Row(c).FillWidth().Padding(12, tasksPad, 10, tasksPad).Gap(10).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
 			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "AI team").FontSize(14).FontWeight(700).TextColor(k.text)
+				ui.Text(c, w.Name).FontSize(14).FontWeight(700).TextColor(k.text).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).
+					Tooltip(w.Name + " — the AI team's Workspace for " + shortDir(w.Dir))
 				if global.Paused {
 					pill(c, "Paused", k.attention)
 				}
@@ -230,7 +273,13 @@ func (a *App) tasksHeader(c *ui.Context, k *colors, s *tasksplugin.State, cfg te
 			a.team.Poke()
 		}
 		if toolButton(c.Key("tasks-clear"), k, "list-checks", "Clear done and canceled tasks", nil, counts[team.Done]+counts[team.Canceled] == 0) {
-			a.team.Remove()
+			var ids []int
+			for _, t := range tasks {
+				if t.State == team.Done || t.State == team.Canceled {
+					ids = append(ids, t.ID)
+				}
+			}
+			a.team.Remove(ids...)
 		}
 		if toolButton(c.Key("tasks-team"), k, "settings-2", "Edit the team's roles", nil, false) {
 			a.openSettingsTo("Task Board")
@@ -513,7 +562,7 @@ func (a *App) taskDetails(c *ui.Context, k *colors, s *tasksplugin.State, task t
 func (a *App) addDraftTask(s *tasksplugin.State, cfg team.Config) {
 	role, title, instructions, err := parseDraft(s.Draft, cfg)
 	if err == nil {
-		_, err = a.team.Add(team.NewTask{Title: title, Instructions: instructions, Role: role, Dir: s.Dir})
+		_, err = a.team.Add(team.NewTask{Title: title, Instructions: instructions, Role: role, Dir: s.Dir, Workspace: s.Workspace})
 	}
 	if err != nil {
 		s.Err = err.Error()

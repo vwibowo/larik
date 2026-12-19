@@ -39,8 +39,8 @@ type settings struct {
 	// CloseNoConfirm closes panes and tabs in which programs run without
 	// asking first.
 	CloseNoConfirm bool `json:"closeNoConfirm,omitempty"`
-	// TeamNoConfirm closes the Workspace and quits while the AI team has
-	// work without asking first.
+	// TeamNoConfirm quits while the AI team has work without asking
+	// first.
 	TeamNoConfirm       bool              `json:"teamNoConfirm,omitempty"`
 	SidebarHidden       bool              `json:"sidebarHidden,omitempty"`
 	SidebarWidth        float32           `json:"sidebarWidth,omitempty"`

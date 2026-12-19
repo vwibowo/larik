@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -23,7 +22,8 @@ func TestTeamWorkSaysWhatIsLeft(t *testing.T) {
 	}
 }
 
-// workspaceApp has a terminal tab and a Workspace tab, and a queued task.
+// workspaceApp has a terminal tab and a Workspace tab, and a queued task
+// in the Workspace.
 func workspaceApp(t *testing.T) (*App, *Tab) {
 	t.Helper()
 	old := prefs
@@ -31,56 +31,37 @@ func workspaceApp(t *testing.T) (*App, *Tab) {
 	prefs = defaultSettings()
 	a := &App{team: testTeam(t)}
 	a.newTab(t.TempDir())
-	a.openWorkspace()
-	tab, _ := a.workspaceTab()
-	if _, err := a.team.Add(team.NewTask{Title: "Plan", Role: "planner", Dir: t.TempDir()}); err != nil {
+	dir := t.TempDir()
+	a.createWorkspace(dir)
+	tab := a.tab()
+	ws := tab.Focus.tasksState().Workspace
+	if _, err := a.team.Add(team.NewTask{Title: "Plan", Role: "planner", Dir: dir, Workspace: ws}); err != nil {
 		t.Fatal(err)
 	}
 	return a, tab
 }
 
-func TestClosingTheWorkspaceAsksWhileTheTeamWorks(t *testing.T) {
+func TestClosingAWorkspaceTabKeepsTheWorkspaceWithoutAsking(t *testing.T) {
 	a, tab := workspaceApp(t)
-	asked := stubAskClose(t, false, false)
-	a.requestCloseTabs([]*Tab{tab})
-	if len(*asked) != 1 || (*asked)[0].message != "Close the Workspace?" || !strings.Contains((*asked)[0].detail, "1 task is queued") {
-		t.Fatalf("asked %+v", *asked)
-	}
-	if !strings.Contains((*asked)[0].detail, "keep going in the background") {
-		t.Errorf("the question doesn't say the work goes on: %q", (*asked)[0].detail)
-	}
-	if w, _ := a.workspaceTab(); w != tab {
-		t.Fatal("the Workspace closed although the user canceled")
-	}
-	stubAskClose(t, true, true)
-	a.requestCloseTabs([]*Tab{tab})
-	if w, _ := a.workspaceTab(); w != nil {
-		t.Fatal("the Workspace stayed open although the user agreed")
-	}
-	if !prefs.TeamNoConfirm {
-		t.Fatal("Don't ask again was not kept")
-	}
-	// The work itself went on.
-	if n := a.team.Board().Counts()[team.Open]; n != 1 {
-		t.Fatalf("closing the board touched the tasks: %d open", n)
-	}
-}
-
-func TestClosingAnIdleWorkspaceDoesNotAsk(t *testing.T) {
-	old := prefs
-	t.Cleanup(func() { prefs = old })
-	prefs = defaultSettings()
-	a := &App{team: testTeam(t)}
-	a.newTab(t.TempDir())
-	a.openWorkspace()
-	tab, _ := a.workspaceTab()
+	ws := tab.Focus.tasksState().Workspace
 	asked := stubAskClose(t, false, false)
 	a.requestCloseTabs([]*Tab{tab})
 	if len(*asked) != 0 {
-		t.Fatalf("asked %+v with nothing to do", *asked)
+		t.Fatalf("asked %+v before closing a board", *asked)
 	}
-	if w, _ := a.workspaceTab(); w != nil {
-		t.Fatal("the idle Workspace did not close")
+	if len(a.workspaceBoards(ws)) != 0 {
+		t.Fatal("the board's tab stayed open")
+	}
+	if _, ok := a.workspace(ws); !ok {
+		t.Fatal("closing the tab deleted the Workspace")
+	}
+	if n := a.team.Board().Counts()[team.Open]; n != 1 {
+		t.Fatalf("closing the board touched the tasks: %d open", n)
+	}
+	// The sidebar's row brings it back.
+	a.openWorkspaceID(ws)
+	if boards := a.workspaceBoards(ws); len(boards) != 1 || a.tab() != boards[0].Tab {
+		t.Fatal("the Workspace did not open again")
 	}
 }
 

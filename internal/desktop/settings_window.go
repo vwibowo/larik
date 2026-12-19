@@ -414,7 +414,7 @@ func (a *App) workspaceSettings(c *ui.Context) {
 			}
 		})
 		settingsDivider(c)
-		settingsRow(c, "Ask before closing the AI team's Workspace", "Closing the Task Board, or quitting Larik Desktop, while tasks run, wait or are queued asks first.", func() {
+		settingsRow(c, "Ask before quitting while the AI team works", "Quitting Larik Desktop while tasks run, wait or are queued asks first, since no task starts or is reviewed while it is quit.", func() {
 			ask := !prefs.TeamNoConfirm
 			if ui.Switch(c.Key("confirm-team"), &ask).Changed() {
 				prefs.TeamNoConfirm = !ask

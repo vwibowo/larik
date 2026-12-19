@@ -93,26 +93,11 @@ var askClose = func(a *App, q closeQuestion, then func(close, dontAsk bool)) {
 }
 
 // confirmClose runs close at once when nothing runs in the panes or the
-// user turned the question off, and otherwise after asking. Closing the
-// Task Board while the AI team has work asks first of all.
+// user turned the question off, and otherwise after asking. A Task Board
+// closes without a word: its Workspace, and the team's work, stay in the
+// sidebar.
 func (a *App) confirmClose(what string, panes []*Pane, close func()) {
 	if a.confirming {
-		return
-	}
-	work := a.teamWork()
-	if work.any() && !prefs.TeamNoConfirm && slices.ContainsFunc(panes, func(p *Pane) bool { return p.tasksState() != nil }) {
-		a.confirming = true
-		askClose(a, workspaceCloseQuestion(work), func(ok, dontAsk bool) {
-			a.confirming = false
-			if dontAsk {
-				prefs.TeamNoConfirm = true
-				a.savePreferences()
-			}
-			if ok {
-				a.confirmPrograms(what, panes, close)
-			}
-			a.changed()
-		})
 		return
 	}
 	a.confirmPrograms(what, panes, close)

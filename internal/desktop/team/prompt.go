@@ -32,7 +32,11 @@ func Prompt(team Config, role Role, t Task, control string) string {
 			"Do not push, merge, open a pull request or switch branches, and leave nothing uncommitted.\n", t.Branch, t.Base)
 	}
 	b.WriteString("\nThe team's task board (Larik Desktop control CLI):\n")
-	fmt.Fprintf(&b, "  %s task list\n", control)
+	if t.Workspace != 0 {
+		fmt.Fprintf(&b, "  %s task list --workspace %d\n", control, t.Workspace)
+	} else {
+		fmt.Fprintf(&b, "  %s task list\n", control)
+	}
 	fmt.Fprintf(&b, "  %s task add --role <handle> --dir <folder> --title \"...\" --text \"instructions\"\n", control)
 	b.WriteString("Roles:")
 	for _, r := range team.Roles {

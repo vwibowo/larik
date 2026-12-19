@@ -190,6 +190,7 @@ func (d *Dispatcher) Tick() {
 		}
 	}
 	d.settle()
+	d.opts.Board.prune()
 	if r != nil {
 		d.startOpen(r)
 		d.trim(r)
@@ -369,7 +370,7 @@ func (d *Dispatcher) ended(t Task, ok bool, msg string, cfg Config) {
 		cur.logf(now, "finished, waiting for review: %s", msg)
 		if reviewer, has := cfg.Reviewer(); has && reviewer.Handle != cur.Role {
 			review = &NewTask{Title: "Review #" + strconv.Itoa(cur.ID) + ": " + cur.Title, Role: reviewer.Handle,
-				Dir: cur.Dir, ReviewOf: cur.ID, Branch: cur.Branch, Base: cur.Base, Repo: cur.Repo,
+				Dir: cur.Dir, ReviewOf: cur.ID, Workspace: cur.Workspace, Branch: cur.Branch, Base: cur.Base, Repo: cur.Repo,
 				Instructions: "Review the work of task #" + strconv.Itoa(cur.ID) + " (@" + cur.Role + ").\n\nThe task was:\n" + cur.Instructions}
 		}
 	})
@@ -553,6 +554,7 @@ func (d *Dispatcher) start(r Runner, cfg Config, role Role, t Task) {
 		"LARIK_TASK_ROLE=" + role.Handle,
 		"LARIK_TASK_TITLE=" + t.Title,
 		"LARIK_TASK_BRANCH=" + branch,
+		"LARIK_TASK_WORKSPACE=" + strconv.Itoa(t.Workspace),
 		"LARIK_TASK_PROMPT=" + prompt,
 	}
 	env = append(env, agentEnv...)
@@ -664,6 +666,21 @@ func (d *Dispatcher) Remove(ids ...int) []Task {
 	}
 	d.Poke()
 	return removed
+}
+
+// DeleteWorkspace deletes a workspace and ends the agents of its tasks. It
+// waits for a tick to finish, so no task of it is caught starting.
+func (d *Dispatcher) DeleteWorkspace(id int) error {
+	d.tickMu.Lock()
+	sids, err := d.opts.Board.deleteWorkspace(id)
+	d.tickMu.Unlock()
+	if r := d.getRunner(); r != nil {
+		for _, sid := range sids {
+			_ = r.Kill(sid)
+		}
+	}
+	d.Poke()
+	return err
 }
 
 // Add puts a task on the board for a role of the team of its folder.

@@ -1,5 +1,5 @@
-// Package tasks is the Task Board pane: the tasks of the Workspace's AI
-// team, a line to add more, and what each one did. The board itself lives
+// Package tasks is the Task Board pane: the tasks of one Workspace of the
+// AI team, a line to add more, and what each one did. The board itself lives
 // in package team; the pane only shows it.
 package tasks
 
@@ -20,6 +20,11 @@ func Plugin() pane.Plugin {
 // State is a Task Board pane's own state: what the user is typing, and the
 // task they opened.
 type State struct {
+	// Workspace is the workspace whose board the pane shows.
+	Workspace int
+	// Name is the workspace's, as the board last showed it, for the pane's
+	// label.
+	Name string
 	// Draft is the line that adds a task: "@engineer upgrade the deps".
 	Draft string
 	// Dir is the folder new tasks work in.
@@ -45,11 +50,12 @@ func (*State) Kind() string { return "tasks" }
 
 // Saved is what the layout keeps of the pane.
 type Saved struct {
-	Dir string `json:"dir,omitempty"`
+	Dir       string `json:"dir,omitempty"`
+	Workspace int    `json:"workspace,omitempty"`
 }
 
 func (s *State) Save() json.RawMessage {
-	b, _ := json.Marshal(Saved{Dir: s.Dir})
+	b, _ := json.Marshal(Saved{Dir: s.Dir, Workspace: s.Workspace})
 	return b
 }
 
