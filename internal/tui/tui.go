@@ -53,6 +53,10 @@ type Options struct {
 	// Startup is a hint shown under the header; Trust trusts the folder's AGENTS.md and says what happened.
 	Startup string
 	Trust   func() (string, error)
+	// Providers lists every provider (agents first); NewProvider starts a new session on one and says what to tell the
+	// person about it. The running session cannot move: its transcript is in the old provider's own format.
+	Providers   func() []Choice
+	NewProvider func(spec string) (*setup.Result, string, error)
 	// Models lists what /model can switch to (same API type); Fork copies the session and moves into the copy.
 	Models func() []Choice
 	Fork   func() error
@@ -690,6 +694,8 @@ func (m *model) command(text string) tea.Cmd {
 		return say(undoMessage(res))
 	case "/resume":
 		return m.resume(f[1:])
+	case "/provider":
+		return m.provider(f[1:])
 	case "/fork":
 		if m.opt.Fork == nil {
 			return say("fork is not available here")
@@ -750,6 +756,37 @@ func (m *model) command(text string) tea.Cmd {
 		}
 	}
 	return say("unknown command " + f[0] + " (try /help)")
+}
+
+// provider lists the providers, or starts a new session on the named one.
+func (m *model) provider(args []string) tea.Cmd {
+	if m.opt.NewProvider == nil || m.opt.Providers == nil {
+		m.add(kInfo, "switching provider is not available here")
+		return nil
+	}
+	if m.running {
+		m.add(kInfo, "wait until the turn ends (ctrl+c interrupts it)")
+		return nil
+	}
+	if len(args) == 0 {
+		m.pick = &picker{title: "provider (now " + m.opt.Title + ") — starts a new session", all: m.opt.Providers(),
+			onPick: func(c Choice) { m.provider([]string{c.Spec}) }}
+		return nil
+	}
+	r, notice, err := m.opt.NewProvider(args[0])
+	if err != nil {
+		m.add(kError, err.Error())
+		return nil
+	}
+	m.opt.APIType = string(r.Target.APIType)
+	m.opt.Title = r.Target.ProviderID + "/" + r.Target.Model.ID
+	m.meta = m.ag.Sess.Meta
+	m.blocks, m.dirty = nil, true // a new conversation replaces the old one on screen
+	m.add(kInfo, "new session on "+m.opt.Title+" (/resume goes back to an earlier one)")
+	if notice != "" {
+		m.add(kInfo, "🔒 "+notice)
+	}
+	return nil
 }
 
 func (m *model) resume(args []string) tea.Cmd {

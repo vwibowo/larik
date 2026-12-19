@@ -18,6 +18,7 @@ type command struct{ name, args, desc string }
 var commands = []command{
 	{"/help", "", "show commands and shortcuts"},
 	{"/model", "[provider/model]", "pick or switch the model (same API type)"},
+	{"/provider", "[name]", "start a new session on another provider (agy, claude-code, ...)"},
 	{"/resume", "[N]", "pick or continue an earlier session in this folder"},
 	{"/fork", "", "go on in a copy of this session"},
 	{"/rename", "<title>", "give this session a new title"},
