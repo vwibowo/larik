@@ -103,3 +103,24 @@ type Error struct {
 func (e *Error) Error() string { return "model API error " + itoa(e.Status) + ": " + e.Body }
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
+
+// Delegating is implemented by a provider that runs its own agent loop and tools (an ACP agent). The harness then
+// sends it no tools, does not compact or edit its transcript, and waits for the undo checkpoint before each call.
+type Delegating interface{ Delegating() bool }
+
+// Observer lets a delegating provider report what its agent does, so the person sees it and decides.
+type Observer struct {
+	ToolStart func(command, description string)
+	ToolEnd   func(result string)
+	// Ask is called for a permission request; true allows it. Nil means deny.
+	Ask func(ctx context.Context, description string) bool
+	// Notice is news for the person, such as a conversation the agent no longer has.
+	Notice func(text string)
+}
+
+// Observable is implemented by providers that take an Observer.
+type Observable interface{ SetObserver(Observer) }
+
+// SessionBinder is implemented by providers that keep state per session; the agent calls it when it starts with a
+// session and whenever it moves to another one.
+type SessionBinder interface{ BindSession(dir string) }
