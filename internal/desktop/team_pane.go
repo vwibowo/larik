@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -166,6 +167,10 @@ func (a *App) tasksView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 	ui.Column(c.Key(fmt.Sprintf("tasks-%d", p.ID))).Fill().MinWidth(0).MinHeight(0).Children(func() {
 		a.tasksHeader(c, k, w, cfg, tasks)
 		a.tasksComposer(c, k, t, s, cfg)
+		if prefs.TaskBoardKanban && len(tasks) > 0 {
+			a.tasksKanban(c, k, p, s, tasks)
+			return
+		}
 		ui.Scroll(c.Key("tasks-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(2, tasksPad, tasksPad, tasksPad).Gap(10).Children(func() {
 				if len(tasks) == 0 {
@@ -266,6 +271,7 @@ func (a *App) tasksHeader(c *ui.Context, k *colors, w team.Workspace, cfg team.C
 		if global.Paused {
 			glyph, tip = "play", "Resume: start queued tasks again"
 		}
+		a.boardLayoutSwitch(c, k)
 		if toolButton(c.Key("tasks-pause"), k, glyph, tip, nil, false) {
 			cfg := editTeam()
 			cfg.Paused = !cfg.Paused
@@ -569,4 +575,144 @@ func (a *App) addDraftTask(s *tasksplugin.State, cfg team.Config) {
 		return
 	}
 	s.Draft, s.Err = "", ""
+}
+
+// The kanban: a column for each step of a task's way, side by side,
+// scrolling sideways when the pane is too narrow for them.
+
+type kanbanColumn struct {
+	label  string
+	states []team.State
+	// main is the state the column is about, which colors its dot and
+	// goes unnamed on its cards.
+	main team.State
+}
+
+// kanbanColumns are the board's columns, in the order work moves through
+// them. Failed tasks wait for the user with those that need them, and
+// canceled ones end with the done.
+var kanbanColumns = []kanbanColumn{
+	{"Queued", []team.State{team.Open}, team.Open},
+	{"Running", []team.State{team.Starting, team.Running}, team.Running},
+	{"Needs you", []team.State{team.NeedsYou, team.Failed}, team.NeedsYou},
+	{"In review", []team.State{team.Review}, team.Review},
+	{"Done", []team.State{team.Done, team.Canceled}, team.Done},
+}
+
+const (
+	kanbanGap      = 10
+	kanbanMinWidth = 230
+)
+
+// boardLayoutSwitch chooses between the list and the kanban, for every
+// board.
+func (a *App) boardLayoutSwitch(c *ui.Context, k *colors) {
+	ui.Row(c.Key("tasks-layout")).Gap(2).Padding(2).Radius(8).Background(k.hover).Shrink(0).Role(ui.RoleGroup).Label("Board layout").Children(func() {
+		option := func(kanban bool, glyph, tip string) {
+			on := prefs.TaskBoardKanban == kanban
+			b := ui.Box(c.Key(glyph)).Size(26, 22).Center().Radius(6).Role(ui.RoleButton).Label(tip).Tooltip(tip).
+				Selected(on).Cursor(ui.CursorPointer)
+			col := k.iconMuted
+			switch {
+			case on:
+				b.Background(k.tabActive)
+				col = k.text
+			case b.Hovered():
+				b.Background(k.hover)
+			}
+			b.Children(func() { ui.Icon(c, icon(glyph)).Size(14, 14).TextColor(col) })
+			if b.Clicked() && !on {
+				prefs.TaskBoardKanban = kanban
+				a.savePreferences()
+			}
+		}
+		option(false, "list", "Show as a list")
+		option(true, "square-kanban", "Show as a kanban")
+	})
+}
+
+func (a *App) tasksKanban(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, tasks []team.Task) {
+	// The columns share the pane's width, down to a width a card reads in.
+	// The pane's card insets its content a little from its bounds.
+	const inset = 12
+	n := float32(len(kanbanColumns))
+	width := (p.bounds.W - inset - 2*tasksPad - (n-1)*kanbanGap) / n
+	width = max(width, kanbanMinWidth)
+	ui.ScrollHorizontal(c.Key("tasks-kanban")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		ui.Row(c).FillHeight().Padding(2, tasksPad, tasksPad, tasksPad).Gap(kanbanGap).AlignItems(ui.Stretch).Children(func() {
+			for _, col := range kanbanColumns {
+				var group []team.Task
+				for _, task := range tasks {
+					if slices.Contains(col.states, task.State) {
+						group = append(group, task)
+					}
+				}
+				a.kanbanColumn(c.Key(col.label), k, p, s, col, group, width)
+			}
+		})
+	})
+}
+
+func (a *App) kanbanColumn(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, col kanbanColumn, group []team.Task, width float32) {
+	ui.Column(c).Width(width).Shrink(0).FillHeight().MinHeight(0).Radius(10).Background(k.hover).Border(1, k.cardBorder).Clip().
+		Label(col.label + " column").Children(func() {
+		ui.Row(c).FillWidth().Padding(9, 12, 7, 12).Gap(7).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(7, 7).Radius(4).Background(a.stateColor(k, col.main)).Shrink(0)
+			ui.Text(c, col.label).FontSize(12).FontWeight(650).TextColor(k.text)
+			ui.Text(c, fmt.Sprint(len(group))).FontSize(11.5).TextColor(k.textFaint)
+		})
+		ui.Scroll(c.Key("cards")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Padding(0, 8, 8, 8).Gap(8).Children(func() {
+				if len(group) == 0 {
+					ui.Text(c, "No tasks").FontSize(11.5).TextColor(k.textFaint).Padding(6, 4)
+				}
+				for _, task := range group {
+					a.kanbanCard(c.Key(task.ID), k, p, s, col, task)
+				}
+			})
+		})
+	})
+}
+
+// kanbanCard is a task as a card: who and its actions, what, where, and
+// its note; its details open in the card when its title is clicked.
+func (a *App) kanbanCard(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, col kanbanColumn, task team.Task) {
+	open := s.Open == task.ID
+	ui.Column(c).FillWidth().Padding(8, 8, 9, 10).Gap(5).Radius(8).Background(k.tabActive).Border(1, k.cardBorder).Children(func() {
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, fmt.Sprintf("#%d", task.ID)).FontSize(11).TextColor(k.textFaint).Shrink(0)
+			pill(c, "@"+task.Role, k.accent)
+			ui.Spacer(c)
+			a.taskActions(c, k, p, task)
+		})
+		head := ui.ButtonBase(c.Key("title")).FillWidth().Justify(ui.Start).Role(ui.RoleButton).Cursor(ui.CursorPointer).
+			Label(fmt.Sprintf("Task %d: %s. Show details", task.ID, task.Title))
+		head.Children(func() {
+			ui.Text(c, task.Title).FontSize(12.5).FontWeight(600).TextColor(k.text).MaxLines(3).Ellipsis("…").Grow(1).MinWidth(0)
+		})
+		if head.Clicked() {
+			if open {
+				s.Open = 0
+			} else {
+				s.Open = task.ID
+			}
+		}
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			if task.State != col.main {
+				// The column holds more than one state: say which.
+				pill(c, stateLabel(task.State), a.stateColor(k, task.State))
+			}
+			a.taskMeta(c, k, task)
+		})
+		if note := taskNote(task); note != "" {
+			color := k.textMuted
+			if task.State == team.NeedsYou || task.State == team.Failed || !task.Settled && task.Prev != "" && !task.State.Active() {
+				color = k.attention
+			}
+			ui.Text(c, note).FontSize(11.5).TextColor(color).MaxLines(3).Ellipsis("…")
+		}
+		if open {
+			a.taskDetails(c, k, s, task)
+		}
+	})
 }

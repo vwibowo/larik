@@ -41,7 +41,10 @@ type settings struct {
 	CloseNoConfirm bool `json:"closeNoConfirm,omitempty"`
 	// TeamNoConfirm quits while the AI team has work without asking
 	// first.
-	TeamNoConfirm       bool              `json:"teamNoConfirm,omitempty"`
+	TeamNoConfirm bool `json:"teamNoConfirm,omitempty"`
+	// TaskBoardKanban shows Task Boards as columns of cards, a kanban,
+	// rather than a list of sections.
+	TaskBoardKanban     bool              `json:"taskBoardKanban,omitempty"`
 	SidebarHidden       bool              `json:"sidebarHidden,omitempty"`
 	SidebarWidth        float32           `json:"sidebarWidth,omitempty"`
 	BrowserZoom         float64           `json:"browserZoom"`

@@ -100,6 +100,8 @@ A Workspace stays until you delete it. Closing its tab only stops showing the bo
 
 All Workspaces share one team: the worker limit, **Pause**, and the rule of one task at a time per repository apply across all of them. A board from before Workspaces becomes one Workspace, named after the folder of its first task.
 
+The two buttons at the right of the board's header show it as a **list**, with a folding section for each state, or as a **kanban**: columns for Queued, Running, Needs you (with failed tasks), In review and Done (with canceled ones), each task a card with its actions. Click a task's title, in either, for its details. The choice holds for every board and is remembered. The kanban's columns share the pane's width and scroll sideways when it is narrow.
+
 Write a task in the line at the top and press Enter. Mention a role to choose who takes it, anywhere in the line, as `@engineer upgrade the dependencies` or `upgrade the dependencies @engineer`. Typing `@` lists the team's roles: keep typing to narrow it, choose with ↑ ↓ and Enter or Tab, or click one; Escape closes it. The **Assign to** chips under the line show who takes the task, and a click on one changes it. Without a mention, the planner takes it. Tasks work in the folder on the right of the line, the Workspace's folder at first; click it to change it. For a big job, ask the planner, as `@planner upgrade the outdated dependencies of every repo in this folder`: it looks at the repositories and adds one task per repo to the board.
 
 The default team has three roles, all running Claude Code:

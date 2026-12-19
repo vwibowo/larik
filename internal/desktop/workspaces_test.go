@@ -174,3 +174,38 @@ func TestControlTaskAddFindsTheWorkspace(t *testing.T) {
 		t.Fatalf("workspaces = %+v", spaces)
 	}
 }
+
+func TestBoardSwitchesBetweenListAndKanban(t *testing.T) {
+	sidebarTestPrefs(t)
+	a := &App{team: testTeam(t)}
+	dir := t.TempDir()
+	a.newTab(dir)
+	a.createWorkspace(dir)
+	ws := a.tab().Focus.tasksState().Workspace
+	a.team.Add(team.NewTask{Title: "Upgrade the deps", Role: "engineer", Dir: dir, Workspace: ws})
+	tt := ui.NewTester(a.view, 1400, 760)
+	if tt.HasText("In review") || !tt.HasText("Queued") {
+		t.Fatalf("the list shows %v", tt.Texts())
+	}
+	tt.Click("Show as a kanban")
+	tt.Frame()
+	if !prefs.TaskBoardKanban {
+		t.Fatal("the choice was not kept")
+	}
+	for _, want := range []string{"Queued", "Running", "Needs you", "In review", "Done", "Upgrade the deps"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the kanban lacks %q: %v", want, tt.Texts())
+		}
+	}
+	// A card opens its details as a row does.
+	tt.Click("Task 1: Upgrade the deps. Show details")
+	tt.Frame()
+	if !tt.HasText("History") {
+		t.Fatal("the card did not open its details")
+	}
+	tt.Click("Show as a list")
+	tt.Frame()
+	if prefs.TaskBoardKanban || tt.HasText("In review") {
+		t.Fatal("the list did not come back")
+	}
+}
