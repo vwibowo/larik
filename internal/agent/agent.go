@@ -32,6 +32,8 @@ type Events struct {
 	Transcript func(note string)
 	Retry      func(attempt int, wait time.Duration, why string)
 	Notice     func(text string) // framework news for the person: a compaction, ...
+	// Permission asks the person whether a delegated agent may do what it describes (true allows). Nil denies.
+	Permission func(ctx context.Context, description string) bool
 }
 
 // Snapshotter records the files around a turn so it can be undone.
@@ -73,6 +75,43 @@ func New(cfg config.Config, p provider.Provider, s *session.Session, prompt stri
 	return &Agent{Cfg: cfg, Prov: p, Sess: s, Prompt: prompt, tool: provider.Tool{Name: n, Description: d, Parameters: params}}
 }
 
+// delegating reports whether the provider runs its own agent loop and tools (an ACP agent such as agy).
+func (a *Agent) delegating() bool {
+	d, ok := a.Prov.(provider.Delegating)
+	return ok && d.Delegating()
+}
+
+// ErrDelegated is why some commands do not work with a delegating provider.
+var ErrDelegated = errors.New("not available with a delegated agent: it keeps its own history and tools")
+
+// wire hands a delegating provider the session it works for and the person's eyes and hands. It runs at the start
+// of every Submit, so a switched provider, a resumed session or a replaced Ev is picked up.
+func (a *Agent) wire() {
+	if b, ok := a.Prov.(provider.SessionBinder); ok {
+		b.BindSession(a.Sess.Dir)
+	}
+	o, ok := a.Prov.(provider.Observable)
+	if !ok {
+		return
+	}
+	o.SetObserver(provider.Observer{
+		ToolStart: func(cmd, desc string) {
+			if a.Ev.ToolStart != nil {
+				a.Ev.ToolStart(cmd, desc)
+			}
+		},
+		ToolEnd: func(res string) {
+			if a.Ev.ToolEnd != nil {
+				a.Ev.ToolEnd(res)
+			}
+		},
+		Ask: func(ctx context.Context, desc string) bool {
+			return a.Ev.Permission != nil && a.Ev.Permission(ctx, desc)
+		},
+		Notice: a.notice,
+	})
+}
+
 // Steer queues a user message to be delivered before the next model call.
 func (a *Agent) Steer(text string) {
 	a.mu.Lock()
@@ -106,6 +145,7 @@ func (a *Agent) StatusLine() string {
 // Submit appends the user's message and runs turns until the model replies without a tool call.
 // It returns the final reply.
 func (a *Agent) Submit(ctx context.Context, text string) (string, error) {
+	a.wire()
 	if a.Sess.Info.Title == "" {
 		a.Sess.Info.Title = clip(strings.Join(strings.Fields(text), " "), 80)
 	}
@@ -166,9 +206,11 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		if ok, note := a.Sess.AdoptEdit(); note != "" {
-			a.notes = append(a.notes, note)
-			_ = ok
+		if !a.delegating() { // a delegated agent keeps its own history: an edited transcript.json would not reach it
+			if ok, note := a.Sess.AdoptEdit(); note != "" {
+				a.notes = append(a.notes, note)
+				_ = ok
+			}
 		}
 		a.mu.Lock()
 		pending := a.pending
@@ -181,13 +223,25 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 		}
 		a.flushNotes()
 		a.Sess.Meta.Turn++
-		if !compacted && a.overThreshold() {
+		if !compacted && !a.delegating() && a.overThreshold() {
 			if _, err := a.compact(ctx, "threshold"); err != nil && ctx.Err() != nil {
 				return "", err
 			} // a failed compaction is told and the call goes on with the context as it is
 		}
-		resp, err := a.call(ctx, provider.Request{Instructions: a.Prompt, Items: a.Sess.Items,
-			Tools: []provider.Tool{a.tool}, SessionID: a.Sess.Meta.SessionID}, a.Ev.Text)
+		req := provider.Request{Instructions: a.Prompt, Items: a.Sess.Items, Tools: []provider.Tool{a.tool},
+			SessionID: a.Sess.Meta.SessionID}
+		if a.delegating() {
+			req.Tools = nil
+			// The agent edits files on its own: the undo checkpoint must exist before it starts.
+			if g := a.gate; g != nil {
+				select {
+				case <-g:
+				case <-ctx.Done():
+					return "", ctx.Err()
+				}
+			}
+		}
+		resp, err := a.call(ctx, req, a.Ev.Text)
 		if err != nil {
 			var pe *provider.Error
 			// A 400 after a model edit means the edit was invalid: restore the last accepted transcript.
@@ -197,7 +251,7 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 					"was restored. Error: "+clip(pe.Body, 1500))
 				continue
 			}
-			if IsContextFull(err) && !compacted {
+			if IsContextFull(err) && !compacted && !a.delegating() {
 				// Last resort: summarize the older context once and try again.
 				compacted = true
 				if ok, cerr := a.compact(ctx, "overflow"); ok {
@@ -247,12 +301,17 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 			_ = a.Sess.Save()
 			return "", err
 		}
-		if ok, note := a.Sess.AdoptEdit(); ok { // edited through bash during this turn
-			a.notes = append(a.notes, note)
+		if !a.delegating() {
+			if ok, note := a.Sess.AdoptEdit(); ok { // edited through bash during this turn
+				a.notes = append(a.notes, note)
+			}
 		}
 		a.flushNotes()
+		a.learnWindow()
 		if a.Cfg.StatusLine {
-			a.Sess.Items = append(a.Sess.Items, a.Prov.User(a.StatusLine()))
+			if !a.delegating() { // the meter line is for the model; a delegated agent has no use for it
+				a.Sess.Items = append(a.Sess.Items, a.Prov.User(a.StatusLine()))
+			}
 			if a.Ev.Status != nil {
 				a.Ev.Status(a.StatusLine())
 			}
@@ -313,6 +372,20 @@ func (a *Agent) runCall(ctx context.Context, k int, c provider.Call) string {
 		a.Ev.ToolEnd(out)
 	}
 	return out
+}
+
+// learnWindow takes the context size a delegated agent reports, when the config does not set one.
+func (a *Agent) learnWindow() {
+	w, ok := a.Prov.(interface{ ContextWindow() int })
+	if !ok || w.ContextWindow() <= 0 {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.Cfg.ContextWindow == nil {
+		n := w.ContextWindow()
+		a.Cfg.ContextWindow = &n
+	}
 }
 
 func (a *Agent) account(u provider.Usage) {
