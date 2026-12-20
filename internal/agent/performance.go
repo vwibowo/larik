@@ -42,6 +42,7 @@ func (a *Agent) beginTask(ctx context.Context) (context.Context, func(error)) {
 	a.mu.Lock()
 	a.taskStarted = time.Now()
 	a.callSeq = 0
+	a.subagentStarted = 0
 	a.mu.Unlock()
 	cancel := func() {}
 	if a.Cfg.TaskTimeoutS > 0 {

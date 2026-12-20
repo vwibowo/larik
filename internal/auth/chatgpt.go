@@ -115,6 +115,9 @@ func apply(a *Account, t map[string]any) error {
 
 // AccessToken returns a valid token, refreshing near expiry (or when force is set).
 func (s *Store) AccessToken(ctx context.Context, force bool) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	a := s.Active()
 	if a == nil || a.RefreshToken == "" {
 		return "", ErrNeedLogin
@@ -123,7 +126,7 @@ func (s *Store) AccessToken(ctx context.Context, force bool) (string, error) {
 		return a.AccessToken, nil
 	}
 	seen := a.AccessToken
-	unlock, err := s.lock()
+	unlock, err := s.lockContext(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -265,7 +268,7 @@ func (s *Store) Login(ctx context.Context, newAccount bool, port int, notify fun
 	if reauth && existing.Subject != "" && sub != existing.Subject {
 		return nil, errors.New("signed in as a different account; use `larik-rook login --new-account` to add it")
 	}
-	unlock, err := s.lock()
+	unlock, err := s.lockContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -327,7 +330,7 @@ func sha256Sum(s string) []byte { h := sha256.Sum256([]byte(s)); return h[:] }
 // Logout revokes the refresh token, then clears the tokens (keeping the issued client ID and host ID).
 // It reports whether revocation was confirmed; the local tokens are cleared either way.
 func (s *Store) Logout(ctx context.Context) (bool, error) {
-	unlock, err := s.lock()
+	unlock, err := s.lockContext(ctx)
 	if err != nil {
 		return false, err
 	}

@@ -317,7 +317,7 @@ func Changed(a, b Document) []string {
 		out = append(out, "mcp_servers")
 	}
 
-	for _, group := range []string{"compaction", "sandbox", "bash_env", "acp", "claude"} {
+	for _, group := range []string{"compaction", "sandbox", "bash_env", "acp", "claude", "subagents"} {
 		x, xok := a[group]
 		y, yok := b[group]
 		if xok == yok && Equal(x, y) {

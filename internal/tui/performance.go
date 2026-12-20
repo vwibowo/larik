@@ -23,6 +23,8 @@ func stageLabel(name string) string {
 		return "waiting for provider"
 	case "receiving_response":
 		return "receiving response"
+	case "running_subagents":
+		return "running read-only subagents"
 	case "running_command":
 		return "running command"
 	case "awaiting_permission":

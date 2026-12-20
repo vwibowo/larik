@@ -1,5 +1,12 @@
 # Diagnostics test results
 
+## Follow-up: read-only subagents
+
+The original 18-case validation below remains a historical record of the diagnostics delivery. The opt-in subagent delivery
+extends the runner to **22 cases**, all passing, including native parallel SDK requests, rejection of a worker shell call,
+joined cancellation, and Off-mode capability denial. Four subagent cases also pass with a race-built executable.
+See [subagent results](subagents-e2e-summary.json) and the [feature validation](../plans/read-only-subagents.md).
+
 ## Result
 
 **18/18 headless CLI integration scenarios passed**, followed by fresh repository-wide unit tests, race tests and static

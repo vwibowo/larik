@@ -220,6 +220,9 @@ func Validate(d Document, home string) error {
 		return err
 	}
 
+	if err := c.Subagents.Validate(); err != nil {
+		return err
+	}
 	for name, server := range c.MCPServers {
 		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\x00\r\n") {
 			return errors.New("MCP server names must be nonempty text")
@@ -280,6 +283,10 @@ func Risks(before, after Document) []string {
 	for _, p := range Changed(before, after) {
 		v, _ := after.Get(p)
 		switch p {
+		case "subagents.enabled":
+			if v == true {
+				out = append(out, "Parallel read-only subagents send file excerpts in additional model requests and can increase usage/cost. Keep secrets out of ordinary source files. In-flight requests may overshoot reported-cost limits.")
+			}
 		case "sandbox.mode":
 			if v == nil || v == "off" || v == "" {
 				out = append(out, "Model shell commands will no longer be sandboxed.")

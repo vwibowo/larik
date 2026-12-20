@@ -70,6 +70,8 @@ type Agent struct {
 	Vision bool
 	// Confine limits the model's commands (nil: they run with the person's full permissions).
 	Confine                              *sandbox.Confinement
+	subagentStarted                      int
+	forkWorker                           func() (provider.Provider, error) // test seam; production always forks a supported native adapter
 	callSeq                              int
 	failedCompactSize, failedCompactTurn int
 	taskStarted                          time.Time
@@ -276,7 +278,7 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 			} // a failed compaction is told and the call goes on with the context as it is
 		}
 		ctx = telemetry.Scope(ctx, a.Sess.Meta.Turn, 0)
-		req := provider.Request{Instructions: a.Prompt, Items: a.Sess.Items, Tools: []provider.Tool{a.tool},
+		req := provider.Request{Instructions: a.Prompt, Items: a.Sess.Items, Tools: a.tools(),
 			SessionID: a.Sess.Meta.SessionID}
 		if a.delegating() {
 			req.Tools = nil
@@ -389,6 +391,9 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 }
 
 func (a *Agent) runCall(ctx context.Context, k int, c provider.Call) string {
+	if c.Name == "subagents" {
+		return a.runSubagents(ctx, k, c)
+	}
 	if c.Name != "bash" {
 		return "unknown tool " + c.Name
 	}

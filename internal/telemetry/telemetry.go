@@ -17,11 +17,12 @@ import (
 
 const MaxEvents = 512
 
-var phases = map[string]bool{"task": true, "provider_attempt": true, "request_dispatch": true, "request_prepare": true, "auth": true, "first_byte": true, "first_event": true, "first_text": true, "retry_wait": true, "tool": true, "permission": true, "snapshot_prepare": true, "snapshot_wait": true, "snapshot_finish": true, "snapshot_lock": true, "transcript_check": true, "transcript_save": true, "recovery_copy": true, "compaction": true, "ui_lag": true, "ui_refresh": true}
+var phases = map[string]bool{"subagent_batch": true, "subagent": true, "subagent_file": true, "task": true, "provider_attempt": true, "request_dispatch": true, "request_prepare": true, "auth": true, "first_byte": true, "first_event": true, "first_text": true, "retry_wait": true, "tool": true, "permission": true, "snapshot_prepare": true, "snapshot_wait": true, "snapshot_finish": true, "snapshot_lock": true, "transcript_check": true, "transcript_save": true, "recovery_copy": true, "compaction": true, "ui_lag": true, "ui_refresh": true}
 
 type Event struct {
 	Phase      string  `json:"phase"`
 	Step       int     `json:"step"`
+	Worker     int     `json:"worker,omitempty"`
 	Call       int     `json:"call,omitempty"`
 	Attempt    int     `json:"attempt,omitempty"`
 	StartMS    float64 `json:"start_ms"`
@@ -50,6 +51,7 @@ type scope struct {
 	rec           *Recorder
 	step, attempt int
 	call          int
+	worker        int
 }
 
 func New(id string) *Recorder {
@@ -100,7 +102,7 @@ func Record(ctx context.Context, name string, start time.Time, d time.Duration, 
 	r := s.rec
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	event := Event{Phase: name, Step: s.step, Call: s.call, Attempt: s.attempt, StartMS: float64(start.Sub(r.start)) / float64(time.Millisecond), DurationMS: float64(d) / float64(time.Millisecond), Outcome: outcome(err), Bytes: bytes}
+	event := Event{Phase: name, Step: s.step, Worker: s.worker, Call: s.call, Attempt: s.attempt, StartMS: float64(start.Sub(r.start)) / float64(time.Millisecond), DurationMS: float64(d) / float64(time.Millisecond), Outcome: outcome(err), Bytes: bytes}
 	total := r.report.Totals[name]
 	total.Count++
 	total.DurationMS += event.DurationMS
@@ -152,7 +154,7 @@ func Save(dir string, report Report) error {
 func Summary(r Report) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "task %.2fs", r.WallMS/1000)
-	for _, name := range []string{"provider_attempt", "retry_wait", "tool", "permission", "snapshot_prepare", "snapshot_finish", "transcript_save", "recovery_copy", "compaction", "ui_refresh"} {
+	for _, name := range []string{"subagent_batch", "provider_attempt", "retry_wait", "tool", "permission", "snapshot_prepare", "snapshot_finish", "transcript_save", "recovery_copy", "compaction", "ui_refresh"} {
 		if t, ok := r.Totals[name]; ok {
 			fmt.Fprintf(&b, " · %s %.2fs", name, t.DurationMS/1000)
 		}
@@ -167,5 +169,14 @@ func Call(ctx context.Context, id int) context.Context {
 		return ctx
 	}
 	s.call = id
+	return context.WithValue(ctx, key{}, s)
+}
+
+func Worker(ctx context.Context, id int) context.Context {
+	s, _ := ctx.Value(key{}).(scope)
+	if s.rec == nil {
+		return ctx
+	}
+	s.worker = id
 	return context.WithValue(ctx, key{}, s)
 }

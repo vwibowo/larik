@@ -41,3 +41,13 @@ func TestDisabledContextIsCheap(t *testing.T) {
 	Start(ctx, "tool")(nil)
 	Record(ctx, "task", time.Now(), 0, 0, nil)
 }
+
+func TestWorkerIdentityDoesNotReplaceTaskCallScope(t *testing.T) {
+	r := New("task")
+	ctx := Worker(Scope(Call(With(context.Background(), r), 4), 2, 3), 7)
+	Record(ctx, "subagent_file", time.Now(), time.Millisecond, 0, nil)
+	ev := r.Report().Events[0]
+	if ev.Worker != 7 || ev.Call != 4 || ev.Step != 2 || ev.Attempt != 3 {
+		t.Fatal("worker identity lost or corrupted request scope")
+	}
+}

@@ -315,3 +315,28 @@ func TestAppliedBudgetProvenanceDoesNotPinConnections(t *testing.T) {
 		t.Fatal("mutated original or pinned a derived connection default")
 	}
 }
+
+func TestSubagentDefaultsValidationAndLiveApply(t *testing.T) {
+	d := Document{"subagents": map[string]any{"enabled": true}}
+	c, e := d.Config()
+	if e != nil || !c.Subagents.Enabled || c.Subagents.MaxParallel != 2 || c.Subagents.MaxTasks != 4 || c.Subagents.MaxTurns != 6 {
+		t.Fatal("partial worker settings lost defaults")
+	}
+	next, e := NextTaskConfig(Default(), d)
+	if e != nil || !next.Subagents.Enabled || !next.HasOverride("subagents") {
+		t.Fatal("worker settings not applied for next task")
+	}
+	for _, field := range []string{"max_parallel", "max_tasks", "max_turns", "timeout_s", "max_output_tokens"} {
+		bad := Document{"subagents": map[string]any{field: 0}}
+		if e := Validate(bad, t.TempDir()); e == nil {
+			t.Fatalf("accepted invalid %s", field)
+		}
+	}
+	if e := Validate(Document{"subagents": map[string]any{"max_parallel": 5}}, t.TempDir()); e == nil {
+		t.Fatal("accepted unbounded parallelism")
+	}
+	risks := Risks(Document{}, d)
+	if len(risks) == 0 || !strings.Contains(risks[0], "cost") {
+		t.Fatal("worker opt-in lacks usage warning")
+	}
+}

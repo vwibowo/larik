@@ -35,6 +35,12 @@ class State:
         self.requested = threading.Event()
         self.stop = threading.Event()
         self.errors = []
+        self.lock = threading.Lock()
+        self.parents = 0
+        self.active_workers = 0
+        self.max_active_workers = 0
+        self.worker_barrier = threading.Barrier(2)
+        self.workers_waiting = threading.Event()
 
 
 class FixtureHandler(BaseHTTPRequestHandler):
@@ -75,9 +81,24 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.flush()
             self.close_connection = True
+            if scenario.startswith('subagents-'):
+                self.subagent_response(body, state)
+                return
             if scenario in ('request-deadline', 'idle-deadline', 'task-deadline', 'interrupt'):
                 state.stop.wait(8)
                 return
+            if scenario.startswith('subagents-'):
+                metadata = json.loads((report_path.parent / 'meta.json').read_text())
+                require(metadata['bash_calls'] == 0, 'a worker executed a shell command')
+                require(not (work / 'forbidden.txt').exists(), 'worker gained filesystem writes')
+                if scenario != 'subagents-disabled':
+                    require(state.max_active_workers == 2 and state.active_workers == 0, 'workers did not overlap or were not joined')
+                    require(metadata['subagent_calls'] == 2, 'parent worker count missing')
+                    require(report['totals']['subagent_batch']['count'] == 1, 'batch timing missing')
+                    worker_ids = {event.get('worker') for event in report['events'] if event['phase'] == 'provider_attempt' and event.get('worker')}
+                    require(worker_ids == {1, 2}, 'timings did not identify isolated workers')
+                    if scenario != 'subagents-cancel':
+                        require(metadata['subagent_requests'] == 4 and metadata['input_tokens'] == 96 and metadata['output_tokens'] == 48, 'parent usage accounting lost/doubled worker requests')
             if scenario == 'heartbeat':
                 for _ in range(14):
                     self.wfile.write(b': synthetic heartbeat\n\n')
@@ -124,6 +145,61 @@ class FixtureHandler(BaseHTTPRequestHandler):
             state.errors.append(type(exc).__name__ + ': ' + str(exc))
             self.close_connection = True
 
+    def subagent_response(self, body, state):
+        names = {tool.get('function', {}).get('name') for tool in body.get('tools', [])}
+        worker = names == {'read_file', 'list_files', 'search_files'}
+        if worker:
+            require(not {'bash', 'subagents', 'mcp'} & names, 'worker received unsafe tools')
+            first_call = not any(m.get('role') == 'tool' for m in body['messages'])
+            if first_call:
+                with state.lock:
+                    state.active_workers += 1
+                    state.max_active_workers = max(state.max_active_workers, state.active_workers)
+                    if state.active_workers == 2:
+                        state.workers_waiting.set()
+                try:
+                    state.worker_barrier.wait(timeout=3)
+                    if state.scenario == 'subagents-cancel':
+                        state.stop.wait(8)
+                        return
+                    if state.scenario == 'subagents-tool-denied':
+                        name, arguments = 'bash', {'command': 'touch forbidden.txt'}
+                    else:
+                        name, arguments = 'read_file', {'path': 'fixture.txt'}
+                    self.write_event({'choices': [{'delta': {'tool_calls': [{'index': 0, 'id': 'worker-file-call', 'type': 'function', 'function': {'name': name, 'arguments': json.dumps(arguments)}}]}, 'finish_reason': 'tool_calls'}], 'usage': {'prompt_tokens': 12, 'completion_tokens': 8}})
+                finally:
+                    with state.lock:
+                        state.active_workers -= 1
+            else:
+                results = [m.get('content', '') for m in body['messages'] if m.get('role') == 'tool']
+                expected = 'not permitted' if state.scenario == 'subagents-tool-denied' else 'Read-only synthetic workspace.'
+                require(any(expected in result for result in results), 'worker file capability returned unexpected data')
+                self.write_event({'choices': [{'delta': {'content': ANSWER}, 'finish_reason': 'stop'}], 'usage': {'prompt_tokens': 20, 'completion_tokens': 8}})
+        else:
+            with state.lock:
+                state.parents += 1
+                parent_call = state.parents
+            if state.scenario == 'subagents-disabled':
+                require('subagents' not in names, 'opt-in worker tool enabled by default')
+            else:
+                require('subagents' in names, 'enabled worker tool was not offered')
+            if parent_call == 1:
+                arguments = {'tasks': [{'name': 'alpha', 'prompt': 'worker-alpha-sentinel: inspect fixture.txt'}, {'name': 'beta', 'prompt': 'worker-beta-sentinel: inspect fixture.txt'}]}
+                self.write_event({'choices': [{'delta': {'tool_calls': [{'index': 0, 'id': 'coordinator-batch', 'type': 'function', 'function': {'name': 'subagents', 'arguments': json.dumps(arguments)}}]}, 'finish_reason': 'tool_calls'}], 'usage': {'prompt_tokens': 12, 'completion_tokens': 8}})
+            else:
+                results = [m.get('content', '') for m in body['messages'] if m.get('role') == 'tool']
+                require(results, 'coordinator did not receive the batch result')
+                if state.scenario == 'subagents-disabled':
+                    require('Off' in results[-1], 'disabled worker call did not fail closed')
+                else:
+                    result = json.loads(results[-1])
+                    require([w['name'] for w in result['workers']] == ['alpha', 'beta'], 'worker results reordered')
+                    require(all(w['status'] == 'ok' for w in result['workers']), 'worker did not finish')
+                    require(result['model_calls'] == 4, 'worker usage not aggregated')
+                self.write_event({'choices': [{'delta': {'content': ANSWER}, 'finish_reason': 'stop'}], 'usage': {'prompt_tokens': 20, 'completion_tokens': 8}})
+        self.wfile.write(b'data: [DONE]\n\n')
+        self.wfile.flush()
+
     @staticmethod
     def event(data):
         return ('data: ' + json.dumps(data) + '\n\n').encode()
@@ -160,6 +236,8 @@ def run_case(binary, root, scenario, overrides=None, success=True, requests=1, r
         config['api_base'] = 'http://127.0.0.1:%d' % server.server_port
     elif scenario.startswith('responses-'):
         config['api_type'] = 'responses'
+    if scenario.startswith('subagents-') and scenario != 'subagents-disabled':
+        config['subagents'] = {'enabled': True, 'max_parallel': 2, 'max_tasks': 4, 'max_turns': 3, 'timeout_s': 4}
     config.update(overrides or {})
     config_path = home / 'config.json'
     config_path.write_text(json.dumps(config))
@@ -168,13 +246,15 @@ def run_case(binary, root, scenario, overrides=None, success=True, requests=1, r
     process = None
     try:
         process = subprocess.Popen([str(binary), '-p', PROMPT], env=env, cwd=str(work), stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
-        if scenario == 'interrupt':
-            require(state.requested.wait(4), 'application did not reach mock provider')
+        if scenario in ('interrupt', 'subagents-cancel'):
+            ready = state.workers_waiting if scenario == 'subagents-cancel' else state.requested
+            require(ready.wait(4), 'application did not reach the expected mock requests')
             process.send_signal(signal.SIGINT)
         stdout, stderr = process.communicate(timeout=12)
         elapsed = time.monotonic() - started
         (folder / 'stdout.txt').write_bytes(stdout)
         (folder / 'stderr.txt').write_bytes(stderr)
+        require(process.returncode != 66 and b'WARNING: DATA RACE' not in stderr, 'race detector reported a concurrent access')
         require(not state.errors, 'mock-provider assertion: ' + '; '.join(state.errors))
         require((process.returncode == 0) == success, 'unexpected CLI exit %s: %s' % (process.returncode, stderr.decode(errors='replace')))
         require(len(state.requests) == requests, 'expected %d request(s), received %d' % (requests, len(state.requests)))
@@ -192,7 +272,7 @@ def run_case(binary, root, scenario, overrides=None, success=True, requests=1, r
             raw = report_path.read_text()
             report = json.loads(raw)
             require(report_path.stat().st_mode & 0o777 == 0o600, 'timing report is not private')
-            for sentinel in (PROMPT, ANSWER, TOOL_OUTPUT, 'synthetic partial response'):
+            for sentinel in (PROMPT, ANSWER, TOOL_OUTPUT, 'synthetic partial response', 'worker-alpha-sentinel', 'worker-beta-sentinel'):
                 require(sentinel not in raw, 'timing report contains a payload sentinel')
             require(len(report['events']) <= 512 and report['wall_ms'] > 0, 'invalid timing report bounds')
             task_events = [event for event in report['events'] if event['phase'] == 'task']
@@ -215,7 +295,7 @@ def run_case(binary, root, scenario, overrides=None, success=True, requests=1, r
             require(not reports, 'unexpected timing report')
         require((work / 'fixture.txt').read_text() == 'Read-only synthetic workspace.\n', 'workspace contents changed')
         require((work / '.git' / 'HEAD').read_bytes() == original_head and not (work / '.git' / 'index').exists(), 'application modified the project Git state')
-        return {'scenario': scenario, 'status': 'PASS', 'elapsed_s': round(elapsed, 3), 'exit_code': process.returncode, 'requests': len(state.requests), 'timing_report': str(reports[0].relative_to(root)) if reports else None, 'wall_ms': report['wall_ms'] if report else None, 'phase_totals': report['totals'] if report else {}}
+        return {'scenario': scenario, 'status': 'PASS', 'elapsed_s': round(elapsed, 3), 'exit_code': process.returncode, 'requests': len(state.requests), 'timing_report': str(reports[0].relative_to(root)) if reports else None, 'wall_ms': report['wall_ms'] if report else None, 'phase_totals': report['totals'] if report else {}, 'max_parallel_workers': state.max_active_workers}
     finally:
         state.stop.set()
         if process is not None and process.poll() is None:
@@ -230,6 +310,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, default=Path('bin/larik-rook'))
     parser.add_argument('--artifacts', type=Path)
+    parser.add_argument('--scenarios', help='optional comma-separated scenario names')
     args = parser.parse_args()
     binary = args.binary.resolve()
     require(binary.is_file(), 'build the binary first: go build -o bin/larik-rook ./cmd/larik-rook')
@@ -253,8 +334,16 @@ def main():
         ('anthropic-premature-close', {}, False, 1, 'partial response', 'error'),
         ('responses-success', {}, True, 1, None, 'ok'),
         ('responses-premature-close', {}, False, 1, 'partial response', 'error'),
+        ('subagents-parallel', {}, True, 6, None, 'ok'),
+        ('subagents-tool-denied', {}, True, 6, None, 'ok'),
+        ('subagents-cancel', {}, False, 3, 'context canceled', 'cancelled'),
+        ('subagents-disabled', {}, True, 2, None, 'ok'),
         ('invalid-budget', {'task_timeout_s': -1}, False, 0, 'task_timeout_s', None),
     ]
+    if args.scenarios:
+        selected = set(args.scenarios.split(','))
+        require(selected <= {case[0] for case in cases}, 'unknown scenario selection')
+        cases = [case for case in cases if case[0] in selected]
     results = []
     for scenario, overrides, success, requests, reason, outcome in cases:
         try:

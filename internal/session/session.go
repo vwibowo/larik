@@ -21,17 +21,19 @@ import (
 
 // Meta is the running meter.
 type Meta struct {
-	Turn         int       `json:"turn"`
-	InputTokens  int       `json:"input_tokens"`
-	CachedTokens int       `json:"cached_tokens"`
-	OutputTokens int       `json:"output_tokens"`
-	LastContext  int       `json:"last_context_tokens"`
-	CostUSD      float64   `json:"cost_usd"`
-	CostKnown    bool      `json:"cost_known"`
-	T0           time.Time `json:"t0"`
-	SessionID    string    `json:"session_id"`
-	BashCalls    int       `json:"bash_calls"`
-	Edits        int       `json:"transcript_edits"`
+	Turn             int       `json:"turn"`
+	InputTokens      int       `json:"input_tokens"`
+	CachedTokens     int       `json:"cached_tokens"`
+	OutputTokens     int       `json:"output_tokens"`
+	LastContext      int       `json:"last_context_tokens"`
+	CostUSD          float64   `json:"cost_usd"`
+	CostKnown        bool      `json:"cost_known"`
+	T0               time.Time `json:"t0"`
+	SessionID        string    `json:"session_id"`
+	SubagentCalls    int       `json:"subagent_calls,omitempty"`
+	SubagentRequests int       `json:"subagent_requests,omitempty"`
+	BashCalls        int       `json:"bash_calls"`
+	Edits            int       `json:"transcript_edits"`
 	// EditPending persists Session.EditPending, so a restart still knows the transcript holds an edit the API has
 	// not accepted, and recovery restores the last accepted copy instead of the edit.
 	EditPending bool `json:"edit_pending,omitempty"`

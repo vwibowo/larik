@@ -2,7 +2,8 @@
 
 A Go port of the ideas in [microsoft/FreeHand](https://github.com/microsoft/FreeHand): an agent harness that leaves
 the decisions to the model. One `bash` tool, a ~100-word runtime prompt, a context the model edits itself
-(`transcript.json`), and a meter after every turn. No plan mode, todo tool, sub-agents or approval prompts.
+(`transcript.json`), and a meter after every turn. No plan mode or todo tool. Native API sessions can opt into bounded,
+read-only parallel analysis workers; the coordinator still owns edits and command execution.
 
 > **No sandbox by default.** The model's commands run with your permissions and nothing asks first. An opt-in macOS
 > sandbox and environment filter narrow that (see [Limiting what the model can do](#limiting-what-the-model-can-do-opt-in));
@@ -134,6 +135,55 @@ network transport. Status output Off does not hide the TUI meter. No authenticat
 
 `LARIK_ROOK_HOME` must be set **before launch** (the Storage screen shows the resolved locations); external agents' own
 settings remain owned by those agents. Instruction edits normally affect new sessions, not an existing transcript.
+
+## Read-only parallel subagents (opt-in)
+
+Open **`/config` → Read-only subagents → Parallel read-only subagents → On**, then review and save. It applies to the next
+user task. The main model can then call `subagents` for independent analysis and receive ordered findings before continuing.
+For example:
+
+> Use two read-only subagents: one reviews the implementation and one reviews the tests. Combine their findings before editing.
+
+Workers use **the current running native provider/model**, not a stale saved default. Each gets a separate in-memory
+conversation containing approved startup context and its assigned prompt, not the entire parent transcript or another
+worker's conversation. Include any later task-specific constraints in the assigned prompt. The main agent must verify
+findings and remains solely responsible for edits, shell commands and undo ownership.
+
+| Setting | Default | Limit |
+| --- | --- | --- |
+| `subagents.enabled` | Off | Explicitly enables extra native model requests. |
+| `subagents.max_parallel` | 2 | 1–4 concurrent workers. |
+| `subagents.max_tasks` | 4 | 1–8 workers **total per user task**, shared across all batches. |
+| `subagents.max_turns` | 6 | 1–12 logical model calls per worker; existing retry limits also apply. |
+| `subagents.timeout_s` | 120 | 1–600 seconds per batch, including queued workers, requests and retries. |
+| `subagents.max_output_tokens` | 2000 | 1–8192 tokens per request where supported. ChatGPT plan requests do not accept this cap. |
+
+Workers receive only `read_file`, `list_files`, and literal `search_files` tools scoped to the working folder. They have
+**no bash, edits, deletion, arbitrary network/MCP tools or recursive delegation**. They cannot run builds/tests; ask the main
+agent to execute commands after the analyses finish. Unknown worker tool calls are rejected even if a model requests them.
+Cancellation/deadlines stop and join the workers before the main agent continues; file I/O cancellation is cooperative.
+
+File tools reject absolute/parent paths, symlinks, multiply-linked files, special/binary files and known credential/state
+paths. Additional `sandbox.deny_read` paths are also respected; broader shell read exceptions do not expand worker access.
+Individual UTF-8 files are capped at 512 KiB; reads/listings/searches and returned findings are bounded. Symlinked dependency
+folders or large logs may therefore need a focused excerpt supplied by the main agent. The directory root is pinned using
+`os.Root`; this is a scoped read capability, not a VM or protection against every hostile filesystem/mount arrangement.
+Ordinary source files are not automatically scrubbed: **keep secrets out of them**, since inspected excerpts go to the model.
+
+This feature supports native Responses, Chat Completions and Anthropic Messages adapters. It does **not** start or control
+ACP/Claude Code subagents; those tools own their separate delegation behavior. Only known inference-only `request_extra`
+options are allowed for workers (temperature/top_p/top_k/seed/thinking/reasoning/service_tier); capability/request overrides
+fail closed rather than replacing the restricted tool list. The active endpoint, auth transport protections and reasoning
+settings are preserved. Shared token-refresh lock waits honor cancellation.
+
+Worker usage is added to the parent's token/cost totals without replacing its context-window meter. A configured
+`max_cost_usd` requires known model prices for this feature; it stops further worker calls based on reported/estimated usage,
+not a guaranteed billing ceiling. Concurrent in-flight or failed requests may overshoot or have unknown usage. Parallel work
+can cost more or hit rate limits and is not guaranteed to finish faster.
+
+Bounded worker results are saved in the parent task's output file and returned as JSON with names, status, findings and
+usage. With diagnostics enabled, `timings.json` also identifies workers numerically and records overlapping batch/worker/
+file-read spans without recording their prompts or findings. There are no editable worker transcripts or worker snapshots.
 
 ## Long tasks, progress and diagnostics
 

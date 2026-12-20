@@ -43,6 +43,7 @@ type Config struct {
 	SnapshotTimeoutS     int            `json:"snapshot_timeout_s"`
 	DebugTimings         bool           `json:"debug_timings"`
 	// MCPServers are the person's own: they come from config.json only, never from a repository.
+	Subagents  SubagentSettings    `json:"subagents"`
 	Compaction compaction.Settings `json:"compaction"`
 	// Sandbox and BashEnv are opt-in limits on the model's commands (see package sandbox).
 	Sandbox sandbox.Settings `json:"sandbox"`
@@ -81,6 +82,7 @@ func Default() Config {
 		APIKeyEnv: "OPENAI_API_KEY", Auth: "auto", Stream: true, ReasoningEffort: "high",
 		BashTimeoutS: 120, ToolOutputMaxChars: 40000, StatusLine: true, MaxTurns: 1000, RequestMaxRetries: 4,
 		RequestTimeoutS: 600, StreamIdleTimeoutS: 120, ConnectionMaxRetries: 4, RetryTimeoutS: 120, SnapshotTimeoutS: 30,
+		Subagents: DefaultSubagents(),
 	}
 }
 
@@ -110,7 +112,10 @@ func Load(home string) (Config, error) {
 	if err != nil {
 		return cfg, err
 	}
-	return cfg, ValidatePerformance(cfg)
+	if err = ValidatePerformance(cfg); err != nil {
+		return cfg, err
+	}
+	return cfg, cfg.Subagents.Validate()
 }
 
 // HasOverride reports explicit JSON keys, even when equal to the built-in value.

@@ -466,3 +466,23 @@ func TestPerformanceDeadlinesUseOnOffAndDefaults(t *testing.T) {
 		t.Fatal("diagnostics toggle missing")
 	}
 }
+
+func TestReadOnlySubagentsAreConfigurableAndOffInitially(t *testing.T) {
+	m := testModel(t)
+	choose(t, m, "Read-only subagents")
+	choose(t, m, "Parallel read-only subagents")
+	if !strings.Contains(m.page.help, "no shell") {
+		t.Fatal("worker limits not explained")
+	}
+	choose(t, m, "On")
+	choose(t, m, "Concurrent workers")
+	choose(t, m, "Edit value…")
+	enter(t, m, "3")
+	v, _ := m.draft.Get("subagents.max_parallel")
+	if !config.Equal(v, 3) {
+		t.Fatal("worker parallelism not staged")
+	}
+	if v, _ := m.draft.Get("subagents.enabled"); v != true {
+		t.Fatal("worker On not staged")
+	}
+}
