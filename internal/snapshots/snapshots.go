@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"larik-rook/internal/telemetry"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,6 +55,7 @@ type Result struct {
 type Snapshots struct {
 	gitDir, index, workdir string
 	mu                     sync.Mutex
+	opCtx                  context.Context // protected by mu; shared across an aggregate snapshot operation
 	// Disabled says why undo is unavailable (empty when it works).
 	Disabled  string
 	permanent bool
@@ -83,13 +85,17 @@ func (s *Snapshots) git(args ...string) (string, error) {
 }
 
 func (s *Snapshots) gitIn(dir string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := s.operationBudget()
 	defer cancel()
 	full := append([]string{"-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "--git-dir=" + s.gitDir,
 		"--work-tree=" + s.workdir, "-c", "user.name=larik-rook", "-c", "user.email=larik-rook@localhost",
 		"-c", "commit.gpgsign=false"}, args...)
+	cleanupLocks := s.cancelledGitLocks()
 	c := exec.CommandContext(ctx, "git", full...)
 	c.Dir, c.Env = dir, cleanEnv()
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+	c.WaitDelay = 250 * time.Millisecond
 	var out, errb bytes.Buffer
 	c.Stdout, c.Stderr = &out, &errb
 	err := c.Run()
@@ -98,7 +104,8 @@ func (s *Snapshots) gitIn(dir string, args ...string) (string, error) {
 		return "", errors.New("git is not installed")
 	}
 	if ctx.Err() != nil {
-		return "", fmt.Errorf("snapshot took longer than %s (too many files?)", timeout)
+		cleanupLocks()
+		return "", fmt.Errorf("snapshot cancelled or exceeded its time budget: %w", ctx.Err())
 	}
 	if err != nil {
 		msg := strings.TrimSpace(errb.String())
@@ -130,10 +137,36 @@ func (s *Snapshots) lock() (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		f.Close()
-		return nil, err
+	ctx, cancel := s.operationBudget()
+	defer cancel()
+	done := telemetry.Start(ctx, "snapshot_lock")
+	timer := time.NewTicker(10 * time.Millisecond)
+	defer timer.Stop()
+	for {
+		if e := ctx.Err(); e != nil {
+			f.Close()
+			done(e)
+			return nil, e
+		}
+		e := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if e == nil {
+			done(nil)
+			break
+		}
+		if !errors.Is(e, syscall.EWOULDBLOCK) && !errors.Is(e, syscall.EAGAIN) {
+			f.Close()
+			done(e)
+			return nil, e
+		}
+		select {
+		case <-ctx.Done():
+			f.Close()
+			done(ctx.Err())
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
 	}
+
 	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, nil
 }
 
@@ -165,7 +198,12 @@ func (s *Snapshots) commit(message string) (string, error) {
 
 // borrowObjects reads the project's own objects instead of storing a copy (never written to).
 func (s *Snapshots) borrowObjects() {
-	c := exec.Command("git", "rev-parse", "--git-common-dir")
+	ctx, cancel := s.operationBudget()
+	defer cancel()
+	c := exec.CommandContext(ctx, "git", "rev-parse", "--git-common-dir")
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+	c.WaitDelay = 250 * time.Millisecond
 	c.Dir, c.Env = s.workdir, cleanEnv()
 	out, err := c.Output()
 	if err != nil {
@@ -263,8 +301,21 @@ func (s *Snapshots) releaseTurn() {
 // Checkpoint records the files before a turn and returns the commit ("" when undo is unavailable). On success the
 // workspace's turn lock is held until Finish; on an error it is not held.
 func (s *Snapshots) Checkpoint(label string) (string, error) {
-	s.mu.Lock()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return s.CheckpointContext(ctx, label)
+}
+func (s *Snapshots) CheckpointContext(ctx context.Context, label string) (string, error) {
+	if err := s.lockMu(ctx); err != nil {
+		return "", err
+	}
 	defer s.mu.Unlock()
+	old := s.opCtx
+	s.opCtx = ctx
+	defer func() { s.opCtx = old }()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if s.permanent {
 		return "", nil
 	}
@@ -300,9 +351,22 @@ func (s *Snapshots) Checkpoint(label string) (string, error) {
 
 // Finish records the end of a turn, so undo cannot claim later edits as that turn's work.
 func (s *Snapshots) Finish(commit string) error {
-	s.mu.Lock()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return s.FinishContext(ctx, commit)
+}
+func (s *Snapshots) FinishContext(ctx context.Context, commit string) error {
+	if err := s.lockMu(ctx); err != nil {
+		return err
+	}
 	defer s.mu.Unlock()
+	old := s.opCtx
+	s.opCtx = ctx
+	defer func() { s.opCtx = old }()
 	defer s.releaseTurn()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if commit == "" {
 		return nil
 	}
@@ -608,4 +672,62 @@ func clip(s string, n int) string {
 		return s[:n]
 	}
 	return s
+}
+
+func (s *Snapshots) operationContext() context.Context {
+	if s.opCtx != nil {
+		return s.opCtx
+	}
+	return context.Background()
+}
+func (s *Snapshots) lockMu(ctx context.Context) error {
+	if s.mu.TryLock() {
+		return nil
+	}
+	timer := time.NewTicker(10 * time.Millisecond)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			if s.mu.TryLock() {
+				return nil
+			}
+		}
+	}
+}
+
+// Called while the private repository lock is held. Only remove lockfiles that
+// did not exist before this Git process, after its process group has been reaped.
+// Existing locks and locks in the user's project repository are never touched.
+func (s *Snapshots) cancelledGitLocks() func() {
+	paths := []string{filepath.Join(s.gitDir, "index.lock"), filepath.Join(s.gitDir, "HEAD.lock")}
+	if head, e := os.ReadFile(filepath.Join(s.gitDir, "HEAD")); e == nil {
+		ref := strings.TrimSpace(strings.TrimPrefix(string(head), "ref: "))
+		if strings.HasPrefix(ref, "refs/") {
+			clean := filepath.Clean(ref)
+			if clean == ref && !strings.Contains(clean, "..") {
+				paths = append(paths, filepath.Join(s.gitDir, clean+".lock"))
+			}
+		}
+	}
+	var absent []string
+	for _, p := range paths {
+		if _, e := os.Lstat(p); os.IsNotExist(e) {
+			absent = append(absent, p)
+		}
+	}
+	return func() {
+		for _, p := range absent {
+			_ = os.Remove(p)
+		}
+	}
+}
+
+func (s *Snapshots) operationBudget() (context.Context, context.CancelFunc) {
+	if s.opCtx != nil {
+		return context.WithCancel(s.opCtx)
+	}
+	return context.WithTimeout(context.Background(), timeout)
 }

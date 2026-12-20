@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"larik-rook/internal/telemetry"
 	"strings"
 
 	openai "github.com/openai/openai-go/v4"
@@ -29,7 +30,7 @@ type Responses struct {
 // NewResponses builds a provider for baseURL; token is a bearer token (API key or ChatGPT access token).
 func NewResponses(baseURL, token, model string, extra ...option.RequestOption) *Responses {
 	opts := append([]option.RequestOption{option.WithBaseURL(baseURL), option.WithAPIKey(token),
-		option.WithMaxRetries(0)}, extra...)
+		option.WithMaxRetries(0), option.WithMiddleware(observeHTTP)}, extra...)
 	return &Responses{Client: openai.NewClient(opts...), Model: model}
 }
 
@@ -93,13 +94,17 @@ func (p *Responses) Send(ctx context.Context, req Request, onText func(string)) 
 }
 
 func (p *Responses) send(ctx context.Context, req Request, onText func(string), force bool) (*Response, error) {
+	prepareDone := telemetry.Start(ctx, "request_prepare")
 	b, err := p.body(req)
+	prepareDone(err)
 	if err != nil {
 		return nil, err
 	}
 	opts := []option.RequestOption{option.WithRequestBody("application/json", b)}
 	if p.Token != nil {
+		authDone := telemetry.Start(ctx, "auth")
 		tok, err := p.Token(ctx, force)
+		authDone(err)
 		if err != nil {
 			return nil, err
 		}
@@ -113,6 +118,7 @@ func (p *Responses) send(ctx context.Context, req Request, onText func(string), 
 	defer stream.Close()
 	var final string
 	for stream.Next() {
+		EventActivity(ctx)
 		ev := stream.Current()
 		switch ev.Type {
 		case "response.output_text.delta":
@@ -128,7 +134,7 @@ func (p *Responses) send(ctx context.Context, req Request, onText func(string), 
 	if err := stream.Err(); err != nil {
 		var ae *openai.Error
 		if errors.As(err, &ae) {
-			return nil, &Error{Status: ae.StatusCode, Body: ae.RawJSON()}
+			return nil, &Error{Status: ae.StatusCode, Body: ae.RawJSON(), RetryAfter: retryAfter(ae.Response)}
 		}
 		return nil, err
 	}

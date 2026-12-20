@@ -5,6 +5,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 // Item is one native transcript entry.
@@ -99,8 +100,9 @@ func harnessLine(text string) bool { return len(text) >= 9 && text[:9] == "[harn
 
 // Error is an HTTP-level failure with the body the API returned.
 type Error struct {
-	Status int
-	Body   string
+	Status     int
+	Body       string
+	RetryAfter time.Duration // parsed metadata, never raw headers
 }
 
 func (e *Error) Error() string { return "model API error " + itoa(e.Status) + ": " + e.Body }

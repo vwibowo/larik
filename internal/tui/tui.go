@@ -22,15 +22,23 @@ import (
 
 	"larik-rook/internal/agent"
 	"larik-rook/internal/attach"
+	"larik-rook/internal/catalog"
+	"larik-rook/internal/config"
+	"larik-rook/internal/configui"
 	"larik-rook/internal/provider"
 	"larik-rook/internal/session"
 	"larik-rook/internal/setup"
 	"larik-rook/internal/snapshots"
+	"larik-rook/internal/telemetry"
 )
 
 // Options configures the UI.
 type Options struct {
-	Agent *agent.Agent
+	// Config enables the shared settings editor; nil keeps embedding optional.
+	Config *configui.Options
+	Agent  *agent.Agent
+	// InitialPrompt is sent as the first input when the interface starts.
+	InitialPrompt string
 	// Build resolves "provider/model" (or just a model) for /model; nil disables switching.
 	Build func(spec string) (*setup.Result, error)
 	// APIType of the running provider: switching across API types would break the native transcript.
@@ -128,38 +136,47 @@ type block struct {
 }
 
 type model struct {
-	opt       Options
-	ag        *agent.Agent
-	ta        textarea.Model
-	vp        viewport.Model
-	sp        spinner.Model
-	md        *glamour.TermRenderer
-	width     int
-	height    int
-	blocks    []*block
-	fixed     string // the rendered blocks, joined; rebuilt when they change or the width does
-	dirty     bool
-	running   bool
-	cancel    context.CancelFunc
-	stream    strings.Builder
-	act       string
-	meta      session.Meta
-	ctrlC     time.Time
-	hist      []string
-	pick      *picker         // an open list that replaces the input box
-	perms     []permissionMsg // permission requests waiting for the list
-	permPick  *picker         // the open list is a permission request
-	hi        int             // position in hist while browsing; len(hist) when not
-	sug       *suggest        // completions for "/", "@" and "!" shown above the input
-	sugVal    string          // the input the suggestions were computed for
-	sugOff    string          // the input whose suggestions the person closed with esc
-	idx       []string        // paths under the working folder, for "@" search
-	idxAt     time.Time
-	idxRoot   string
-	bang      bool      // a "!" command is running
-	untrusted bool      // project files were found but not loaded: the footer says so
-	escAt     time.Time // the last esc on an empty input: a second one soon after opens /rewind
-	draft     string    // what was typed before browsing history
+	lastActivity                                       time.Time
+	conf                                               *configui.Model
+	configBase                                         config.Document
+	configRestart                                      bool
+	opt                                                Options
+	ag                                                 *agent.Agent
+	ta                                                 textarea.Model
+	vp                                                 viewport.Model
+	sp                                                 spinner.Model
+	md                                                 *glamour.TermRenderer
+	width                                              int
+	height                                             int
+	blocks                                             []*block
+	fixed                                              string // the rendered blocks, joined; rebuilt when they change or the width does
+	dirty                                              bool
+	running                                            bool
+	cancel                                             context.CancelFunc
+	stream                                             strings.Builder
+	delivery                                           *textDelivery
+	taskStarted, stageStarted                          time.Time
+	timingContext                                      context.Context
+	rendered                                           bool
+	renderedStreamLen, renderedFixedLen, renderedWidth int
+	act                                                string
+	meta                                               session.Meta
+	ctrlC                                              time.Time
+	hist                                               []string
+	pick                                               *picker         // an open list that replaces the input box
+	perms                                              []permissionMsg // permission requests waiting for the list
+	permPick                                           *picker         // the open list is a permission request
+	hi                                                 int             // position in hist while browsing; len(hist) when not
+	sug                                                *suggest        // completions for "/", "@" and "!" shown above the input
+	sugVal                                             string          // the input the suggestions were computed for
+	sugOff                                             string          // the input whose suggestions the person closed with esc
+	idx                                                []string        // paths under the working folder, for "@" search
+	idxAt                                              time.Time
+	idxRoot                                            string
+	bang                                               bool      // a "!" command is running
+	untrusted                                          bool      // project files were found but not loaded: the footer says so
+	escAt                                              time.Time // the last esc on an empty input: a second one soon after opens /rewind
+	draft                                              string    // what was typed before browsing history
 	// send delivers a message to the program from the agent goroutine; tests replace it.
 	send func(tea.Msg)
 	root context.Context
@@ -188,18 +205,41 @@ func newModel(root context.Context, o Options) *model {
 	vp.MouseWheelEnabled = true
 	m := &model{opt: o, ag: o.Agent, ta: ta, vp: vp, sp: spinner.New(spinner.WithSpinner(spinner.MiniDot)),
 		width: 80, height: 24, meta: o.Agent.Sess.Meta, root: root, hist: append([]string(nil), o.History...)}
+	if o.Config != nil {
+		if s, err := config.Read(o.Config.Home); err == nil {
+			m.configBase = s.Document.Clone()
+		}
+	}
 	m.hi = len(m.hist)
 	m.checkTrust()
 	m.resize(80, 24)
 	m.add(kInfo, fmt.Sprintf("larik-rook · %s%s\nenter send · shift+enter newline · / commands · @ files · ! shell · /help",
 		o.Title, map[bool]string{true: " · " + o.Cwd}[o.Cwd != ""]))
 	if o.Safety != "" {
-		m.add(kInfo, "🔒 "+o.Safety)
+		safety := strings.SplitN(o.Safety, "\n", 2)[0]
+		if strings.Contains(o.Safety, "process table") {
+			safety += " · ⚠ secret environment variables may appear in process listings; keep keys in auth.json"
+		}
+		m.add(kInfo, safety)
 	}
 	if o.Startup != "" {
-		m.add(kInfo, "⚠ "+o.Startup)
+		m.add(kInfo, compactBanner(o.Startup, m.width-2))
 	}
 	return m
+}
+
+// compactBanner keeps startup guidance to one readable terminal row. Full details remain available in config and
+// command output, while the banner gives the first actionable safety facts without pushing the prompt off-screen.
+func compactBanner(s string, width int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if width < 1 || lipgloss.Width(s) <= width {
+		return s
+	}
+	runes := []rune(s)
+	for len(runes) > 0 && lipgloss.Width(string(runes))+1 > width {
+		runes = runes[:len(runes)-1]
+	}
+	return strings.TrimRight(string(runes), " .,;·") + "…"
 }
 
 // Run starts the interface and blocks until the user quits.
@@ -209,6 +249,12 @@ func Run(ctx context.Context, o Options) error {
 	m.send = p.Send
 	m.hook()
 	_, err := p.Run()
+	if m.delivery != nil {
+		m.delivery.Close()
+	}
+	if m.conf != nil {
+		m.conf.Shutdown()
+	}
 	if m.cancel != nil {
 		m.cancel()
 	}
@@ -247,14 +293,21 @@ func (m *model) denyPermissions() {
 
 // hook connects agent events to the program.
 func (m *model) hook() {
+	if m.delivery != nil {
+		m.delivery.Close()
+	}
+	m.delivery = newTextDelivery(m.root, func(msg tea.Msg) { m.send(msg) })
+	control := func(msg tea.Msg) { m.delivery.Flush(); m.send(msg) }
 	m.ag.Ev = agent.Events{
-		Text:      func(s string) { m.send(deltaMsg(s)) },
-		ToolStart: func(cmd, desc string) { m.send(toolStartMsg{cmd, desc}) },
-		ToolEnd:   func(r string) { m.send(toolEndMsg(r)) },
-		Notice:    func(t string) { m.send(noticeMsg(t)) },
+		Text:      m.delivery.Write,
+		Stage:     func(s agent.Stage) { control(stageMsg(s)) },
+		Timing:    func(r telemetry.Report) { control(noticeMsg(telemetry.Summary(r))) },
+		ToolStart: func(cmd, desc string) { control(toolStartMsg{cmd, desc}) },
+		ToolEnd:   func(r string) { control(toolEndMsg(r)) },
+		Notice:    func(t string) { control(noticeMsg(t)) },
 		Permission: func(ctx context.Context, desc string) bool {
 			reply := make(chan bool, 1)
-			m.send(permissionMsg{desc, reply})
+			control(permissionMsg{desc, reply})
 			select {
 			case ok := <-reply:
 				return ok
@@ -262,9 +315,9 @@ func (m *model) hook() {
 				return false
 			}
 		},
-		Status: func(string) { m.send(meterMsg(m.ag.Sess.Meta)) }, // called on the agent goroutine
+		Meter: func(meta session.Meta) { m.send(meterMsg(meta)) }, // called on the agent goroutine
 		Retry: func(n int, wait time.Duration, why string) {
-			m.send(retryMsg{n, wait, why})
+			control(retryMsg{n, wait, why})
 		},
 	}
 }
@@ -297,6 +350,19 @@ func (m *model) layout() {
 
 // refresh puts the blocks and the streaming text into the view, following the end unless the person scrolled up.
 func (m *model) refresh() {
+	if m.rendered && !m.dirty && m.renderedStreamLen == m.stream.Len() && m.renderedFixedLen == len(m.fixed) && m.renderedWidth == m.width {
+		return
+	}
+	start := time.Now()
+	defer func() {
+		m.rendered = true
+		m.renderedStreamLen = m.stream.Len()
+		m.renderedFixedLen = len(m.fixed)
+		m.renderedWidth = m.width
+		if m.timingContext != nil {
+			telemetry.Record(m.timingContext, "ui_refresh", start, time.Since(start), len(m.fixed)+m.stream.Len(), nil)
+		}
+	}()
 	if m.dirty {
 		parts := make([]string, 0, len(m.blocks))
 		for _, b := range m.blocks {
@@ -370,7 +436,13 @@ func (m *model) Init() tea.Cmd {
 	if m.opt.ShowHistory {
 		m.replay()
 	}
-	return tea.Batch(textarea.Blink, m.sp.Tick)
+	var first tea.Cmd
+	if strings.TrimSpace(m.opt.InitialPrompt) != "" {
+		m.ta.SetValue(m.opt.InitialPrompt)
+		m.opt.InitialPrompt = ""
+		first = m.submit()
+	}
+	return tea.Batch(textarea.Blink, m.sp.Tick, first)
 }
 
 // replay adds the end of the conversation so a continued session shows where it left off.
@@ -409,6 +481,20 @@ func (m *model) replay() {
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.conf != nil {
+		if size, ok := msg.(tea.WindowSizeMsg); ok {
+			m.resize(size.Width, size.Height)
+		}
+		_, cmd := m.conf.Update(msg)
+		if m.conf.Closed() {
+			m.conf.Close()
+			m.conf = nil
+			m.checkTrust()
+			m.refresh()
+			return m, tea.Batch(cmd, m.ta.Focus())
+		}
+		return m, cmd
+	}
 	cmd := m.update(msg)
 	m.suggest()
 	m.layout() // the input may have grown or shrunk, and content may have changed
@@ -424,7 +510,21 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		var c tea.Cmd
 		m.sp, c = m.sp.Update(msg)
 		return c
+	case stageMsg:
+		if !m.running || (!m.taskStarted.IsZero() && msg.TaskStarted.Before(m.taskStarted)) {
+			return nil
+		}
+		if msg.Trace != nil {
+			telemetry.Record(msg.Trace, "ui_lag", msg.Started, time.Since(msg.Started), 0, nil)
+		}
+		m.lastActivity = time.Now()
+		m.taskStarted = msg.TaskStarted
+		m.stageStarted = msg.Started
+		m.timingContext = msg.Trace
+		m.act = stageLabel(msg.Name)
+		return nil
 	case deltaMsg:
+		m.lastActivity = time.Now()
 		m.stream.WriteString(string(msg))
 		return nil
 	case toolStartMsg:
@@ -433,6 +533,8 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		m.add(kTool, msg.desc).extra = msg.cmd
 		return nil
 	case toolEndMsg:
+		m.act = "waiting for provider"
+		m.stageStarted = time.Now()
 		m.add(kOutput, string(msg))
 		return nil
 	case noticeMsg:
@@ -459,6 +561,8 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 			clipText(msg.out, 4000))
 		return nil
 	case doneMsg:
+		m.timingContext = nil
+		m.meta = m.ag.Sess.Meta
 		m.running, m.act, m.cancel = false, "", nil
 		m.denyPermissions()
 		m.flush()
@@ -478,11 +582,14 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		return m.ta.Focus()
 	case tea.PasteMsg:
 		m.refocus()
-		if m.pick == nil {
-			if p, ok := pastedImage(msg.Content, m.cwd()); ok {
-				m.ta.InsertString(attach.Quote(p) + " ") // a dropped image file becomes an attachment
-				return nil
-			}
+		if m.pick != nil {
+			m.pick.filter += msg.Content
+			m.pick.sel = 0
+			return nil
+		}
+		if p, ok := pastedImage(msg.Content, m.cwd()); ok {
+			m.ta.InsertString(attach.Quote(p) + " ")
+			return nil
 		}
 	case tea.KeyPressMsg:
 		blink := m.refocus()
@@ -584,10 +691,14 @@ func (m *model) browse(d int) bool {
 
 func (m *model) submit() tea.Cmd {
 	text := strings.TrimSpace(m.ta.Value())
-	m.ta.Reset()
 	if text == "" {
 		return nil
 	}
+	if m.running && (m.bang || strings.HasPrefix(text, "/")) {
+		m.add(kInfo, "wait until the current task finishes, then press Enter to send this message")
+		return nil
+	}
+	m.ta.Reset()
 	if len(m.hist) == 0 || m.hist[len(m.hist)-1] != text {
 		m.hist = append(m.hist, text)
 		if m.opt.SaveHistory != nil {
@@ -601,10 +712,6 @@ func (m *model) submit() tea.Cmd {
 	}
 	if strings.HasPrefix(text, "!") {
 		return m.shell(strings.TrimSpace(text[1:]))
-	}
-	if m.running && strings.HasPrefix(text, "/") {
-		m.add(kInfo, "commands wait until the turn ends (ctrl+c interrupts it)")
-		return nil
 	}
 	if m.running {
 		m.ag.Steer(text) // delivered before the model's next call
@@ -623,9 +730,16 @@ func (m *model) submit() tea.Cmd {
 func (m *model) start(text string) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.root)
 	m.cancel, m.running, m.act = cancel, true, ""
+	m.taskStarted = time.Now()
+	m.stageStarted = m.taskStarted
+	m.lastActivity = m.taskStarted
+	m.timingContext = nil
 	ag, send := m.ag, m.send
 	go func() {
 		_, err := ag.Submit(ctx, text)
+		if m.delivery != nil {
+			m.delivery.Flush()
+		}
 		send(doneMsg{err})
 	}()
 	return nil
@@ -638,6 +752,52 @@ func (m *model) command(text string) tea.Cmd {
 	switch f[0] {
 	case "/quit", "/exit":
 		return tea.Quit
+	case "/config":
+		if m.running {
+			return say("Wait for the current task to finish, or press Ctrl+C to stop it.")
+		}
+		if m.opt.Config == nil {
+			return say("Configuration is not available in this embedding.")
+		}
+		opt := *m.opt.Config
+		opt.LaunchDocument = m.configBase.Clone()
+		runtimeCfg := m.ag.Cfg
+		if m.ag.Sess.Info.Provider != "" {
+			runtimeCfg.Provider = m.ag.Sess.Info.Provider
+		}
+		if m.ag.Sess.Info.Model != "" {
+			runtimeCfg.Model = m.ag.Sess.Info.Model
+		}
+		runtimeCfg.APIType = m.opt.APIType
+		if target, err := catalog.Resolve(runtimeCfg.Provider, runtimeCfg.Model); err == nil {
+			if !runtimeCfg.HasOverride("api_base") && runtimeCfg.APIBase == config.Default().APIBase {
+				runtimeCfg.APIBase = target.BaseURL
+			}
+			if !runtimeCfg.HasOverride("api_key_env") && runtimeCfg.APIKeyEnv == config.Default().APIKeyEnv {
+				runtimeCfg.APIKeyEnv = target.KeyEnv
+			}
+		}
+		opt.Runtime = &runtimeCfg
+		saved := opt.OnSave
+		opt.OnSave = func(d config.Document) {
+			if saved != nil {
+				saved(d)
+			}
+			m.configRestart = config.NeedsRestart(m.configBase, d)
+			if next, e := config.NextTaskConfig(runtimeCfg, d); e == nil {
+				runtimeCfg = next
+			}
+			runtimeCfg.BashTimeoutS = m.ag.Cfg.BashTimeoutS
+			runtimeCfg.ToolOutputMaxChars = m.ag.Cfg.ToolOutputMaxChars
+			runtimeCfg.StatusLine = m.ag.Cfg.StatusLine
+			runtimeCfg.RequestMaxRetries = m.ag.Cfg.RequestMaxRetries
+			runtimeCfg.MaxTurns = m.ag.Cfg.MaxTurns
+			runtimeCfg.MaxCostUSD = m.ag.Cfg.MaxCostUSD
+			runtimeCfg.Compaction = m.ag.Cfg.Compaction
+		}
+		m.conf = configui.New(opt)
+		m.conf.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+		return m.conf.Init()
 	case "/help":
 		var sb strings.Builder
 		for _, c := range commands {
@@ -674,6 +834,13 @@ func (m *model) command(text string) tea.Cmd {
 		}
 		m.ag.Switch(r.Provider, r.Prices, win)
 		m.ag.Vision = r.Vision
+		if m.opt.Config != nil {
+			if m.opt.Config.Sources == nil {
+				m.opt.Config.Sources = map[string]string{}
+			}
+			m.opt.Config.Sources["provider"] = "session /model switch"
+			m.opt.Config.Sources["model"] = "session /model switch"
+		}
 		m.opt.Title = r.Target.ProviderID + "/" + r.Target.Model.ID
 		// Lists and -c go by what the session last used, so record the switch now rather than at the next turn.
 		m.ag.Sess.Info.Provider, m.ag.Sess.Info.Model = r.Target.ProviderID, r.Target.Model.ID
@@ -778,6 +945,13 @@ func (m *model) provider(args []string) tea.Cmd {
 		m.add(kError, err.Error())
 		return nil
 	}
+	if m.opt.Config != nil {
+		if m.opt.Config.Sources == nil {
+			m.opt.Config.Sources = map[string]string{}
+		}
+		m.opt.Config.Sources["provider"] = "session /provider switch"
+		m.opt.Config.Sources["model"] = "session /provider switch"
+	}
 	m.opt.APIType = string(r.Target.APIType)
 	m.opt.Title = r.Target.ProviderID + "/" + r.Target.Model.ID
 	m.meta = m.ag.Sess.Meta
@@ -875,13 +1049,22 @@ func ago(t time.Time) string {
 // ---- view ------------------------------------------------------------------------------------------------- //
 
 func (m *model) View() tea.View {
+	if m.conf != nil {
+		return m.conf.View()
+	}
 	act := ""
 	if m.running {
 		a := m.act
 		if a == "" {
 			a = "thinking…"
 		}
-		act = m.sp.View() + " " + dim.Render(a+"  (ctrl+c to interrupt)")
+		if !m.stageStarted.IsZero() {
+			a += " · " + elapsed(time.Since(m.stageStarted))
+		}
+		if !m.lastActivity.IsZero() && time.Since(m.lastActivity) > 5*time.Second {
+			a += " · quiet " + elapsed(time.Since(m.lastActivity))
+		}
+		act = lipgloss.NewStyle().MaxWidth(m.width).Render(m.sp.View() + " " + dim.Render(a+"  (ctrl+c to interrupt)"))
 	} else if time.Since(m.escAt) < 1500*time.Millisecond {
 		act = dim.Render("esc again to go back to an earlier message")
 	} else if !m.vp.AtBottom() {
@@ -913,10 +1096,17 @@ func (m *model) meter() string {
 	if m.ag.Prices != nil || m.meta.CostUSD > 0 { // a provider that prices its own calls (Claude Code) has no price table
 		parts = append(parts, fmt.Sprintf("$%.2f", m.meta.CostUSD))
 	}
-	parts = append(parts, fmt.Sprintf("%.1fm", time.Since(m.meta.T0).Minutes()))
+	if m.running && !m.taskStarted.IsZero() {
+		parts = append(parts, "task "+elapsed(time.Since(m.taskStarted)))
+	} else {
+		parts = append(parts, fmt.Sprintf("session %.1fm", time.Since(m.meta.T0).Minutes()))
+	}
+	if m.configRestart {
+		parts = append(parts, "settings saved · restart required")
+	}
 	line := dim.Render(strings.Join(parts, " · "))
 	if m.untrusted {
-		line += warnSty.Render("  ⚠ project AGENTS.md/skills not loaded · /trust")
+		line = warnSty.Render("⚠ Project instructions off · /trust") + "  " + line
 	}
 	return lipgloss.NewStyle().MaxWidth(m.width).Render(line)
 }

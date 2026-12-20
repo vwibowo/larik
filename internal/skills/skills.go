@@ -104,7 +104,11 @@ func header(path string) (name, desc string) {
 	defer f.Close()
 	buf := make([]byte, maxFile)
 	n, _ := f.Read(buf)
-	lines := strings.Split(strings.ReplaceAll(string(buf[:n]), "\r\n", "\n"), "\n")
+	return parseHeader(buf[:n])
+}
+
+func parseHeader(content []byte) (string, string) {
+	lines := strings.Split(strings.ReplaceAll(string(content), "\r\n", "\n"), "\n")
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
 		return "", firstParagraph(lines)
 	}
@@ -157,4 +161,22 @@ func Note(list []Skill) string {
 	}
 	b.WriteString("</skills>")
 	return b.String()
+}
+
+// ValidateContent checks editable skill metadata without executing instructions.
+func ValidateContent(folder string, content []byte) error {
+	if len(content) > maxFile {
+		return fmt.Errorf("Skill files must fit within %d bytes", maxFile)
+	}
+	name, desc := parseHeader(content)
+	if name == "" {
+		name = folder
+	}
+	if !validName.MatchString(name) {
+		return fmt.Errorf("Skill name must use lowercase letters, digits, hyphens or underscores (1–64 characters)")
+	}
+	if desc == "" {
+		return fmt.Errorf("Add a description explaining when this skill should be used")
+	}
+	return nil
 }

@@ -88,6 +88,29 @@ func waitFor[T any](t *testing.T, ch chan tea.Msg) T {
 	}
 }
 
+func TestInitialPromptStartsTurn(t *testing.T) {
+	m, ch, pr := newTestModel(t)
+	m.opt.InitialPrompt = "explain this project"
+	m.Init()
+	defer func() {
+		close(pr.release)
+		m.Update(waitFor[doneMsg](t, ch))
+	}()
+	if !m.running || m.ta.Value() != "" {
+		t.Fatal("initial prompt should start a turn and leave the input ready for another message")
+	}
+	if len(m.hist) != 1 || m.hist[0] != "explain this project" {
+		t.Fatalf("initial prompt missing from input history: %v", m.hist)
+	}
+	last := m.blocks[len(m.blocks)-1]
+	if last.k != kUser || last.text != "explain this project" {
+		t.Fatalf("initial prompt missing from conversation: %+v", last)
+	}
+	if m.opt.InitialPrompt != "" {
+		t.Fatal("initial prompt should be consumed once")
+	}
+}
+
 func TestSubmitStreamsAndFinishes(t *testing.T) {
 	m, ch, pr := newTestModel(t)
 	typeEnter(m, "hi")

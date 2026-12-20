@@ -18,6 +18,7 @@ import (
 	"larik-rook/internal/provider"
 	"larik-rook/internal/sandbox"
 	"larik-rook/internal/session"
+	"larik-rook/internal/telemetry"
 )
 
 // Prices are USD per million tokens.
@@ -25,9 +26,12 @@ type Prices struct{ In, Cached, Out float64 }
 
 // Events lets a UI watch the loop. Any field may be nil.
 type Events struct {
+	Stage      func(Stage)
+	Timing     func(telemetry.Report)
 	Text       func(string)
 	ToolStart  func(cmd, description string)
 	ToolEnd    func(result string)
+	Meter      func(session.Meta) // always emitted, independent of status_line
 	Status     func(line string)
 	Transcript func(note string)
 	Retry      func(attempt int, wait time.Duration, why string)
@@ -38,8 +42,8 @@ type Events struct {
 
 // Snapshotter records the files around a turn so it can be undone.
 type Snapshotter interface {
-	Checkpoint(label string) (string, error)
-	Finish(commit string) error
+	CheckpointContext(ctx context.Context, label string) (string, error)
+	FinishContext(ctx context.Context, commit string) error
 }
 
 // Agent runs turns against one provider.
@@ -65,8 +69,12 @@ type Agent struct {
 	// Vision: the model takes images. Without it, an @image reference stays a path in the text.
 	Vision bool
 	// Confine limits the model's commands (nil: they run with the person's full permissions).
-	Confine *sandbox.Confinement
-	gate    chan struct{} // closed once the turn's checkpoint is taken; commands wait for it
+	Confine                              *sandbox.Confinement
+	callSeq                              int
+	failedCompactSize, failedCompactTurn int
+	taskStarted                          time.Time
+	taskContext                          context.Context
+	gate                                 chan struct{} // closed once the turn's checkpoint is taken; commands wait for it
 }
 
 // New builds an agent with the bash tool.
@@ -97,19 +105,34 @@ func (a *Agent) wire() {
 	if !ok {
 		return
 	}
+	a.mu.Lock()
+	taskStarted, taskCtx := a.taskStarted, a.taskContext
+	a.mu.Unlock()
+	emit := func(name string) {
+		if a.Ev.Stage != nil {
+			a.Ev.Stage(Stage{Name: name, TaskStarted: taskStarted, Started: time.Now(), Trace: taskCtx})
+		}
+	}
 	o.SetObserver(provider.Observer{
 		ToolStart: func(cmd, desc string) {
+			emit("running_command")
 			if a.Ev.ToolStart != nil {
 				a.Ev.ToolStart(cmd, desc)
 			}
 		},
 		ToolEnd: func(res string) {
+			emit("waiting_provider")
 			if a.Ev.ToolEnd != nil {
 				a.Ev.ToolEnd(res)
 			}
 		},
 		Ask: func(ctx context.Context, desc string) bool {
-			return a.Ev.Permission != nil && a.Ev.Permission(ctx, desc)
+			emit("awaiting_permission")
+			done := telemetry.Start(ctx, "permission")
+			allowed := a.Ev.Permission != nil && a.Ev.Permission(ctx, desc)
+			done(ctx.Err())
+			emit("waiting_provider")
+			return allowed
 		},
 		Notice: a.notice,
 	})
@@ -140,36 +163,57 @@ func (a *Agent) StatusLine() string {
 	if a.Cfg.ContextWindow != nil {
 		win = fmt.Sprintf(" / %s", comma(*a.Cfg.ContextWindow))
 	}
-	return fmt.Sprintf("[harness] turn %d | context %s%s tokens | total in %s (cached %s) out %s%s | %.1f min elapsed",
+	return fmt.Sprintf("[harness] turn %d | context %s%s tokens | total in %s (cached %s) out %s%s | %.1f min session elapsed",
 		m.Turn, comma(m.LastContext), win, comma(m.InputTokens), comma(m.CachedTokens), comma(m.OutputTokens), cost,
 		time.Since(m.T0).Minutes())
 }
 
 // Submit appends the user's message and runs turns until the model replies without a tool call.
 // It returns the final reply.
-func (a *Agent) Submit(ctx context.Context, text string) (string, error) {
+func (a *Agent) Submit(ctx context.Context, text string) (reply string, err error) {
+	if err = ctx.Err(); err != nil {
+		return "", err
+	}
+	ctx, taskDone := a.beginTask(ctx)
+	a.mu.Lock()
+	a.taskContext = ctx
+	a.mu.Unlock()
+	defer func() { taskDone(err); a.mu.Lock(); a.taskContext = nil; a.mu.Unlock() }()
+	a.stage("starting", 0)
 	a.wire()
 	if a.Sess.Info.Title == "" {
 		a.Sess.Info.Title = clip(strings.Join(strings.Fields(text), " "), 80)
 	}
 	if a.Snap != nil {
+		a.stage("preparing_undo", 0)
 		// The checkpoint runs while the model is first called, so it does not hold the model up; the first
 		// command waits for it, so it can never run before the files are recorded.
 		gate, commit := make(chan struct{}), ""
+		budget := a.Cfg.SnapshotTimeoutS
+		if budget <= 0 {
+			budget = 30
+		}
+		checkpointCtx, stopCheckpoint := context.WithTimeout(ctx, time.Duration(budget)*time.Second)
 		var cerr error
 		a.gate = gate
 		go func() {
-			commit, cerr = a.Snap.Checkpoint(text)
+			done := telemetry.Start(checkpointCtx, "snapshot_prepare")
+			commit, cerr = a.Snap.CheckpointContext(checkpointCtx, text)
+			done(cerr)
 			close(gate)
 		}()
 		defer func() {
+			stopCheckpoint()
+			a.stage("finalizing_undo", 0)
 			<-gate
 			if cerr != nil {
 				a.notice("undo is not available for this turn: " + cerr.Error())
 				return
 			}
 			// Also after an interrupt or an error: the turn's edits are still the turn's.
-			if err := a.Snap.Finish(commit); err != nil {
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(budget)*time.Second)
+			defer cancel()
+			if err := a.timed(cleanupCtx, "snapshot_finish", func() error { return a.Snap.FinishContext(cleanupCtx, commit) }); err != nil {
 				a.notice("undo may not restore this turn: its end could not be recorded: " + err.Error())
 			}
 		}()
@@ -210,7 +254,7 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 			return "", err
 		}
 		if !a.delegating() { // a delegated agent keeps its own history: an edited transcript.json would not reach it
-			if ok, note := a.Sess.AdoptEdit(); note != "" {
+			if ok, note := a.checkEdits(ctx); note != "" {
 				a.notes = append(a.notes, note)
 				_ = ok
 			}
@@ -231,20 +275,24 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 				return "", err
 			} // a failed compaction is told and the call goes on with the context as it is
 		}
+		ctx = telemetry.Scope(ctx, a.Sess.Meta.Turn, 0)
 		req := provider.Request{Instructions: a.Prompt, Items: a.Sess.Items, Tools: []provider.Tool{a.tool},
 			SessionID: a.Sess.Meta.SessionID}
 		if a.delegating() {
 			req.Tools = nil
 			// The agent edits files on its own: the undo checkpoint must exist before it starts.
-			if g := a.gate; g != nil {
-				select {
-				case <-g:
-				case <-ctx.Done():
-					return "", ctx.Err()
-				}
+			if err := a.waitSnapshot(ctx); err != nil {
+				return "", err
 			}
 		}
-		resp, err := a.call(ctx, req, a.Ev.Text)
+		onText := a.Ev.Text
+		if !a.Cfg.Stream {
+			onText = nil
+		}
+		resp, err := a.call(ctx, req, onText)
+		if err == nil && !a.Cfg.Stream && a.Ev.Text != nil && resp.Reply != "" {
+			a.Ev.Text(resp.Reply)
+		}
 		if err != nil {
 			var pe *provider.Error
 			// A 400 after a model edit means the edit was invalid: restore the last accepted transcript.
@@ -266,11 +314,11 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 			if IsContextFull(err) {
 				return "", fmt.Errorf("%w (last request: %s tokens)", ErrContextFull, comma(a.Sess.Meta.LastContext))
 			}
-			return "", errors.New(a.FailureText(err))
+			return "", &explainedError{message: a.FailureText(err), cause: err}
 		}
 		if resp.Refusal != "" && len(resp.Calls) == 0 {
 			a.Sess.Items = append(a.Sess.Items, resp.Items...)
-			_ = a.Sess.Save()
+			_ = a.timed(ctx, "transcript_save", a.Sess.Save)
 			return "", fmt.Errorf("the model refused: %s", resp.Refusal)
 		}
 		if len(resp.Calls) == 0 && strings.TrimSpace(resp.Reply) == "" && !resp.Incomplete {
@@ -301,11 +349,11 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 			a.Sess.Items = append(a.Sess.Items, a.Prov.ToolResult(c.ID, result))
 		}
 		if err := ctx.Err(); err != nil {
-			_ = a.Sess.Save()
+			_ = a.timed(ctx, "transcript_save", a.Sess.Save)
 			return "", err
 		}
 		if !a.delegating() {
-			if ok, note := a.Sess.AdoptEdit(); ok { // edited through bash during this turn
+			if ok, note := a.checkEdits(ctx); ok { // edited through bash during this turn
 				a.notes = append(a.notes, note)
 			}
 		}
@@ -319,10 +367,14 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 				a.Ev.Status(a.StatusLine())
 			}
 		}
-		if err := a.Sess.Save(); err != nil {
+		if a.Ev.Meter != nil {
+			a.Ev.Meter(a.Sess.Meta)
+		}
+		a.stage("saving", 0)
+		if err := a.timed(ctx, "transcript_save", a.Sess.Save); err != nil {
 			return "", err
 		}
-		if err := a.Sess.MarkGood(); err != nil {
+		if err := a.timed(ctx, "recovery_copy", a.Sess.MarkGood); err != nil {
 			a.notice("could not record the recovery copy of the transcript: " + err.Error())
 		}
 		if len(resp.Calls) == 0 && !resp.Incomplete {
@@ -355,22 +407,22 @@ func (a *Agent) runCall(ctx context.Context, k int, c provider.Call) string {
 	if timeout < 1 || timeout > 86400 {
 		return fmt.Sprintf("bash: timeout_s must be between 1 and 86400 seconds, got %d; the command was not run", timeout)
 	}
-	if g := a.gate; g != nil {
-		select {
-		case <-g:
-		case <-ctx.Done():
-			return "[interrupted]"
-		}
+	if err := a.waitSnapshot(ctx); err != nil {
+		return "[interrupted]"
 	}
 	if a.Ev.ToolStart != nil {
 		a.Ev.ToolStart(args.Command, args.Description)
 	}
+	a.stage("running_command", 0)
+	toolDone := telemetry.Start(ctx, "tool")
 	a.Sess.Meta.BashCalls++
 	out, err := runBash(ctx, a.Confine, a.Sess.Dir, args.Command, a.Cfg.Workdir, a.Sess.OutPath(k), time.Duration(timeout)*time.Second,
 		a.Cfg.ToolOutputMaxChars)
 	if err != nil {
 		out = fmt.Sprintf("bash: the tool call failed (%v)", err)
 	}
+	toolDone(err)
+	a.stage("waiting_provider", 0)
 	if a.Ev.ToolEnd != nil {
 		a.Ev.ToolEnd(out)
 	}
@@ -438,13 +490,29 @@ func (a *Agent) overThreshold() bool {
 
 // compact replaces the older part of the transcript with a summary the model writes. It reports whether it did.
 // On failure the transcript is left exactly as it was and the person is told why.
-func (a *Agent) compact(ctx context.Context, reason string) (bool, error) {
+func (a *Agent) compact(ctx context.Context, reason string) (changed bool, err error) {
+	ctx = context.WithValue(ctx, callPurposeKey{}, "compaction")
+	size := compaction.Estimate(a.Sess.Items)
+	if reason == "threshold" && a.failedCompactSize > 0 && a.Sess.Meta.Turn-a.failedCompactTurn < 3 && size < a.failedCompactSize+max(4096, a.failedCompactSize/10) {
+		return false, nil
+	}
+	a.stage("compacting", 0)
+	done := telemetry.Start(ctx, "compaction")
+	defer func() {
+		done(err)
+		if err != nil && reason == "threshold" {
+			a.failedCompactSize = size
+			a.failedCompactTurn = a.Sess.Meta.Turn
+		} else if changed {
+			a.failedCompactSize = 0
+		}
+	}()
 	set := a.Cfg.Compaction.Fill()
 	plan := compaction.Prepare(a.Prov, a.Sess.Items, set.KeepRecentTokens)
 	if plan == nil {
 		// Nowhere to cut (one message and one huge result, say): what can still be done is to cut down the
 		// oversized texts themselves.
-		return a.shrink(reason), nil
+		return a.shrink(ctx, reason), nil
 	}
 	budget := 400_000 // characters; with a known window, what fits after the reply and the instructions
 	if w := a.Cfg.ContextWindow; w != nil && *w > 0 {
@@ -485,7 +553,7 @@ func (a *Agent) compact(ctx context.Context, reason string) (bool, error) {
 	}
 	a.Sess.Items = repl
 	a.Sess.Meta.LastContext = compaction.Estimate(repl) // until the next request reports the real size
-	if err := a.Sess.Save(); err != nil {
+	if err := a.timed(ctx, "transcript_save", a.Sess.Save); err != nil {
 		return false, err
 	}
 	a.notice(fmt.Sprintf("context compacted: about %s → %s tokens", comma(before), comma(a.Sess.Meta.LastContext)))
@@ -529,7 +597,7 @@ func (a *Agent) userItem(text string) provider.Item {
 
 // shrink cuts oversized texts out of the transcript when there is no point to summarize at. It reports whether it
 // changed anything; the person is told either way.
-func (a *Agent) shrink(reason string) bool {
+func (a *Agent) shrink(ctx context.Context, reason string) bool {
 	w := 0
 	if a.Cfg.ContextWindow != nil {
 		w = *a.Cfg.ContextWindow
@@ -542,7 +610,7 @@ func (a *Agent) shrink(reason string) bool {
 	}
 	a.Sess.Items = items
 	a.Sess.Meta.LastContext = compaction.Estimate(items)
-	if err := a.Sess.Save(); err != nil {
+	if err := a.timed(ctx, "transcript_save", a.Sess.Save); err != nil {
 		return false
 	}
 	a.notice(fmt.Sprintf("context shortened (%s): %d oversized text(s) cut, about %s → %s tokens; the full texts are in outputs/",

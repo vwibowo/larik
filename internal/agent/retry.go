@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"larik-rook/internal/provider"
+	"larik-rook/internal/telemetry"
 )
 
 // Codes that retrying cannot fix (sign-in errors-and-recovery, plus quota exhaustion).
@@ -122,37 +123,93 @@ func refusedHere(err error) bool {
 		strings.Contains(s, "localhost") || strings.Contains(s, "[::1]"))
 }
 
-// call sends one request, retrying transient failures. Status errors get cfg.RequestMaxRetries tries; connection
-// failures retry until the context is cancelled, since a lost network usually comes back.
+// call owns finite retry counts plus an elapsed retry budget. A partial response
+// or delegated prompt is never replayed automatically: it may have side effects.
 func (a *Agent) call(ctx context.Context, req provider.Request, onText func(string)) (*provider.Response, error) {
+	a.callSeq++
+	ctx = telemetry.Call(ctx, a.callSeq)
 	statusTries, connTries := 0, 0
+	var retryDeadline time.Time
 	for attempt := 0; ; attempt++ {
-		resp, err := a.Prov.Send(ctx, req, onText)
+		if e := ctx.Err(); e != nil {
+			return nil, e
+		}
+		if !retryDeadline.IsZero() && !time.Now().Before(retryDeadline) {
+			return nil, ErrRetryBudget
+		}
+		parent := ctx
+		stopBudget := func() {}
+		if !retryDeadline.IsZero() {
+			parent, stopBudget = context.WithDeadlineCause(ctx, retryDeadline, ErrRetryBudget)
+		}
+		attemptCtx := telemetry.Scope(parent, a.Sess.Meta.Turn, attempt+1)
+		attemptCtx, stop, _, textActivity := a.attemptContext(attemptCtx)
+		a.callStage(ctx, "waiting_provider", attempt+1)
+		finish := telemetry.Start(attemptCtx, "provider_attempt")
+		var textSeen bool
+		resp, err := a.Prov.Send(attemptCtx, req, func(s string) {
+			if s != "" {
+				textActivity()
+				if !textSeen {
+					a.callStage(ctx, "receiving_response", attempt+1)
+				}
+				textSeen = true
+			}
+			if onText != nil {
+				onText(s)
+			}
+		})
+		if attemptCtx.Err() != nil {
+			err = context.Cause(attemptCtx)
+		}
+		finish(err)
+		stop()
+		stopBudget()
 		if err == nil {
 			return resp, nil
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		var pe *provider.Error
-		isStatus := errors.As(err, &pe)
-		if !retryable(err) {
+		if errors.Is(err, ErrRequestTimeout) || errors.Is(err, ErrStreamIdle) || errors.Is(err, ErrRetryBudget) {
 			return nil, err
 		}
-		if isStatus {
-			if statusTries++; statusTries > a.Cfg.RequestMaxRetries {
+		if a.delegating() || !retryable(err) {
+			return nil, err
+		}
+		if textSeen {
+			return nil, fmt.Errorf("%w: %w", ErrPartialResponse, err)
+		}
+		var pe *provider.Error
+		if errors.As(err, &pe) {
+			statusTries++
+			if statusTries > a.Cfg.RequestMaxRetries {
 				return nil, err
 			}
 		} else {
-			if connTries++; refusedHere(err) && connTries >= 3 {
+			connTries++
+			if connTries > a.Cfg.ConnectionMaxRetries || (refusedHere(err) && connTries >= 3) {
 				return nil, err
 			}
 		}
+		if retryDeadline.IsZero() && a.Cfg.RetryTimeoutS > 0 {
+			retryDeadline = time.Now().Add(time.Duration(a.Cfg.RetryTimeoutS) * time.Second)
+		}
 		wait := delay(attempt)
+		if pe != nil && pe.RetryAfter > wait {
+			wait = pe.RetryAfter
+		}
+		if !retryDeadline.IsZero() && time.Now().Add(wait).After(retryDeadline) {
+			return nil, ErrRetryBudget
+		}
+		a.callStage(ctx, "retrying", attempt+1)
 		if a.Ev.Retry != nil {
 			a.Ev.Retry(attempt+1, wait, a.FailureText(err))
 		}
-		if err := a.sleep(ctx, wait); err != nil {
+		waitDone := telemetry.Start(telemetry.Scope(ctx, a.Sess.Meta.Turn, attempt+1), "retry_wait")
+		err = a.sleep(ctx, wait)
+		waitDone(err)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -174,6 +231,15 @@ func (a *Agent) sleep(ctx context.Context, d time.Duration) error {
 
 // FailureText explains a failure in words, with what to do about it.
 func (a *Agent) FailureText(err error) string {
+	for _, budget := range []error{ErrPartialResponse, ErrRetryBudget, ErrRequestTimeout, ErrStreamIdle} {
+		if errors.Is(err, budget) {
+			return budget.Error()
+		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "task deadline exceeded; increase task_timeout_s for an intentionally long task"
+	}
+
 	var pe *provider.Error
 	if !errors.As(err, &pe) {
 		s := err.Error()

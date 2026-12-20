@@ -31,6 +31,7 @@ import (
 	"larik-rook/internal/setup"
 	"larik-rook/internal/skills"
 	"larik-rook/internal/snapshots"
+	"larik-rook/internal/telemetry"
 	"larik-rook/internal/tui"
 )
 
@@ -41,10 +42,13 @@ func main() {
 	provFlag := flag.String("provider", "", "provider id: a catalog provider, or the agents agy and claude-code (see `larik-rook providers`)")
 	modelFlag := flag.String("model", "", "model id")
 	prompt := flag.String("p", "", "run headless: activity on stderr, final reply on stdout")
+	initialPrompt := flag.String("prompt", "", "open the TUI and send this as the first message")
 	cont := flag.Bool("c", false, "continue the last session in this directory")
 	flag.Parse()
 	var err error
 	switch flag.Arg(0) {
+	case "config":
+		err = configCmd()
 	case "login":
 		err = login(flag.Args()[1:])
 	case "mcp":
@@ -64,7 +68,11 @@ func main() {
 	case "logout":
 		err = logout()
 	default:
-		err = run(*prompt, *cont, *provFlag, *modelFlag)
+		if *prompt != "" && *initialPrompt != "" {
+			err = fmt.Errorf("use --prompt for the TUI or -p for headless mode, not both")
+		} else {
+			err = run(*prompt, *cont, *provFlag, *modelFlag, *initialPrompt)
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "larik-rook:", err)
@@ -72,11 +80,21 @@ func main() {
 	}
 }
 
-func run(prompt string, cont bool, prov, model string) error {
+func run(prompt string, cont bool, prov, model, initialPrompt string) error {
+	sources := map[string]string{}
+	if prov != "" {
+		sources["provider"] = "CLI --provider"
+	}
+	if model != "" {
+		sources["model"] = "CLI --model"
+	}
 	home := config.Home()
 	cfg, err := config.Load(home)
 	if err != nil {
 		return err
+	}
+	if cfg.Workdir != "" {
+		cfg.Workdir = config.ExpandPath(cfg.Workdir)
 	}
 	if cfg.Workdir == "" {
 		if cfg.Workdir, err = os.Getwd(); err != nil {
@@ -96,6 +114,8 @@ func run(prompt string, cont bool, prov, model string) error {
 		resumed = &l
 		if prov == "" && model == "" && l.Info.Provider != "" { // the session keeps its provider and model
 			prov, model = l.Info.Provider, l.Info.Model
+			sources["provider"] = "resumed session"
+			sources["model"] = "resumed session"
 		}
 	}
 	if prov != "" {
@@ -176,13 +196,23 @@ func run(prompt string, cont bool, prov, model string) error {
 		if n := skills.Note(skills.Load(home, cfg.Workdir).Skills); n != "" {
 			parts = append(parts, n)
 		}
-		if names := mcpNames(cfg); len(names) > 0 {
+		mcpCfg := cfg
+		if latest, err := config.Load(home); err == nil {
+			mcpCfg.MCPServers = latest.MCPServers
+		}
+		if names := mcpNames(mcpCfg); len(names) > 0 {
 			parts = append(parts, mcp.Note(names, commandName()+" mcp"))
 		}
 		return strings.Join(parts, "\n\n")
 	}
 	a.FirstContext = firstContext()
 	a.Ev = agent.Events{
+		Stage: func(s agent.Stage) {
+			if s.Name != "receiving_response" {
+				fmt.Fprintf(os.Stderr, "… %s (task %.1fs)\n", strings.ReplaceAll(s.Name, "_", " "), time.Since(s.TaskStarted).Seconds())
+			}
+		},
+		Timing: func(r telemetry.Report) { fmt.Fprintln(os.Stderr, telemetry.Summary(r)) },
 		Retry: func(n int, wait time.Duration, why string) {
 			fmt.Fprintf(os.Stderr, "retry %d in %.1fs: %s\n", n, wait.Seconds(), why)
 		},
@@ -215,7 +245,7 @@ func run(prompt string, cont bool, prov, model string) error {
 	// newProvider starts a new session on another provider. The running session cannot move: its transcript is in the
 	// first provider's own format.
 	newProvider := func(spec string) (*setup.Result, string, error) {
-		c := cfg
+		c := cfg.WithoutOverrides("api_type", "api_base", "api_key_env")
 		d := config.Default()
 		c.Provider, c.Model, c.ContextWindow = spec, "", nil
 		c.APIType, c.APIBase, c.APIKeyEnv = d.APIType, d.APIBase, d.APIKeyEnv // those belong to the first provider
@@ -277,9 +307,11 @@ func run(prompt string, cont bool, prov, model string) error {
 	}
 	if prompt == "" {
 		return runTUI(a, func() *setup.Result { return built }, cfg, store, tuiHooks{
-			newProvider: newProvider,
-			undo:        func() (*snapshots.Result, error) { return snap.Undo() },
-			sessions:    func() []session.Listed { return sameFolder(home, cfg.Workdir, a.Sess.Dir) },
+			configSources: sources,
+			initialPrompt: initialPrompt,
+			newProvider:   newProvider,
+			undo:          func() (*snapshots.Result, error) { return snap.Undo() },
+			sessions:      func() []session.Listed { return sameFolder(home, cfg.Workdir, a.Sess.Dir) },
 			resume: func(l session.Listed) error {
 				if l.Info.APIType != "" && l.Info.APIType != apiType {
 					return fmt.Errorf("that session speaks %s; this one %s. Start larik-rook with --provider/--model for it",
@@ -299,6 +331,11 @@ func run(prompt string, cont bool, prov, model string) error {
 					return delegatedChoices(p, built.Target.ProviderID)
 				}
 				return modelChoices(built.Target)
+			},
+			configRefresh: func() {
+				if len(a.Sess.Items) == 0 {
+					a.FirstContext = firstContext()
+				}
 			},
 			history: resumed != nil,
 			startup: pendingHint(am.Pending, skills.Load(home, cfg.Workdir).Pending),
@@ -453,31 +490,46 @@ func models(provID string) error {
 }
 
 type tuiHooks struct {
-	newProvider func(spec string) (*setup.Result, string, error)
-	undo        func() (*snapshots.Result, error)
-	sessions    func() []session.Listed
-	resume      func(session.Listed) error
-	history     bool
-	fork        func() error
-	models      func() []tui.Choice
-	startup     string
-	trust       func() (string, error)
-	skills      func() []tui.Skill
-	safety      string
-	untrusted   func() string
-	rename      func(string) error
-	delete      func(session.Listed) error
+	configSources map[string]string
+	configRefresh func()
+	initialPrompt string
+	newProvider   func(spec string) (*setup.Result, string, error)
+	undo          func() (*snapshots.Result, error)
+	sessions      func() []session.Listed
+	resume        func(session.Listed) error
+	history       bool
+	fork          func() error
+	models        func() []tui.Choice
+	startup       string
+	trust         func() (string, error)
+	skills        func() []tui.Skill
+	safety        string
+	untrusted     func() string
+	rename        func(string) error
+	delete        func(session.Listed) error
 }
 
 func runTUI(a *agent.Agent, current func() *setup.Result, cfg config.Config, store *auth.Store, h tuiHooks) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
 	built := current()
+	configOpt := configOptions(config.Home(), cfg.Workdir)
+	configOpt.Sources = h.configSources
+	configOpt.OnClose = h.configRefresh
+	configOpt.Runtime = &a.Cfg
+	configOpt.RuntimeSource = "Running values include catalog, CLI/resume, and session-switch overrides."
+	configOpt.OnSave = func(saved config.Document) {
+		if next, err := config.NextTaskConfig(a.Cfg, saved); err == nil {
+			a.Cfg = next
+		}
+	}
 	title := built.Target.ProviderID + "/" + built.Target.Model.ID
 	return tui.Run(ctx, tui.Options{Agent: a, Title: title, APIType: string(built.Target.APIType),
-		Providers:   func() []tui.Choice { return providerChoices(&cfg) },
-		NewProvider: h.newProvider,
-		Undo:        h.undo, Sessions: h.sessions, Resume: h.resume, ShowHistory: h.history,
+		InitialPrompt: h.initialPrompt,
+		Config:        &configOpt,
+		Providers:     func() []tui.Choice { return providerChoices(&cfg) },
+		NewProvider:   h.newProvider,
+		Undo:          h.undo, Sessions: h.sessions, Resume: h.resume, ShowHistory: h.history,
 		Cwd: cfg.Workdir, History: loadHistory(), SaveHistory: saveHistory, Startup: h.startup, Trust: h.trust, Fork: h.fork, Models: h.models, Skills: h.skills, Safety: h.safety, Untrusted: h.untrusted, Rename: h.rename, Delete: h.delete,
 		Build: func(spec string) (*setup.Result, error) {
 			built := current()                                        // /provider may have changed it

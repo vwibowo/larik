@@ -205,3 +205,48 @@ func TestAgentEnvAllowNamesOnlyTheAgentsOwnSignIn(t *testing.T) {
 		t.Fatal("nothing to allow for a model provider")
 	}
 }
+
+func TestExplicitDefaultValuedConnectionOverrides(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "only-this-key")
+	t.Setenv("OPENROUTER_API_KEY", "")
+	cfg, e := (config.Document{"provider": "openrouter", "api_type": "responses", "api_key_env": "OPENAI_API_KEY"}).Config()
+	if e != nil {
+		t.Fatal(e)
+	}
+	r, e := Build(&cfg, &auth.Store{Root: t.TempDir()})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, ok := r.Provider.(*provider.Responses); !ok {
+		t.Fatal("explicit Responses protocol ignored because it equals the built-in default")
+	}
+	cfg, e = (config.Document{"provider": "anthropic", "api_base": "https://api.openai.com/v1", "api_key_env": "OPENAI_API_KEY"}).Config()
+	if e != nil {
+		t.Fatal(e)
+	}
+	r, e = Build(&cfg, &auth.Store{Root: t.TempDir()})
+	if e != nil || r.Target.BaseURL != "https://api.openai.com/v1" {
+		t.Fatal("explicit default-valued endpoint ignored")
+	}
+}
+
+func TestACPExplicitArgumentsSurviveDefaultCommand(t *testing.T) {
+	for _, args := range [][]string{{"serve"}, {}} {
+		cfg := config.Default()
+		cfg.Provider = "agy"
+		cfg.ACP.Args = args
+		r, e := Build(&cfg, &auth.Store{Root: t.TempDir()})
+		if e != nil {
+			t.Fatal(e)
+		}
+		p := r.Provider.(*provider.ACP)
+		if p.Command != "agy" || len(p.Args) != len(args) {
+			t.Fatal("explicit arguments were replaced by defaults")
+		}
+		for i := range args {
+			if p.Args[i] != args[i] {
+				t.Fatal("explicit arguments changed")
+			}
+		}
+	}
+}

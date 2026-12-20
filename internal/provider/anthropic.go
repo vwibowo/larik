@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"larik-rook/internal/telemetry"
 	"strings"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
@@ -22,7 +23,7 @@ type Anthropic struct {
 
 // NewAnthropic builds a provider for baseURL (default api.anthropic.com).
 func NewAnthropic(baseURL, key, model string, opts ...option.RequestOption) *Anthropic {
-	all := []option.RequestOption{option.WithAPIKey(key), option.WithMaxRetries(0)} // the agent owns retries
+	all := []option.RequestOption{option.WithAPIKey(key), option.WithMaxRetries(0), option.WithMiddleware(observeHTTP)} // the agent owns retries
 	if baseURL != "" {
 		all = append(all, option.WithBaseURL(baseURL))
 	}
@@ -90,7 +91,9 @@ type anthUsage struct {
 }
 
 func (p *Anthropic) Send(ctx context.Context, req Request, onText func(string)) (*Response, error) {
+	prepareDone := telemetry.Start(ctx, "request_prepare")
 	b, err := p.body(req)
+	prepareDone(err)
 	if err != nil {
 		return nil, err
 	}
@@ -98,10 +101,12 @@ func (p *Anthropic) Send(ctx context.Context, req Request, onText func(string)) 
 		option.WithRequestBody("application/json", b))
 	defer stream.Close()
 	var blocks []map[string]any
-	partial := map[int]*strings.Builder{} // tool_use input JSON arrives in pieces
+	partial := map[int]*strings.Builder{}
+	textParts, thinkingParts := map[int]*strings.Builder{}, map[int]*strings.Builder{} // tool_use input JSON arrives in pieces
 	var u anthUsage
 	stop := ""
 	for stream.Next() {
+		EventActivity(ctx)
 		var ev struct {
 			Type       string `json:"type"`
 			Index      int    `json:"index"`
@@ -148,16 +153,28 @@ func (p *Anthropic) Send(ctx context.Context, req Request, onText func(string)) 
 			bl := blocks[ev.Index]
 			switch ev.Delta.Type {
 			case "text_delta":
-				s, _ := bl["text"].(string)
-				bl["text"] = s + ev.Delta.Text
+				builder := textParts[ev.Index]
+				if builder == nil {
+					builder = &strings.Builder{}
+					initial, _ := bl["text"].(string)
+					builder.WriteString(initial)
+					textParts[ev.Index] = builder
+				}
+				builder.WriteString(ev.Delta.Text)
 				if onText != nil {
 					onText(ev.Delta.Text)
 				}
 			case "input_json_delta":
 				partial[ev.Index].WriteString(ev.Delta.PartialJSON)
 			case "thinking_delta":
-				s, _ := bl["thinking"].(string)
-				bl["thinking"] = s + ev.Delta.Thinking
+				builder := thinkingParts[ev.Index]
+				if builder == nil {
+					builder = &strings.Builder{}
+					initial, _ := bl["thinking"].(string)
+					builder.WriteString(initial)
+					thinkingParts[ev.Index] = builder
+				}
+				builder.WriteString(ev.Delta.Thinking)
 			case "signature_delta":
 				bl["signature"] = ev.Delta.Signature
 			}
@@ -169,15 +186,24 @@ func (p *Anthropic) Send(ctx context.Context, req Request, onText func(string)) 
 	if err := stream.Err(); err != nil {
 		var ae *anthropic.Error
 		if errors.As(err, &ae) {
-			return nil, &Error{Status: ae.StatusCode, Body: ae.RawJSON()}
+			return nil, &Error{Status: ae.StatusCode, Body: ae.RawJSON(), RetryAfter: retryAfter(ae.Response)}
 		}
 		return nil, err
+	}
+	if stop == "" {
+		return nil, errors.New("the stream ended without a stop reason")
 	}
 	out := &Response{Incomplete: stop == "max_tokens", Refusal: map[bool]string{true: "refusal"}[stop == "refusal"]}
 	var reply strings.Builder
 	for i, bl := range blocks {
 		if bl == nil {
 			continue
+		}
+		if b := textParts[i]; b != nil {
+			bl["text"] = b.String()
+		}
+		if b := thinkingParts[i]; b != nil {
+			bl["thinking"] = b.String()
 		}
 		switch bl["type"] {
 		case "tool_use":

@@ -41,3 +41,24 @@ func TestRunBashOutputFileIsBounded(t *testing.T) {
 		t.Fatalf("shown text is %d chars: %.200q", len(text), text)
 	}
 }
+
+func TestRangeExcerptMatchesFullLogicalOutput(t *testing.T) {
+	for _, tailN := range []int{0, 1, 5, 100} {
+		for _, limit := range []int{0, 1, 2, 7, 20, 1000} {
+			f, _ := os.Create(filepath.Join(t.TempDir(), "out"))
+			w := &capWriter{f: f, limit: 10, tailN: tailN}
+			for _, part := range []string{"012", "3456789", "abcd", "efghijklmnop", "Q", "RSTUV"} {
+				if _, e := w.Write([]byte(part)); e != nil {
+					t.Fatal(e)
+				}
+			}
+			raw, _ := os.ReadFile(f.Name())
+			want := TruncateMiddle(w.text(string(raw)), limit, f.Name())
+			got, e := w.excerpt(limit, f.Name())
+			_ = f.Close()
+			if e != nil || got != want {
+				t.Fatalf("tail=%d limit=%d got %q want %q err %v", tailN, limit, got, want, e)
+			}
+		}
+	}
+}

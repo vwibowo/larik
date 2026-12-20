@@ -28,6 +28,7 @@ var commands = []command{
 	{"/skills", "", "list the skills you can run as /name"},
 	{"/trust", "", "load this folder's AGENTS.md and skills"},
 	{"/quit", "", "leave"},
+	{"/config", "", "configure larik-rook"},
 }
 
 // item is one line of the suggestion list. insert replaces the token being completed.

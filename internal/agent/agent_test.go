@@ -210,12 +210,12 @@ type snap struct {
 }
 
 func (s *snap) add(e string) { s.mu.Lock(); s.events = append(s.events, e); s.mu.Unlock() }
-func (s *snap) Checkpoint(label string) (string, error) {
+func (s *snap) CheckpointContext(_ context.Context, label string) (string, error) {
 	time.Sleep(300 * time.Millisecond)
 	s.add("checkpoint:" + label)
 	return "c1", nil
 }
-func (s *snap) Finish(c string) error { s.add("finish:" + c); return nil }
+func (s *snap) FinishContext(_ context.Context, c string) error { s.add("finish:" + c); return nil }
 
 func TestCommandWaitsForCheckpointAndTurnIsFinished(t *testing.T) {
 	f := &fake{script: []*provider.Response{
@@ -241,11 +241,22 @@ func TestFinishRunsAfterInterrupt(t *testing.T) {
 	a, _ := newAgent(t, f)
 	sn := &snap{}
 	a.Snap = sn
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	_, _ = a.Submit(ctx, "x")
+	_, _ = a.Submit(context.Background(), "x")
 	if got := strings.Join(sn.events, ","); !strings.HasSuffix(got, "finish:c1") {
 		t.Fatal(got)
+	}
+}
+func TestAlreadyCancelledSubmitDoesNotStartSnapshot(t *testing.T) {
+	a, _ := newAgent(t, &fake{})
+	sn := &snap{}
+	a.Snap = sn
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, e := a.Submit(ctx, "x"); !errors.Is(e, context.Canceled) {
+		t.Fatal(e)
+	}
+	if len(sn.events) != 0 {
+		t.Fatal("started snapshot after cancellation")
 	}
 }
 

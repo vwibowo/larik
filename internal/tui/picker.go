@@ -36,7 +36,7 @@ func (p *picker) visible() []int {
 }
 
 // height is the rows the picker takes: a title line, the rows, a "more" line and the border.
-func (p *picker) height() int { return min(max(len(p.visible()), 1), pickRows) + 4 }
+func (p *picker) height() int { return min(max(len(p.visible()), 1), pickRows) + 6 }
 
 // key handles a key; done is true when the picker should close.
 func (p *picker) key(msg tea.KeyPressMsg) (done bool) {
@@ -81,8 +81,11 @@ func (p *picker) view(width int) string {
 	vis := p.visible()
 	rows := min(max(len(vis), 1), pickRows)
 	top := max(0, min(p.sel-rows/2, len(vis)-rows)) // keep the selection in the middle of the window
-	lines := []string{accent.Render(p.title) + dim.Render("  ↑↓ move · type to filter · enter pick · esc cancel") +
-		"  " + p.filter + dim.Render("▏")}
+	help := "↑↓ move · type filter · enter pick · esc cancel"
+	if width < 72 {
+		help = "↑↓ move · enter pick · esc cancel"
+	}
+	lines := []string{accent.Render(p.title), dim.Render(help), "  " + p.filter + dim.Render("▏")}
 	if len(vis) == 0 {
 		lines = append(lines, dim.Render("  no match"))
 	}

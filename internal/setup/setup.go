@@ -50,10 +50,10 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cfg.APIBase != "" && cfg.APIBase != config.Default().APIBase {
+	if cfg.APIBase != "" && (cfg.HasOverride("api_base") || cfg.APIBase != config.Default().APIBase) {
 		t.BaseURL = cfg.APIBase // an explicit endpoint (gateway, proxy) wins over the catalog
 	}
-	if cfg.APIType != "" && cfg.APIType != config.Default().APIType {
+	if cfg.APIType != "" && (cfg.HasOverride("api_type") || cfg.APIType != config.Default().APIType) {
 		t.APIType = catwalk.Type(cfg.APIType)
 	}
 	if cfg.ContextWindow == nil && t.Model.ContextWindow > 0 {
@@ -61,7 +61,7 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 		cfg.ContextWindow = &w
 	}
 	keyEnv := t.KeyEnv
-	if cfg.APIKeyEnv != "" && cfg.APIKeyEnv != config.Default().APIKeyEnv {
+	if cfg.APIKeyEnv != "" && (cfg.HasOverride("api_key_env") || cfg.APIKeyEnv != config.Default().APIKeyEnv) {
 		keyEnv = cfg.APIKeyEnv
 	}
 	key := os.Getenv(keyEnv)
@@ -70,8 +70,15 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	}
 	plan := t.APIType == catwalk.TypeResponses && t.BaseURL == auth.Resource &&
 		(cfg.Auth == "chatgpt" || (cfg.Auth == "auto" && store.HasLogin() && key == ""))
-	if !plan && key == "" {
+	if cfg.Auth == "none" {
+		key = ""
+		plan = false
+	}
+	if !plan && key == "" && cfg.Auth != "none" {
 		return nil, fmt.Errorf("no credentials for %s: run `larik-rook login`%s", t.ProviderName, keyHint(keyEnv))
+	}
+	if cfg.Auth == "chatgpt" && !plan {
+		return nil, fmt.Errorf("ChatGPT sign-in requires OpenAI Responses at its official endpoint; choose Automatic or API key for this provider")
 	}
 	r := &Result{Target: t, Plan: plan, Vision: t.Model.Capabilities.Vision}
 	if cfg.Vision != nil {
@@ -86,6 +93,9 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	}
 	for k, v := range t.Headers {
 		extra = append(extra, oaopt.WithHeader(k, v))
+	}
+	if cfg.Auth == "none" {
+		extra = append(extra, oaopt.WithHeaderDel("Authorization"), oaopt.WithHeaderDel("X-Api-Key"))
 	}
 	switch t.APIType {
 	case catwalk.TypeResponses:
@@ -105,6 +115,9 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 		var ao []option.RequestOption
 		for k, v := range t.Headers {
 			ao = append(ao, option.WithHeader(k, v))
+		}
+		if cfg.Auth == "none" {
+			ao = append(ao, option.WithAuthToken(""), option.WithHeaderDel("Authorization"), option.WithHeaderDel("X-Api-Key"))
 		}
 		p := provider.NewAnthropic(t.BaseURL, key, t.Model.ID, ao...)
 		if cfg.MaxOutputTokens != nil {
@@ -244,7 +257,10 @@ func buildACP(cfg *config.Config) (*Result, error) {
 		if cfg.Provider != "agy" {
 			return nil, errors.New(`api_type "acp" needs acp.command (provider "agy" defaults to "agy acp")`)
 		}
-		a.Command, a.Args = "agy", []string{"acp"}
+		a.Command = "agy"
+		if a.Args == nil {
+			a.Args = []string{"acp"}
+		}
 	}
 	if a.Permission == "" {
 		a.Permission = "ask"

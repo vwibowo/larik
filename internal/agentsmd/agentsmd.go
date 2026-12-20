@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // maxBytes keeps one file from filling the context.
@@ -78,14 +79,20 @@ func Find(dir string) string {
 
 func listPath(home string) string { return filepath.Join(home, "trusted.json") }
 
-func trustedList(home string) []string {
-	b, err := os.ReadFile(listPath(home))
-	if err != nil {
-		return nil
-	}
+func trustedList(home string) []string { l, _ := readTrusted(home); return l }
+func readTrusted(home string) ([]string, error) {
 	var l []string
-	_ = json.Unmarshal(b, &l)
-	return l
+	b, e := os.ReadFile(listPath(home))
+	if os.IsNotExist(e) {
+		return l, nil
+	}
+	if e != nil {
+		return nil, e
+	}
+	if e = json.Unmarshal(b, &l); e != nil {
+		return nil, fmt.Errorf("trusted.json is invalid; repair it before changing folder trust")
+	}
+	return l, nil
 }
 
 func canon(dir string) string {
@@ -107,37 +114,65 @@ func Trusted(home, dir string) bool {
 }
 
 // Trust records dir as trusted.
-func Trust(home, dir string) error {
+func Trust(home, dir string) error { return changeTrust(home, dir, true) }
+
+// Untrust removes only the selected exact folder, preserving other trust choices.
+func Untrust(home, dir string) error { return changeTrust(home, dir, false) }
+func changeTrust(home, dir string, trust bool) error {
+	if e := os.MkdirAll(home, 0o700); e != nil {
+		return e
+	}
+	lock, e := os.OpenFile(filepath.Join(home, "trusted.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if e != nil {
+		return e
+	}
+	defer lock.Close()
+	if e = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); e != nil {
+		return e
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	list, e := readTrusted(home)
+	if e != nil {
+		return e
+	}
 	d := canon(dir)
-	l := trustedList(home)
-	for _, t := range l {
-		if t == d {
-			return nil
+	out := []string{}
+	for _, p := range list {
+		if p != d {
+			out = append(out, p)
 		}
 	}
-	return save(home, append(l, d))
-}
-
-// Untrust removes dir from the list.
-func Untrust(home, dir string) error {
-	d, kept := canon(dir), []string{}
-	for _, t := range trustedList(home) {
-		if t != d {
-			kept = append(kept, t)
-		}
+	if trust {
+		out = append(out, d)
 	}
-	return save(home, kept)
+	return save(home, out)
 }
-
 func save(home string, l []string) error {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return err
 	}
 	sort.Strings(l)
-	b, _ := json.MarshalIndent(l, "", " ")
-	tmp := listPath(home) + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
+	b, e := json.MarshalIndent(l, "", " ")
+	if e != nil {
+		return e
 	}
-	return os.Rename(tmp, listPath(home))
+	f, e := os.CreateTemp(home, ".trusted-*.tmp")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	if e = f.Chmod(0o600); e == nil {
+		_, e = f.Write(b)
+	}
+	if e == nil {
+		e = f.Sync()
+	}
+	ce := f.Close()
+	if e == nil {
+		e = ce
+	}
+	if e == nil {
+		e = os.Rename(f.Name(), listPath(home))
+	}
+	return e
 }

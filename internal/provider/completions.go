@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"larik-rook/internal/telemetry"
 	"sort"
 	"strings"
 
@@ -25,7 +26,7 @@ type Completions struct {
 // NewCompletions builds a provider for baseURL with a static key.
 func NewCompletions(baseURL, key, model string, opts ...option.RequestOption) *Completions {
 	all := append([]option.RequestOption{option.WithBaseURL(baseURL), option.WithAPIKey(key),
-		option.WithMaxRetries(0)}, opts...)
+		option.WithMaxRetries(0), option.WithMiddleware(observeHTTP)}, opts...)
 	return &Completions{Client: openai.NewClient(all...), Model: model}
 }
 
@@ -76,13 +77,17 @@ func (p *Completions) body(req Request) ([]byte, error) {
 
 // Send streams one completion and assembles the assistant message from the deltas.
 func (p *Completions) Send(ctx context.Context, req Request, onText func(string)) (*Response, error) {
+	prepareDone := telemetry.Start(ctx, "request_prepare")
 	b, err := p.body(req)
+	prepareDone(err)
 	if err != nil {
 		return nil, err
 	}
 	opts := []option.RequestOption{option.WithRequestBody("application/json", b)}
 	if p.Token != nil {
+		authDone := telemetry.Start(ctx, "auth")
 		tok, err := p.Token(ctx, false)
+		authDone(err)
 		if err != nil {
 			return nil, err
 		}
@@ -90,10 +95,16 @@ func (p *Completions) Send(ctx context.Context, req Request, onText func(string)
 	}
 	stream := p.Client.Chat.Completions.NewStreaming(ctx, openai.ChatCompletionNewParams{}, opts...)
 	defer stream.Close()
-	var text, refusal, finish string
-	calls := map[int]*Call{}
+	var text, refusal strings.Builder
+	var finish string
+	type callBuilder struct {
+		id         string
+		name, args strings.Builder
+	}
+	calls := map[int]*callBuilder{}
 	var usage Usage
 	for stream.Next() {
+		EventActivity(ctx)
 		var ch struct {
 			Choices []struct {
 				Delta struct {
@@ -124,8 +135,8 @@ func (p *Completions) Send(ctx context.Context, req Request, onText func(string)
 			usage = Usage{Input: ch.Usage.Prompt, Cached: ch.Usage.Details.Cached, Output: ch.Usage.Completion}
 		}
 		for _, c := range ch.Choices {
-			text += c.Delta.Content
-			refusal += c.Delta.Refusal
+			text.WriteString(c.Delta.Content)
+			refusal.WriteString(c.Delta.Refusal)
 			if c.Delta.Content != "" && onText != nil {
 				onText(c.Delta.Content)
 			}
@@ -135,23 +146,26 @@ func (p *Completions) Send(ctx context.Context, req Request, onText func(string)
 			for _, tc := range c.Delta.ToolCalls {
 				cl := calls[tc.Index]
 				if cl == nil {
-					cl = &Call{}
+					cl = &callBuilder{}
 					calls[tc.Index] = cl
 				}
 				if tc.ID != "" {
-					cl.ID = tc.ID
+					cl.id = tc.ID
 				}
-				cl.Name += tc.Function.Name
-				cl.Arguments += tc.Function.Arguments
+				cl.name.WriteString(tc.Function.Name)
+				cl.args.WriteString(tc.Function.Arguments)
 			}
 		}
 	}
 	if err := stream.Err(); err != nil {
 		var ae *openai.Error
 		if errors.As(err, &ae) {
-			return nil, &Error{Status: ae.StatusCode, Body: ae.RawJSON()}
+			return nil, &Error{Status: ae.StatusCode, Body: ae.RawJSON(), RetryAfter: retryAfter(ae.Response)}
 		}
 		return nil, err
+	}
+	if finish == "" {
+		return nil, errors.New("the stream ended without a finish reason")
 	}
 	idx := make([]int, 0, len(calls))
 	for i := range calls {
@@ -159,24 +173,25 @@ func (p *Completions) Send(ctx context.Context, req Request, onText func(string)
 	}
 	sort.Ints(idx)
 	msg := map[string]any{"role": "assistant"}
-	if text != "" {
-		msg["content"] = text
+	if text.Len() > 0 {
+		msg["content"] = text.String()
 	}
-	out := &Response{Reply: text, Usage: usage, Incomplete: finish == "length", Refusal: refusal}
+	out := &Response{Reply: text.String(), Usage: usage, Incomplete: finish == "length", Refusal: refusal.String()}
 	var tcs []map[string]any
 	for _, i := range idx {
-		c := calls[i]
+		builder := calls[i]
+		c := Call{ID: builder.id, Name: builder.name.String(), Arguments: builder.args.String()}
 		if strings.TrimSpace(c.Arguments) == "" {
 			c.Arguments = "{}"
 		}
-		out.Calls = append(out.Calls, *c)
+		out.Calls = append(out.Calls, c)
 		tcs = append(tcs, map[string]any{"id": c.ID, "type": "function",
 			"function": map[string]any{"name": c.Name, "arguments": c.Arguments}})
 	}
 	if tcs != nil {
 		msg["tool_calls"] = tcs
 	}
-	if text == "" && tcs == nil { // some APIs reject an assistant message with neither
+	if text.Len() == 0 && tcs == nil { // some APIs reject an assistant message with neither
 		msg["content"] = ""
 	}
 	raw, _ := json.Marshal(msg)

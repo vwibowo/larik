@@ -44,7 +44,7 @@ type ACP struct {
 
 	hmu    sync.Mutex // guards what the client's goroutines read: the observer and the reply being streamed
 	obs    Observer
-	cur    string
+	cur    strings.Builder
 	stream func(string)
 }
 
@@ -206,7 +206,7 @@ func (p *ACP) onUpdate(sid string, u acp.Update) {
 	switch u.Kind {
 	case "agent_message_chunk":
 		p.hmu.Lock()
-		p.cur += u.Text
+		p.cur.WriteString(u.Text)
 		f := p.stream
 		p.hmu.Unlock()
 		if f != nil {
@@ -273,11 +273,12 @@ func (p *ACP) Send(ctx context.Context, req Request, onText func(string)) (*Resp
 	blocks = append([]acp.Block{acp.Text(strings.Join(texts, "\n\n"))}, blocks...)
 	p.denied.Store(0)
 	p.hmu.Lock()
-	p.cur, p.stream = "", onText
+	p.cur.Reset()
+	p.stream = onText
 	p.hmu.Unlock()
 	res, err := p.client.Prompt(ctx, p.sid, blocks)
 	p.hmu.Lock()
-	reply := p.cur
+	reply := p.cur.String()
 	p.stream = nil
 	p.hmu.Unlock()
 	if err != nil {

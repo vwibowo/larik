@@ -1,11 +1,14 @@
 package snapshots
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type env struct {
@@ -190,5 +193,87 @@ func TestOverlappingTurnsAreNotRecordedTogether(t *testing.T) {
 	}
 	if c3, err := other.Checkpoint("third"); err != nil || c3 == "" {
 		t.Fatalf("after Finish the workspace is free: %q %v", c3, err)
+	}
+}
+
+func TestCheckpointLockWaitRespectsContext(t *testing.T) {
+	e := newEnv(t)
+	unlock, err := e.s.lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { unlock() }()
+	other := New(e.s.gitDir[:strings.LastIndex(e.s.gitDir, "/snapshots/")], t.TempDir(), e.work)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := other.CheckpointContext(ctx, "blocked"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("unbounded or wrong lock error: %v", err)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatal("lock cancellation was slow")
+	}
+	unlock()
+	unlock = func() {}
+	if c, err := other.Checkpoint("next"); err != nil {
+		t.Fatal("cancelled checkpoint leaked workspace ownership", err)
+	} else if err := other.Finish(c); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestCancelledFinishDoesNotClaimCompletedUndo(t *testing.T) {
+	e := newEnv(t)
+	c, err := e.s.Checkpoint("turn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := e.s.FinishContext(ctx, c); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if e.s.CanUndo() {
+		t.Fatal("cancelled finalization created a completed undo record")
+	}
+	other := New(e.s.gitDir[:strings.LastIndex(e.s.gitDir, "/snapshots/")], t.TempDir(), e.work)
+	if c, err := other.Checkpoint("next"); err != nil {
+		t.Fatal("cancelled finish leaked ownership", err)
+	} else if err := other.Finish(c); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCancelledGitReapsWorkersAndCleansOnlyNewPrivateLocks(t *testing.T) {
+	e := newEnv(t)
+	if err := os.MkdirAll(e.s.gitDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	scriptDir := t.TempDir()
+	script := filepath.Join(scriptDir, "git")
+	body := "#!/bin/sh\ntouch \"$ROOK_TEST_INDEX_LOCK\"\nsleep 30\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(e.s.gitDir, "index.lock")
+	existing := filepath.Join(e.s.gitDir, "HEAD.lock")
+	_ = os.WriteFile(existing, []byte("preexisting"), 0o600)
+	t.Setenv("ROOK_TEST_INDEX_LOCK", lock)
+	t.Setenv("PATH", scriptDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	e.s.opCtx = ctx
+	defer func() { e.s.opCtx = nil }()
+	start := time.Now()
+	if _, err := e.s.git("add", "-A"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatal("Git worker outlived cancellation")
+	}
+	if _, err := os.Stat(lock); !os.IsNotExist(err) {
+		t.Fatal("cancelled worker left a new index lock")
+	}
+	if b, err := os.ReadFile(existing); err != nil || string(b) != "preexisting" {
+		t.Fatal("removed an existing lock")
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -85,6 +86,14 @@ type stdio struct {
 func newStdio(s Server) (*stdio, error) {
 	c := exec.Command(s.Command, s.Args...)
 	c.Dir = s.Cwd
+	if s.Cwd == "~" || strings.HasPrefix(s.Cwd, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			c.Dir = home
+			if s.Cwd != "~" {
+				c.Dir = filepath.Join(home, strings.TrimPrefix(s.Cwd, "~/"))
+			}
+		}
+	}
 	c.Env = os.Environ()
 	for k, v := range s.Env {
 		c.Env = append(c.Env, k+"="+Expand(v))

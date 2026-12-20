@@ -52,12 +52,13 @@ type Info struct {
 
 // Session owns the files under Dir.
 type Session struct {
-	Dir      string
-	Items    []provider.Item
-	Meta     Meta
-	Info     Info
-	sha      [32]byte
-	savedLen int
+	Dir        string
+	Items      []provider.Item
+	Meta       Meta
+	Info       Info
+	sha        [32]byte
+	savedBytes []byte // reused once by MarkGood, not a second read of the full transcript
+	savedLen   int
 	// EditPending is set when an edit was adopted and the API has not yet accepted a request since.
 	EditPending bool
 	lock        *os.File // holds the session's writer lock (see Lock)
@@ -154,6 +155,7 @@ func (s *Session) Save() error {
 		return err
 	}
 	s.sha, s.savedLen = sha256.Sum256(b), len(s.Items)
+	s.savedBytes = b
 	s.Meta.EditPending = s.EditPending
 	m, _ := json.Marshal(s.Meta)
 	if err := atomicWrite(filepath.Join(s.Dir, "meta.json"), m); err != nil {
@@ -167,10 +169,15 @@ func (s *Session) Save() error {
 // MarkGood records the current transcript as one the API accepted, for revert after a bad edit. While an edit is
 // pending the API has not accepted this transcript, so the last accepted copy is kept.
 func (s *Session) MarkGood() error {
+	defer func() { s.savedBytes = nil }()
 	if s.EditPending {
 		return nil
 	}
-	b, err := os.ReadFile(s.transcriptPath())
+	b := s.savedBytes
+	var err error
+	if b == nil {
+		b, err = os.ReadFile(s.transcriptPath())
+	}
 	if err != nil {
 		return err
 	}

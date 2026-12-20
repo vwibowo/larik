@@ -14,10 +14,12 @@ the decisions to the model. One `bash` tool, a ~100-word runtime prompt, a conte
 
 ```bash
 go build -o bin/larik-rook ./cmd/larik-rook
+larik-rook config                # configure everything, even before signing in
 larik-rook login                 # Sign in with ChatGPT (plan usage); or: login key OPENAI_API_KEY
 larik-rook                       # interactive (Bubble Tea)
 larik-rook -c                    # continue the newest session in this folder
 larik-rook -p "fix the test"     # headless: activity on stderr, final reply on stdout
+larik-rook --provider claude-code --model sonnet --prompt "fix the test"
 larik-rook providers             # every provider: the agents agy and claude-code, then the catalog
 larik-rook --provider claude-code   # or: --provider agy, --provider anthropic [--model sonnet]
 larik-rook models [provider]     # catwalk's catalog (models agy / models claude-code say how theirs are listed)
@@ -25,6 +27,10 @@ larik-rook undo                  # take back the last turn's file changes
 larik-rook trust | untrust       # let this folder's AGENTS.md load (or stop)
 larik-rook mcp list|tools|call   # MCP servers, reached by the model through bash
 ```
+
+Use `--provider`, `--model`, and `--prompt` together to open the TUI and automatically send the prompt as the
+first message. Use `-p "your task"` for headless mode instead. Provider and model flags override the saved
+configuration for this run; omitting the prompt opens the TUI ready for input.
 
 The interface is full-screen: a scrollable message view (mouse wheel, PgUp/PgDn), and below it a bordered input
 box (Enter sends, Shift+Enter or Alt+Enter adds a line, ↑/↓ browse earlier input) and the meter. Because it uses the
@@ -63,7 +69,7 @@ Typing helps you along: `/` lists the commands (and `/model ` lists models), `@`
 working folder (or complete a path like `@src/`), and `!cmd` runs a shell command yourself and tells the model what it
 printed. ↑↓ choose, Tab completes, Enter accepts, Esc closes.
 
-Commands: `/model [provider/model]` (a picker; same API type only), `/provider [name]` (a picker of every provider, agents
+Commands: `/config` (settings, wizards, credentials and trust), `/model [provider/model]` (a picker; same API type only), `/provider [name]` (a picker of every provider, agents
 first; it starts a **new session** on the one you choose, because a transcript cannot move between providers; `/resume`
 goes back), `/resume [N]` (a picker), `/fork`, `/undo`,
 `/trust`, `/help`, `/quit`. Ctrl+C interrupts a turn. Typing while the model works queues a message for its next call.
@@ -78,7 +84,7 @@ Google's Antigravity agent `agy` over ACP and the Claude Code CLI, is described 
 ## Files
 
 `~/.larik-rook/` (or `$LARIK_ROOK_HOME`): `auth.json` (0600), `config.json`, `sessions/<id>/` (transcript, meta, info,
-outputs, snapshots list, `session.lock`, and `acp_session.json` or `claude_session.json` when agy or Claude Code is used), `snapshots/` (private git repos for undo), `mcp-out/`.
+outputs, snapshots list, optional last-task `timings.json`, `session.lock`, and `acp_session.json` or `claude_session.json` when agy or Claude Code is used), `snapshots/` (private git repos for undo), `mcp-out/`.
 
 The model may edit `transcript.json` through bash; the edit is loaded before the next call. The last transcript the API
 accepted is kept as `transcript.last_good.json`. If the API rejects an edited transcript, larik-rook restores that copy
@@ -88,6 +94,91 @@ recovery copy is not overwritten by it.
 A command's output goes to `sessions/<id>/outputs/tNNN_cK.txt` (turn, call). The file keeps the first 32 MiB; beyond that
 the start is on disk and the last `tool_output_max_chars` characters are still shown to the model, with a note of how
 much was not saved.
+
+## Configure with `/config`
+
+Run **`larik-rook config`** for setup without a provider, credentials, or a session, or use **`/config`** inside the chat.
+Every `config.json` setting is available, including API overrides and all nested MCP, sandbox, environment, compaction,
+ACP and Claude Code fields. You can also manage sign-in/API keys, exact-folder trust, `AGENTS.md` files, and skills.
+
+- **On / Off** for switches; **Automatic** where the model catalog can decide. Optional limits have an On action with
+  a number input and an explicit Off action. Every text/number input has an example placeholder and validation.
+- **Guided setup wizards** for related settings, plus searchable sections and row editors for arguments, paths,
+  environment variables and headers. Arguments containing spaces stay one argument. Only extra API request fields
+  need an advanced JSON object editor.
+- **↑/↓ or Tab** moves, **Enter** chooses, typing searches, **Esc** goes back. **Ctrl+F** shows scrollable full
+  explanations/review details. Text inputs use Enter to finish; multiline JSON/instruction editors use **Ctrl+S**.
+- Changes stay in a **draft** until **Review & save**. Canceling a wizard discards that wizard's edits. Closing a dirty
+  draft asks before discarding it. Use default removes an override rather than saving a resolved catalog value.
+- Saved defaults and running values are separate: CLI flags, resumed-session choices, catalog fallbacks and `/model`
+  switches are not accidentally saved. Saving a default provider/model does not switch the current conversation;
+  `/model` and `/provider` still perform explicit compatible switches/new sessions.
+
+**When changes apply:** command/turn/cost limits, status output, performance/deadline controls, API retries and compaction apply to the next task
+while idle. Provider/model, request options, workdir, agent, sandbox and environment changes require restarting larik-rook;
+the chat footer keeps a restart reminder. MCP changes are read on the next MCP invocation; discovery notes refresh in
+new sessions. Already-running MCP processes are unchanged. The editor cannot open during a task or your `!command`.
+
+**Safety and recovery:** saving validates settings, confirms risks, checks for external edits and atomically replaces a
+0600 config file. Save conflicts keep your draft; reload only after reviewing/discarding it. Invalid JSON/unknown fields
+can be repaired through `larik-rook config`, but never get automatically overwritten with defaults. Credentials stay in
+`auth.json`, with masked inputs; exported environment keys override stored keys. Credential/trust/instruction-file actions
+are separately confirmed and are **not** rolled back by discarding/resetting the settings draft. Resetting settings never
+deletes sessions, signs out or revokes trust. Browser sign-in and optional MCP connection tests are explicit and cancellable;
+an MCP test lists tools without invoking any. Nothing starts a provider or server just by browsing settings.
+
+**Remember:** sandbox Off gives model commands your user permissions; sandbox On is macOS-only and is not a strong
+security boundary. It does not confine delegated agents' tools. Early compaction Off still permits last-resort overflow
+compaction. Progressive response display Off buffers text until each response completes; it does not change the streaming
+network transport. Status output Off does not hide the TUI meter. No authentication deliberately sends no API credentials.
+
+`LARIK_ROOK_HOME` must be set **before launch** (the Storage screen shows the resolved locations); external agents' own
+settings remain owned by those agents. Instruction edits normally affect new sessions, not an existing transcript.
+
+## Long tasks, progress and diagnostics
+
+The activity line distinguishes provider waits, streamed responses, commands, permission waits, retries, compaction,
+transcript saving and undo finalization. During a task, the meter shows **task elapsed time**; when idle, it labels session
+age separately. A quiet stage still has a running elapsed clock. Quiet means no visible activity, not proof of a dead
+network or access to the model's private reasoning.
+
+Open **`/config` → Performance & diagnostics** (or `larik-rook config` before starting a session). These controls apply to
+**the next task**, without restarting:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `request_timeout_s` | 600 | Elapsed limit per direct model API attempt. Off/0 disables. |
+| `stream_idle_timeout_s` | 120 | Direct model API idle limit. Response bytes, SSE heartbeats and non-text events count as activity. Off/0 disables. |
+| `connection_max_retries` | 4 | Connection retries before response text. Separate from the existing status-error retry count. |
+| `request_max_retries` | 4 | HTTP/status-error retries; auth/quota failures are not retried. |
+| `retry_timeout_s` | 120 | Budget starting at the first retryable failure, including waits and later attempts. Off/0 disables this time budget, not retry counts. |
+| `task_timeout_s` | Off/0 | Optional overall task deadline, including tools and delegated turns/approval waits. |
+| `snapshot_timeout_s` | 30 | Aggregate budget for each undo checkpoint/finalization, including lock/Git waits. 0 uses 30, never unlimited. |
+| `debug_timings` | Off | Save a bounded, content-free report for the last task and display a timing summary. |
+
+Long-running reasoning models may need higher request/idle limits; raise the relevant control instead of treating a
+legitimate slow answer as a network failure. Direct request/idle controls do **not** limit ACP/Claude's internal loop; use
+the optional whole-task deadline for those. Cancellation is cooperative: delegated agents can take their existing grace
+period to stop, and bounded undo finalization may continue after a deadline/Ctrl+C so edits are not falsely attributed to
+another task. Its stage remains visible; a failed finalization leaves that turn without a completed undo record.
+
+Retries honor `Retry-After` only within the remaining budget. **Partial responses and delegated prompts are not automatically
+replayed** after a failure, to avoid duplicated visible output or tool side effects. Reconnect/review/resume deliberately.
+Streamed display is batched at roughly 40 ms, with bounded backpressure and immediate tool/control/completion flushes; this
+reduces per-token rendering work without changing model settings, tool ordering, permissions or sandboxing.
+
+With **Record task timings On**, inspect `sessions/<id>/timings.json`. It stores only the latest task, at most 512 detailed
+spans plus fixed-size phase totals, with mode 0600. Fields contain task/call/step/attempt IDs, offsets, durations, outcomes
+and byte counts—not prompt bodies, commands/results, auth headers, keys or model reasoning. Spans include provider attempts,
+request preparation/dispatch/auth, first byte/event/text, retries, tool/approval waits, snapshots, persistence, compaction and
+observed UI work. Phase times are **inclusive and may overlap**; do not sum them as task wall time or equate client/provider
+attempt time with pure server computation. UI spans cover work observed before report capture, not terminal-emulator latency.
+No timing report is written when diagnostics are Off; an earlier report remains the last recorded task.
+
+Large histories still take time to send/process. The implementation avoids redundant recovery-file readback and unchanged
+UI reflows, uses incremental string builders and bounded output tails, and pauses repeated failed early compaction briefly.
+It does not silently lower reasoning effort, switch models, enable lossy compaction, disable undo/sandboxing, or parallelize
+arbitrary shell commands. Model quality/latency presets and more aggressive context/storage policies require measured trials.
 
 ## config.json
 
@@ -223,6 +314,21 @@ too (what you keep, what does not apply, how permissions work, `-p` denies by de
   conversation the same way.
 - **Version.** The stream-json messages are Claude Code's own protocol, not a published standard; this was built and
   checked against `claude` 2.1.352 and may need an update if a later version changes them.
+
+## Development tests
+
+```sh
+go test ./...
+go test -race ./...
+go vet ./...
+go build -o bin/larik-rook ./cmd/larik-rook
+python3 scripts/test-diagnostics.py --binary ./bin/larik-rook
+```
+
+The last command runs headless CLI diagnostic scenarios against loopback mock providers in isolated temporary workspaces.
+It requires Python 3, Git and bash, but no API key; it does not read personal credentials or change saved configuration.
+It prints the artifact directory containing synthetic timing reports. See [diagnostic test results](docs/testing/diagnostics-test-results.md)
+for coverage and limitations. These tests validate behavior, not real-provider latency.
 
 ## Credit
 

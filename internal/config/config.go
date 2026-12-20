@@ -2,10 +2,7 @@
 package config
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -16,6 +13,8 @@ import (
 
 // Config mirrors FreeHand's DEFAULT_CONFIG. Zero pointers mean "unlimited" or "unset".
 type Config struct {
+	// explicit distinguishes a saved default-valued connection override from an omitted one.
+	explicit           map[string]bool
 	Model              string   `json:"model"`
 	Provider           string   `json:"provider"` // catwalk provider id, e.g. openai, anthropic
 	APIType            string   `json:"api_type"` // responses | completions | messages
@@ -33,9 +32,16 @@ type Config struct {
 	MaxCostUSD         *float64 `json:"max_cost_usd"`
 	ContextWindow      *int     `json:"context_window"`
 	// Vision overrides whether the model takes images (the catalog says; set it for a model the catalog lacks).
-	Vision            *bool          `json:"vision"`
-	RequestExtra      map[string]any `json:"request_extra"`
-	RequestMaxRetries int            `json:"request_max_retries"`
+	Vision               *bool          `json:"vision"`
+	RequestExtra         map[string]any `json:"request_extra"`
+	RequestMaxRetries    int            `json:"request_max_retries"`
+	RequestTimeoutS      int            `json:"request_timeout_s"`
+	StreamIdleTimeoutS   int            `json:"stream_idle_timeout_s"`
+	ConnectionMaxRetries int            `json:"connection_max_retries"`
+	RetryTimeoutS        int            `json:"retry_timeout_s"`
+	TaskTimeoutS         int            `json:"task_timeout_s"`
+	SnapshotTimeoutS     int            `json:"snapshot_timeout_s"`
+	DebugTimings         bool           `json:"debug_timings"`
 	// MCPServers are the person's own: they come from config.json only, never from a repository.
 	Compaction compaction.Settings `json:"compaction"`
 	// Sandbox and BashEnv are opt-in limits on the model's commands (see package sandbox).
@@ -74,6 +80,7 @@ func Default() Config {
 		Model: "", Provider: "openai", APIType: "responses", APIBase: "https://api.openai.com/v1",
 		APIKeyEnv: "OPENAI_API_KEY", Auth: "auto", Stream: true, ReasoningEffort: "high",
 		BashTimeoutS: 120, ToolOutputMaxChars: 40000, StatusLine: true, MaxTurns: 1000, RequestMaxRetries: 4,
+		RequestTimeoutS: 600, StreamIdleTimeoutS: 120, ConnectionMaxRetries: 4, RetryTimeoutS: 120, SnapshotTimeoutS: 30,
 	}
 }
 
@@ -99,12 +106,25 @@ func Load(home string) (Config, error) {
 	if err != nil {
 		return cfg, err
 	}
-	// Decode onto the defaults so keys absent from the file keep their default. An unknown key is an error: a typo
-	// such as "sandbx" would otherwise leave the protection it was meant to turn on silently off.
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cfg); err != nil {
-		return cfg, fmt.Errorf("config.json: %w", err)
+	cfg, err = decode(b)
+	if err != nil {
+		return cfg, err
 	}
-	return cfg, nil
+	return cfg, ValidatePerformance(cfg)
+}
+
+// HasOverride reports explicit JSON keys, even when equal to the built-in value.
+func (c Config) HasOverride(path string) bool { return c.explicit[path] }
+
+// WithoutOverrides makes a copy so provider switches can discard connection provenance.
+func (c Config) WithoutOverrides(paths ...string) Config {
+	m := map[string]bool{}
+	for p, v := range c.explicit {
+		m[p] = v
+	}
+	for _, p := range paths {
+		delete(m, p)
+	}
+	c.explicit = m
+	return c
 }

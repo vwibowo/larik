@@ -47,12 +47,12 @@ func (d *delegate) Send(ctx context.Context, r provider.Request, t func(string))
 // slowSnap takes its checkpoint after a delay and records when it has.
 type slowSnap struct{ done chan struct{} }
 
-func (s *slowSnap) Checkpoint(string) (string, error) {
+func (s *slowSnap) CheckpointContext(context.Context, string) (string, error) {
 	time.Sleep(150 * time.Millisecond)
 	close(s.done)
 	return "c1", nil
 }
-func (s *slowSnap) Finish(string) error { return nil }
+func (s *slowSnap) FinishContext(context.Context, string) error { return nil }
 
 func TestDelegatedTurnUsesNoToolsAndWaitsForTheCheckpoint(t *testing.T) {
 	d := &delegate{fake: fake{script: []*provider.Response{

@@ -82,3 +82,22 @@ func TestLargeFileIsCut(t *testing.T) {
 		t.Fatalf("len=%d", len(r.Text))
 	}
 }
+
+func TestTrustRefusesMalformedList(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "trusted.json")
+	body := []byte(`{"not":"a list"}`)
+	if e := os.WriteFile(path, body, 0o600); e != nil {
+		t.Fatal(e)
+	}
+	if e := Trust(home, t.TempDir()); e == nil {
+		t.Fatal("trust silently replaced malformed list")
+	}
+	if e := Untrust(home, t.TempDir()); e == nil {
+		t.Fatal("untrust silently replaced malformed list")
+	}
+	b, _ := os.ReadFile(path)
+	if string(b) != string(body) {
+		t.Fatal("invalid trust file overwritten")
+	}
+}

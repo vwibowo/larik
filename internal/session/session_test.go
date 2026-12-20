@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -248,5 +249,30 @@ func TestOnlyOneWriterPerSession(t *testing.T) {
 	b.Unlock()
 	if err := Delete(home, dir); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMarkGoodReusesExactlyTheSavedBytes(t *testing.T) {
+	s, e := Open(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	s.Items = []provider.Item{json.RawMessage(`{"role":"user","content":"accepted"}`)}
+	if e = s.Save(); e != nil {
+		t.Fatal(e)
+	}
+	saved, _ := os.ReadFile(s.transcriptPath())
+	if e = os.WriteFile(s.transcriptPath(), []byte(`{"items":[]}`), 0o600); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.MarkGood(); e != nil {
+		t.Fatal(e)
+	}
+	good, _ := os.ReadFile(filepath.Join(s.Dir, "transcript.last_good.json"))
+	if string(good) != string(saved) {
+		t.Fatal("adopted an unaccepted external edit as the recovery copy")
+	}
+	if s.savedBytes != nil {
+		t.Fatal("retained an extra full transcript after MarkGood")
 	}
 }
