@@ -37,6 +37,34 @@ The interface is full-screen: a scrollable message view (mouse wheel, PgUp/PgDn)
 box (Enter sends, Shift+Enter or Alt+Enter adds a line, ↑/↓ browse earlier input) and the meter. Because it uses the
 alternate screen, select text with Shift-drag (Option-drag in some macOS terminals).
 
+### Status bar
+
+The pinned footer shows **provider/model, requested reasoning effort, model-shell authority, context usage, cost, and
+elapsed time** in a single priority-fitted row at every terminal size. A `+` means some
+fields did not fit—use **`/status`** for full details, including while a task is running.
+
+```text
+openai/gpt-… · eff high · shell proj · ctx 42% · est $0.12 · +
+```
+
+- `shell project` describes the opt-in macOS sandbox for **model shell commands**, not the entire application.
+  `project+` indicates configured write/read/socket exceptions. `shell unrestricted` (compact: `shell OFF`) means this
+  sandbox is off; `agent unconfined` means a delegated agent runs its own tools outside it. Your `!commands` always run
+  outside the model-shell sandbox and are identified separately while running.
+- `net all/local/none` describes sandboxed commands only, not model API traffic. Environment filtering is independent.
+- Effort is the requested adapter setting, including recognized request overrides, not a guarantee of remote support.
+  Generic effort is omitted for Messages/delegated routes that do not use that setting.
+- `ctx` is last-request input usage, or a `~` estimate after history changes. Unknown windows have no percentage;
+  no measurement yet shows `—`. Later tool results and unsent input may not be included.
+- Cost is labeled estimated, provider-reported, mixed, partial, or unknown as appropriate. A `/limit` is the configured
+  session-accounted cost guard, **not a guaranteed billing ceiling**. On ChatGPT sign-in, catalog estimates are not
+  subscription billing or remaining quota.
+- Trust and restart warnings take priority. Saved effort/sandbox settings are not shown as active before restart.
+
+`/status` opens a **read-only, scrollable inspector** for runtime settings, authority, usage/limits, workspace/session,
+and pending restart fields. Esc returns to the chat; Ctrl+C can still interrupt work. Incoming approval requests take
+precedence over the inspector. Use `/config` to edit settings; status inspection does not save or send anything.
+
 Images: write `@shot.png` (or `@"my shot.png"`, `@~/Desktop/a.png`) in a message, or drop an image file on the
 terminal, and the file goes to the model as an image (png, jpeg, gif or webp, up to 5 MB). It is stored inline in
 `transcript.json` in the API's own format. If the catalog says the model has no vision the path is sent as text instead;
@@ -70,7 +98,7 @@ Typing helps you along: `/` lists the commands (and `/model ` lists models), `@`
 working folder (or complete a path like `@src/`), and `!cmd` runs a shell command yourself and tells the model what it
 printed. ↑↓ choose, Tab completes, Enter accepts, Esc closes.
 
-Commands: `/config` (settings, wizards, credentials and trust), `/model [provider/model]` (a picker; same API type only), `/provider [name]` (a picker of every provider, agents
+Commands: `/status` (read-only runtime details), `/config` (settings, wizards, credentials and trust), `/model [provider/model]` (a picker; same API type only), `/provider [name]` (a picker of every provider, agents
 first; it starts a **new session** on the one you choose, because a transcript cannot move between providers; `/resume`
 goes back), `/resume [N]` (a picker), `/fork`, `/undo`,
 `/trust`, `/help`, `/quit`. Ctrl+C interrupts a turn. Typing while the model works queues a message for its next call.

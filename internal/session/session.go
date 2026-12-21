@@ -26,6 +26,9 @@ type Meta struct {
 	CachedTokens     int       `json:"cached_tokens"`
 	OutputTokens     int       `json:"output_tokens"`
 	LastContext      int       `json:"last_context_tokens"`
+	ContextSource    string    `json:"context_source,omitempty"` // reported | estimated; empty: unknown legacy provenance
+	ContextTurn      int       `json:"context_turn,omitempty"`
+	CostSource       string    `json:"cost_source,omitempty"` // estimated | reported | mixed; empty: unknown
 	CostUSD          float64   `json:"cost_usd"`
 	CostKnown        bool      `json:"cost_known"`
 	T0               time.Time `json:"t0"`

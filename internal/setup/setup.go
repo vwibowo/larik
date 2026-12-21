@@ -26,8 +26,9 @@ type Result struct {
 	Provider provider.Provider
 	Prices   *agent.Prices
 	Target   catalog.Target
-	Plan     bool // signed in with ChatGPT
-	Vision   bool // the model takes images
+	Auth     string // resolved credential category only, never credential contents
+	Plan     bool   // signed in with ChatGPT
+	Vision   bool   // the model takes images
 }
 
 // Build resolves cfg.Provider/cfg.Model. Credentials: the ChatGPT sign-in for OpenAI's own address when there is
@@ -80,7 +81,13 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	if cfg.Auth == "chatgpt" && !plan {
 		return nil, fmt.Errorf("ChatGPT sign-in requires OpenAI Responses at its official endpoint; choose Automatic or API key for this provider")
 	}
-	r := &Result{Target: t, Plan: plan, Vision: t.Model.Capabilities.Vision}
+	r := &Result{Target: t, Plan: plan, Vision: t.Model.Capabilities.Vision, Auth: "API key"}
+	if plan {
+		r.Auth = "ChatGPT"
+	}
+	if cfg.Auth == "none" {
+		r.Auth = "no auth"
+	}
 	if cfg.Vision != nil {
 		r.Vision = *cfg.Vision
 	}
@@ -305,4 +312,13 @@ func loopbackHTTP(u string) bool {
 	}
 	ip := net.ParseIP(h)
 	return ip != nil && ip.IsLoopback()
+}
+
+// Runtime captures the effective adapter settings without exposing credentials.
+func (r *Result) Runtime() provider.RuntimeInfo {
+	info := provider.DescribeRuntime(r.Provider)
+	if r.Auth != "" {
+		info.Auth = r.Auth
+	}
+	return info
 }

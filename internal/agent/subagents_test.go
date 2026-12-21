@@ -64,6 +64,9 @@ func TestParentJoinsWorkersAccountsUsageAndIsolatesContexts(t *testing.T) {
 	if created.Load() != 2 || active.Load() != 0 || a.Sess.Meta.InputTokens != 185 || a.Sess.Meta.OutputTokens != 12 || a.Sess.Meta.LastContext != 88 || a.Sess.Meta.SubagentCalls != 2 || a.Sess.Meta.SubagentRequests != 2 {
 		t.Fatalf("bad parent state: %+v", a.Sess.Meta)
 	}
+	if a.Sess.Meta.ContextSource != "reported" || a.Sess.Meta.ContextTurn != a.Sess.Meta.Turn {
+		t.Fatalf("worker replaced parent provenance: %+v", a.Sess.Meta)
+	}
 	hasFindings := false
 	if len(p.seen) == 2 {
 		for _, item := range p.seen[1] {

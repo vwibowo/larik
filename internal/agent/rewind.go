@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"larik-rook/internal/compaction"
 	"larik-rook/internal/provider"
 	"larik-rook/internal/snapshots"
 )
@@ -88,6 +89,8 @@ func (a *Agent) Rewind(t Turn, files bool) (*snapshots.Result, error) {
 		}
 	}
 	a.Sess.Items = append([]provider.Item(nil), a.Sess.Items[:t.Item]...)
+	a.Sess.Meta.LastContext = compaction.Estimate(a.Sess.Items)
+	a.Sess.Meta.ContextSource, a.Sess.Meta.ContextTurn = "estimated", a.Sess.Meta.Turn
 	if err := a.Sess.Save(); err != nil {
 		return res, err
 	}

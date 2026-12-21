@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"larik-rook/internal/compaction"
 	"larik-rook/internal/telemetry"
 )
 
@@ -35,6 +36,10 @@ func (a *Agent) timed(ctx context.Context, phase string, fn func() error) error 
 func (a *Agent) checkEdits(ctx context.Context) (bool, string) {
 	done := telemetry.Start(ctx, "transcript_check")
 	ok, note := a.Sess.AdoptEdit()
+	if ok {
+		a.Sess.Meta.LastContext = compaction.Estimate(a.Sess.Items)
+		a.Sess.Meta.ContextSource, a.Sess.Meta.ContextTurn = "estimated", a.Sess.Meta.Turn
+	}
 	done(nil)
 	return ok, note
 }

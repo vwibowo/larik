@@ -396,10 +396,10 @@ func delegatedSafety(cfg *config.Config, headless bool) string {
 	}
 	perm, key := setup.DelegatedPermission(cfg)
 	switch {
-	case !headless:
-		return s + " Its requests to run commands or edit files are asked here."
 	case perm == "allow":
 		return s + " Every request it makes is allowed (" + key + ")."
+	case !headless && perm != "deny":
+		return s + " Its requests to run commands or edit files are asked here."
 	}
 	return s + ` Its requests to run commands or edit files are denied; set ` + key + ` to "allow" to allow them.`
 }
@@ -526,6 +526,7 @@ func runTUI(a *agent.Agent, current func() *setup.Result, cfg config.Config, sto
 	title := built.Target.ProviderID + "/" + built.Target.Model.ID
 	return tui.Run(ctx, tui.Options{Agent: a, Title: title, APIType: string(built.Target.APIType),
 		InitialPrompt: h.initialPrompt,
+		Runtime:       built.Runtime(),
 		Config:        &configOpt,
 		Providers:     func() []tui.Choice { return providerChoices(&cfg) },
 		NewProvider:   h.newProvider,

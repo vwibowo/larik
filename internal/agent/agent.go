@@ -314,6 +314,8 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 			// A 400 after a model edit means the edit was invalid: restore the last accepted transcript.
 			if errors.As(err, &pe) && pe.Status == 400 && a.Sess.EditPending && !IsContextFull(err) &&
 				a.Sess.RestoreGood() == nil {
+				a.Sess.Meta.LastContext = compaction.Estimate(a.Sess.Items)
+				a.Sess.Meta.ContextSource, a.Sess.Meta.ContextTurn = "estimated", a.Sess.Meta.Turn
 				a.notes = append(a.notes, "[harness] the API rejected your edited transcript; the last accepted one "+
 					"was restored. Error: "+clip(pe.Body, 1500))
 				continue
@@ -468,6 +470,25 @@ func (a *Agent) account(u provider.Usage) {
 	m.CachedTokens += u.Cached
 	m.OutputTokens += u.Output
 	m.LastContext = u.Input
+	m.ContextSource, m.ContextTurn = "reported", m.Turn
+	if u.Input <= 0 {
+		m.ContextSource = ""
+	} // absent usage is not a measured zero-sized context
+	source := ""
+	if u.CostUSD > 0 {
+		source = "reported"
+	} else if a.Prices != nil {
+		source = "estimated"
+	}
+	if source != "" {
+		if m.CostSource == "" && m.CostUSD == 0 {
+			m.CostSource = source
+		} else if m.CostSource != source {
+			m.CostSource = "mixed"
+		}
+	} else if u.Input > 0 || u.Output > 0 {
+		m.CostKnown = false
+	}
 	switch {
 	case u.CostUSD > 0:
 		m.CostUSD += u.CostUSD
@@ -547,6 +568,7 @@ func (a *Agent) compact(ctx context.Context, reason string) (changed bool, err e
 			err = errors.New("the summary was empty, cut off, refused or contained tool calls")
 		}
 	}
+	a.Sess.Meta.ContextSource, a.Sess.Meta.ContextTurn = meta.ContextSource, meta.ContextTurn
 	a.Sess.Meta.LastContext = ctxTokens // the summary call's size is not the conversation's
 	if err != nil {
 		a.Sess.Meta.Turn = meta.Turn
@@ -571,6 +593,7 @@ func (a *Agent) compact(ctx context.Context, reason string) (changed bool, err e
 		}
 	}
 	a.Sess.Items = repl
+	a.Sess.Meta.ContextSource, a.Sess.Meta.ContextTurn = "estimated", a.Sess.Meta.Turn
 	a.Sess.Meta.LastContext = compaction.Estimate(repl) // until the next request reports the real size
 	if err := a.timed(ctx, "transcript_save", a.Sess.Save); err != nil {
 		return false, err
@@ -629,6 +652,7 @@ func (a *Agent) shrink(ctx context.Context, reason string) bool {
 	}
 	a.Sess.Items = items
 	a.Sess.Meta.LastContext = compaction.Estimate(items)
+	a.Sess.Meta.ContextSource, a.Sess.Meta.ContextTurn = "estimated", a.Sess.Meta.Turn
 	if err := a.timed(ctx, "transcript_save", a.Sess.Save); err != nil {
 		return false
 	}

@@ -179,7 +179,11 @@ func TestMeterShowsContext(t *testing.T) {
 	w := 1000
 	m.ag.Cfg.ContextWindow = &w
 	m.meta.LastContext = 500
-	if got := m.meter(); !strings.Contains(got, "500/1k") || !strings.Contains(got, "t/m") {
+	if got := m.meter(); !strings.Contains(got, "ctx ~50%") || !strings.Contains(got, "t/m") || strings.Contains(got, "\n") {
+		t.Fatal(got)
+	}
+	// Exact counts stay available when the single-row footer uses a compact percentage.
+	if got := m.statusDetails(); !strings.Contains(got, "500/1k") {
 		t.Fatal(got)
 	}
 }

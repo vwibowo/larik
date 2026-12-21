@@ -106,8 +106,10 @@ func (a *Agent) runSubagents(ctx context.Context, k int, call provider.Call) str
 		out = "subagents: " + e.Error()
 	} else {
 		parentContext := a.Sess.Meta.LastContext
+		parentSource, parentTurn := a.Sess.Meta.ContextSource, a.Sess.Meta.ContextTurn
 		a.account(batch.Usage)
 		a.Sess.Meta.LastContext = parentContext
+		a.Sess.Meta.ContextSource, a.Sess.Meta.ContextTurn = parentSource, parentTurn
 		a.Sess.Meta.SubagentCalls += len(tasks)
 		a.Sess.Meta.SubagentRequests += batch.Requests
 		out = batch.JSON()

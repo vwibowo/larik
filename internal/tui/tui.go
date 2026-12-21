@@ -26,6 +26,7 @@ import (
 	"larik-rook/internal/config"
 	"larik-rook/internal/configui"
 	"larik-rook/internal/provider"
+	"larik-rook/internal/sandbox"
 	"larik-rook/internal/session"
 	"larik-rook/internal/setup"
 	"larik-rook/internal/snapshots"
@@ -43,6 +44,7 @@ type Options struct {
 	Build func(spec string) (*setup.Result, error)
 	// APIType of the running provider: switching across API types would break the native transcript.
 	APIType string
+	Runtime provider.RuntimeInfo // resolved, credential-free adapter settings
 	Title   string
 	Cwd     string
 	// Undo takes back the last turn's file changes; nil when undo is unavailable.
@@ -91,7 +93,10 @@ type (
 		desc  string
 		reply chan bool
 	}
-	meterMsg session.Meta
+	meterMsg struct {
+		meta   session.Meta
+		window int
+	}
 	retryMsg struct {
 		n    int
 		wait time.Duration
@@ -136,6 +141,14 @@ type block struct {
 }
 
 type model struct {
+	runtime                                            provider.RuntimeInfo
+	shellPolicy                                        sandbox.Summary
+	statusCfg                                          config.Config
+	statusPriced                                       bool
+	statusInfo                                         session.Info
+	statusDir                                          string
+	statusPane                                         *viewport.Model
+	restartFields                                      []string
 	lastActivity                                       time.Time
 	conf                                               *configui.Model
 	configBase                                         config.Document
@@ -210,6 +223,12 @@ func newModel(root context.Context, o Options) *model {
 			m.configBase = s.Document.Clone()
 		}
 	}
+	m.runtime = o.Runtime
+	if m.runtime.Auth == "" {
+		m.runtime = provider.DescribeRuntime(m.ag.Prov)
+	}
+	m.shellPolicy = m.ag.Confine.Summary()
+	m.captureStatus()
 	m.hi = len(m.hist)
 	m.checkTrust()
 	m.resize(80, 24)
@@ -315,7 +334,13 @@ func (m *model) hook() {
 				return false
 			}
 		},
-		Meter: func(meta session.Meta) { m.send(meterMsg(meta)) }, // called on the agent goroutine
+		Meter: func(meta session.Meta) {
+			window := 0
+			if w := m.ag.Cfg.ContextWindow; w != nil {
+				window = *w
+			}
+			m.send(meterMsg{meta, window})
+		}, // called on the agent goroutine
 		Retry: func(n int, wait time.Duration, why string) {
 			control(retryMsg{n, wait, why})
 		},
@@ -325,9 +350,9 @@ func (m *model) hook() {
 // ---- layout ----------------------------------------------------------------------------------------------- //
 
 func (m *model) resize(w, h int) {
-	m.width, m.height = max(w, 20), max(h, 8)
+	m.width, m.height = max(w, 1), max(h, 1)
 	if r, err := glamour.NewTermRenderer(glamour.WithStandardStyle("dark"),
-		glamour.WithWordWrap(min(m.width-2, 100))); err == nil {
+		glamour.WithWordWrap(max(1, min(m.width-2, 100)))); err == nil {
 		m.md = r
 	}
 	m.dirty = true
@@ -336,7 +361,7 @@ func (m *model) resize(w, h int) {
 
 // layout sizes the parts: the input box grows with its text, the message view takes what is left.
 func (m *model) layout() {
-	m.ta.SetWidth(m.width - 6) // border and padding
+	m.ta.SetWidth(max(1, m.width-6)) // border and padding
 	box := m.ta.Height() + 2
 	if m.pick != nil {
 		box = m.pick.height()
@@ -344,7 +369,7 @@ func (m *model) layout() {
 		box += m.sug.height()
 	}
 	m.vp.SetWidth(m.width)
-	m.vp.SetHeight(max(3, m.height-box-2)) // an activity line above the box, the meter below
+	m.vp.SetHeight(max(1, m.height-box-2)) // an activity line above the box, the meter below
 	m.refresh()
 }
 
@@ -496,12 +521,18 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	cmd := m.update(msg)
+	if !m.running {
+		m.captureStatus()
+	}
 	m.suggest()
 	m.layout() // the input may have grown or shrunk, and content may have changed
 	return m, cmd
 }
 
 func (m *model) update(msg tea.Msg) tea.Cmd {
+	if cmd, handled := m.statusInput(msg); handled {
+		return cmd
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
@@ -541,11 +572,18 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		m.add(kInfo, "⟲ "+string(msg))
 		return nil
 	case permissionMsg:
+		m.statusPane = nil // approvals take precedence over the read-only inspector
 		m.perms = append(m.perms, msg)
 		m.askNext()
 		return nil
 	case meterMsg:
-		m.meta = session.Meta(msg)
+		m.meta = msg.meta
+		if msg.window > 0 {
+			window := msg.window
+			m.statusCfg.ContextWindow = &window
+		} else {
+			m.statusCfg.ContextWindow = nil
+		}
 		return nil
 	case retryMsg:
 		m.add(kInfo, fmt.Sprintf("↻ retry %d in %.1fs: %s", msg.n, msg.wait.Seconds(), msg.why))
@@ -694,6 +732,11 @@ func (m *model) submit() tea.Cmd {
 	if text == "" {
 		return nil
 	}
+	if text == "/status" {
+		m.ta.Reset()
+		m.openStatus()
+		return nil
+	}
 	if m.running && (m.bang || strings.HasPrefix(text, "/")) {
 		m.add(kInfo, "wait until the current task finishes, then press Enter to send this message")
 		return nil
@@ -728,6 +771,7 @@ func (m *model) submit() tea.Cmd {
 
 // start runs the agent on text in its own goroutine.
 func (m *model) start(text string) tea.Cmd {
+	m.captureStatus()
 	ctx, cancel := context.WithCancel(m.root)
 	m.cancel, m.running, m.act = cancel, true, ""
 	m.taskStarted = time.Now()
@@ -752,6 +796,9 @@ func (m *model) command(text string) tea.Cmd {
 	switch f[0] {
 	case "/quit", "/exit":
 		return tea.Quit
+	case "/status":
+		m.openStatus()
+		return nil
 	case "/config":
 		if m.running {
 			return say("Wait for the current task to finish, or press Ctrl+C to stop it.")
@@ -784,6 +831,12 @@ func (m *model) command(text string) tea.Cmd {
 				saved(d)
 			}
 			m.configRestart = config.NeedsRestart(m.configBase, d)
+			m.restartFields = nil
+			for _, path := range config.Changed(m.configBase, d) {
+				if f, ok := config.Find(path); ok && f.Effect == config.Restart {
+					m.restartFields = append(m.restartFields, path)
+				}
+			}
 			if next, e := config.NextTaskConfig(runtimeCfg, d); e == nil {
 				runtimeCfg = next
 			}
@@ -842,6 +895,7 @@ func (m *model) command(text string) tea.Cmd {
 			m.opt.Config.Sources["model"] = "session /model switch"
 		}
 		m.opt.Title = r.Target.ProviderID + "/" + r.Target.Model.ID
+		m.runtime = r.Runtime()
 		// Lists and -c go by what the session last used, so record the switch now rather than at the next turn.
 		m.ag.Sess.Info.Provider, m.ag.Sess.Info.Model = r.Target.ProviderID, r.Target.Model.ID
 		if m.ag.Sess.Info.Title != "" {
@@ -954,6 +1008,7 @@ func (m *model) provider(args []string) tea.Cmd {
 	}
 	m.opt.APIType = string(r.Target.APIType)
 	m.opt.Title = r.Target.ProviderID + "/" + r.Target.Model.ID
+	m.runtime = r.Runtime()
 	m.meta = m.ag.Sess.Meta
 	m.blocks, m.dirty = nil, true // a new conversation replaces the old one on screen
 	m.add(kInfo, "new session on "+m.opt.Title+" (/resume goes back to an earlier one)")
@@ -1052,9 +1107,15 @@ func (m *model) View() tea.View {
 	if m.conf != nil {
 		return m.conf.View()
 	}
+	if m.statusPane != nil {
+		return m.statusView()
+	}
 	act := ""
 	if m.running {
 		a := m.act
+		if m.bang {
+			a = "user shell · not sandboxed"
+		}
 		if a == "" {
 			a = "thinking…"
 		}
@@ -1076,45 +1137,11 @@ func (m *model) View() tea.View {
 	} else if m.sug != nil {
 		box = m.sug.view(m.width) + "\n" + box
 	}
-	v := tea.NewView(strings.Join([]string{m.vp.View(), act, box, m.meter()}, "\n"))
+	v := tea.NewView(fitScreen(strings.Join([]string{m.vp.View(), act, box, m.meter()}, "\n"), m.width, m.height))
 	v.AltScreen = true
 	v.ReportFocus = true
 	v.MouseMode = tea.MouseModeCellMotion
 	return v
-}
-
-// meter is the footer: model, context bar, cost and time.
-func (m *model) meter() string {
-	var parts []string
-	parts = append(parts, m.opt.Title)
-	if w := m.ag.Cfg.ContextWindow; w != nil && *w > 0 {
-		frac := float64(m.meta.LastContext) / float64(*w)
-		parts = append(parts, fmt.Sprintf("ctx %s %s/%s", bar(frac, 10), short(m.meta.LastContext), short(*w)))
-	} else {
-		parts = append(parts, "ctx "+short(m.meta.LastContext))
-	}
-	if m.ag.Prices != nil || m.meta.CostUSD > 0 { // a provider that prices its own calls (Claude Code) has no price table
-		parts = append(parts, fmt.Sprintf("$%.2f", m.meta.CostUSD))
-	}
-	if m.running && !m.taskStarted.IsZero() {
-		parts = append(parts, "task "+elapsed(time.Since(m.taskStarted)))
-	} else {
-		parts = append(parts, fmt.Sprintf("session %.1fm", time.Since(m.meta.T0).Minutes()))
-	}
-	if m.configRestart {
-		parts = append(parts, "settings saved · restart required")
-	}
-	line := dim.Render(strings.Join(parts, " · "))
-	if m.untrusted {
-		line = warnSty.Render("⚠ Project instructions off · /trust") + "  " + line
-	}
-	return lipgloss.NewStyle().MaxWidth(m.width).Render(line)
-}
-
-func bar(frac float64, n int) string {
-	frac = max(0, min(1, frac))
-	full := int(frac*float64(n) + 0.5)
-	return accent.Render(strings.Repeat("█", full)) + dim.Render(strings.Repeat("░", n-full))
 }
 
 func short(n int) string {
@@ -1233,9 +1260,13 @@ func (m *model) shell(cmd string) tea.Cmd {
 		m.add(kInfo, "wait until the turn ends (ctrl+c interrupts it)")
 		return nil
 	}
+	m.captureStatus()
 	m.add(kTool, "you ran").extra = cmd
 	ctx, cancel := context.WithCancel(m.root)
 	m.cancel, m.running, m.bang, m.act = cancel, true, true, "running !"+clipText(cmd, 40)
+	m.taskStarted = time.Now()
+	m.stageStarted, m.lastActivity = m.taskStarted, m.taskStarted
+	m.timingContext = nil
 	send, dir := m.send, m.ag.Cfg.Workdir
 	out := filepath.Join(m.ag.Sess.Dir, "outputs", fmt.Sprintf("user_%d.txt", time.Now().UnixNano()))
 	go func() {
