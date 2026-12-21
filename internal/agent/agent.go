@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"larik-rook/internal/attach"
@@ -77,6 +78,7 @@ type Agent struct {
 	taskStarted                          time.Time
 	taskContext                          context.Context
 	gate                                 chan struct{} // closed once the turn's checkpoint is taken; commands wait for it
+	gateWaited                           atomic.Bool   // a command waited on gate this turn
 }
 
 // New builds an agent with the bash tool.
@@ -198,6 +200,7 @@ func (a *Agent) Submit(ctx context.Context, text string) (reply string, err erro
 		checkpointCtx, stopCheckpoint := context.WithTimeout(ctx, time.Duration(budget)*time.Second)
 		var cerr error
 		a.gate = gate
+		a.gateWaited.Store(false)
 		go func() {
 			done := telemetry.Start(checkpointCtx, "snapshot_prepare")
 			commit, cerr = a.Snap.CheckpointContext(checkpointCtx, text)
@@ -205,10 +208,21 @@ func (a *Agent) Submit(ctx context.Context, text string) (reply string, err erro
 			close(gate)
 		}()
 		defer func() {
+			// The turn ended before the checkpoint did (the model answered without a command): stopping it
+			// here is deliberate, not a failure, so it is not reported unless a command waited for it.
+			stoppedHere := false
+			select {
+			case <-gate:
+			default:
+				stoppedHere = checkpointCtx.Err() == nil
+			}
 			stopCheckpoint()
 			a.stage("finalizing_undo", 0)
 			<-gate
 			if cerr != nil {
+				if stoppedHere && !a.gateWaited.Load() {
+					return
+				}
 				a.notice("undo is not available for this turn: " + cerr.Error())
 				return
 			}
