@@ -32,6 +32,7 @@ import (
 	"larik-rook/internal/skills"
 	"larik-rook/internal/snapshots"
 	"larik-rook/internal/telemetry"
+	"larik-rook/internal/termproto"
 	"larik-rook/internal/tui"
 )
 
@@ -44,7 +45,9 @@ func main() {
 	prompt := flag.String("p", "", "run headless: activity on stderr, final reply on stdout")
 	initialPrompt := flag.String("prompt", "", "open the TUI and send this as the first message")
 	cont := flag.Bool("c", false, "continue the last session in this directory")
+	resumeID := flag.String("r", "", "continue the session with this id (see `larik-rook sessions`)")
 	flag.Parse()
+	resumeToken = termproto.TakeToken() // before anything is started that could inherit it
 	var err error
 	switch flag.Arg(0) {
 	case "config":
@@ -68,10 +71,13 @@ func main() {
 	case "logout":
 		err = logout()
 	default:
-		if *prompt != "" && *initialPrompt != "" {
+		switch {
+		case *prompt != "" && *initialPrompt != "":
 			err = fmt.Errorf("use --prompt for the TUI or -p for headless mode, not both")
-		} else {
-			err = run(*prompt, *cont, *provFlag, *modelFlag, *initialPrompt)
+		case *cont && *resumeID != "":
+			err = fmt.Errorf("use -c for the newest session here or -r ID for one session, not both")
+		default:
+			err = run(*prompt, *cont, *resumeID, *provFlag, *modelFlag, *initialPrompt)
 		}
 	}
 	if err != nil {
@@ -80,7 +86,7 @@ func main() {
 	}
 }
 
-func run(prompt string, cont bool, prov, model, initialPrompt string) error {
+func run(prompt string, cont bool, resumeID, prov, model, initialPrompt string) error {
 	sources := map[string]string{}
 	if prov != "" {
 		sources["provider"] = "CLI --provider"
@@ -106,8 +112,14 @@ func run(prompt string, cont bool, prov, model, initialPrompt string) error {
 		cfg.Workdir = r
 	}
 	var resumed *session.Listed
-	if cont {
+	if cont || resumeID != "" {
 		l, ok := session.Latest(home, cfg.Workdir)
+		if resumeID != "" {
+			if l, err = findSession(home, resumeID); err != nil {
+				return err
+			}
+			ok = true
+		}
 		if !ok {
 			return fmt.Errorf("no earlier session in %s", cfg.Workdir)
 		}
@@ -343,6 +355,7 @@ func run(prompt string, cont bool, prov, model, initialPrompt string) error {
 				return pendingHint(agentsmd.Load(home, cfg.Workdir).Pending, skills.Load(home, cfg.Workdir).Pending)
 			},
 			safety: safety,
+			term:   newTermReporter(cfg.Workdir, func() *session.Session { return a.Sess }),
 			skills: func() []tui.Skill { return tuiSkills(home, cfg.Workdir) },
 			rename: func(title string) error { return a.Sess.SetTitle(title) },
 			delete: func(l session.Listed) error {
@@ -369,7 +382,10 @@ func run(prompt string, cont bool, prov, model, initialPrompt string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	status := newHeadlessStatus()
+	status.report(termproto.Working, prompt)
 	reply, err := a.Submit(ctx, prompt)
+	status.done(err)
 	if err != nil {
 		return err
 	}
@@ -504,6 +520,7 @@ type tuiHooks struct {
 	trust         func() (string, error)
 	skills        func() []tui.Skill
 	safety        string
+	term          tui.Term // OSC 7501 status and OSC 7577 resume reports; nil when stdout is not a terminal
 	untrusted     func() string
 	rename        func(string) error
 	delete        func(session.Listed) error
@@ -532,6 +549,7 @@ func runTUI(a *agent.Agent, current func() *setup.Result, cfg config.Config, sto
 		NewProvider:   h.newProvider,
 		Undo:          h.undo, Sessions: h.sessions, Resume: h.resume, ShowHistory: h.history,
 		Cwd: cfg.Workdir, History: loadHistory(), SaveHistory: saveHistory, Startup: h.startup, Trust: h.trust, Fork: h.fork, Models: h.models, Skills: h.skills, Safety: h.safety, Untrusted: h.untrusted, Rename: h.rename, Delete: h.delete,
+		Term: h.term,
 		Build: func(spec string) (*setup.Result, error) {
 			built := current()                                        // /provider may have changed it
 			if p, ok := built.Provider.(provider.ModelSwitcher); ok { // the same agent, another of its models

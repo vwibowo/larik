@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -77,6 +78,19 @@ type Options struct {
 	Safety string
 	// Skills lists the skills the person can invoke as /name; read each time so a trust given meanwhile shows.
 	Skills func() []Skill
+	// Term tells the terminal what the program is doing and how to bring it back; nil tells it nothing.
+	Term Term
+}
+
+// Term builds the reports the interface sends to the terminal as its state changes (OSC 7501 status, OSC 7577
+// resume). Each method returns the bytes to write, or "" to send nothing.
+type Term interface {
+	// Status reports a state (idle, working, blocked, done, error), a blocked kind and a one-line reason.
+	Status(state, kind, msg string) string
+	// Resume reports how to bring back the running session; it is asked again whenever the session changes.
+	Resume() string
+	// Quit is sent as the interface ends: byPerson is true when the person quit, false for a signal or a failure.
+	Quit(byPerson bool) string
 }
 
 // Skill is one invocable skill: /Name [task] asks the model to read Path and then do the task.
@@ -190,6 +204,11 @@ type model struct {
 	untrusted                                          bool      // project files were found but not loaded: the footer says so
 	escAt                                              time.Time // the last esc on an empty input: a second one soon after opens /rewind
 	draft                                              string    // what was typed before browsing history
+	// The terminal reports: what was last sent (to send only changes), the permission being asked, and how the last
+	// turn ended until the person looks (a key or focus turns done and error back to idle).
+	termStatusKey, termResumeKey string
+	permDesc                     string
+	outcome, outcomeMsg          string
 	// send delivers a message to the program from the agent goroutine; tests replace it.
 	send func(tea.Msg)
 	root context.Context
@@ -268,6 +287,9 @@ func Run(ctx context.Context, o Options) error {
 	m.send = p.Send
 	m.hook()
 	_, err := p.Run()
+	if o.Term != nil { // the program has stopped drawing: write straight to the terminal
+		_, _ = os.Stdout.WriteString(o.Term.Quit(err == nil && ctx.Err() == nil))
+	}
 	if m.delivery != nil {
 		m.delivery.Close()
 	}
@@ -290,6 +312,7 @@ func (m *model) askNext() {
 	m.perms = m.perms[1:]
 	answer := func(ok bool) { req.reply <- ok } // buffered: a closed turn cannot block it
 	desc := strings.Join(strings.Fields(req.desc), " ")
+	m.permDesc = desc
 	m.pick = &picker{title: "the agent wants to run: " + clipText(desc, 100) + " —",
 		all:    []Choice{{"allow", "run it this once"}, {"deny", "refuse it"}},
 		onPick: func(c Choice) { answer(c.Spec == "allow") }, onClose: func() { answer(false) }}
@@ -520,13 +543,60 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.FocusMsg: // the person is here: a finished turn's result has been seen
+		m.outcome, m.outcomeMsg = "", ""
+	}
 	cmd := m.update(msg)
 	if !m.running {
 		m.captureStatus()
 	}
 	m.suggest()
 	m.layout() // the input may have grown or shrunk, and content may have changed
+	if t := m.termReport(); t != nil {
+		cmd = tea.Batch(cmd, t)
+	}
 	return m, cmd
+}
+
+// termState is what the status report says now: waiting on a permission, working, or how the last turn ended.
+func (m *model) termState() (state, kind, msg string) {
+	switch {
+	case m.permPick != nil && m.pick == m.permPick:
+		return "blocked", "permission", "wants to run: " + m.permDesc
+	case m.running:
+		if m.act == "" {
+			return "working", "", "working"
+		}
+		return "working", "", m.act
+	case m.outcome != "":
+		return m.outcome, "", m.outcomeMsg
+	}
+	return "idle", "", ""
+}
+
+// termReport sends the status and resume reports that changed since the last ones sent.
+func (m *model) termReport() tea.Cmd {
+	if m.opt.Term == nil {
+		return nil
+	}
+	var out string
+	state, kind, msg := m.termState()
+	if k := state + "\x00" + kind + "\x00" + msg; k != m.termStatusKey {
+		m.termStatusKey = k
+		out += m.opt.Term.Status(state, kind, msg)
+	}
+	// The transcript is the agent goroutine's while a turn runs; the session is looked at between turns only.
+	if !m.running {
+		if k := m.ag.Sess.Dir + "\x00" + strconv.FormatBool(len(m.ag.Sess.Items) > 0); k != m.termResumeKey {
+			m.termResumeKey = k
+			out += m.opt.Term.Resume()
+		}
+	}
+	if out == "" {
+		return nil
+	}
+	return tea.Raw(out)
 }
 
 func (m *model) update(msg tea.Msg) tea.Cmd {
@@ -606,10 +676,12 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		m.flush()
 		switch {
 		case msg.err == nil:
+			m.outcome, m.outcomeMsg = "done", "reply ready"
 		case strings.Contains(msg.err.Error(), "context canceled"):
-			m.add(kInfo, "— interrupted —")
+			m.add(kInfo, "— interrupted —") // an interrupted program is at rest: idle
 		default:
 			m.add(kError, msg.err.Error())
+			m.outcome, m.outcomeMsg = "error", msg.err.Error()
 		}
 		return nil
 	case tea.BlurMsg:

@@ -74,6 +74,17 @@ Sessions: `/rename <title>` retitles the current one (a bare `/rename` starts fr
 other sessions of this folder and asks before removing one; keep is the default answer. It deletes the session's
 conversation and outputs only, never project files; the folder's undo history is shared and stays. From the shell:
 `larik-rook sessions` lists this folder's sessions by id, `sessions rename ID TITLE`, `sessions delete ID`.
+`larik-rook -r ID` continues one session by id.
+
+Terminal reports: in a terminal, larik-rook tells the terminal what it is doing with
+[OSC 7501](https://www.superlogical.com/rex/docs/build/program-status) (`idle`, `working` with the current step,
+`blocked` with `kind=permission` while a delegated agent waits for your answer, `done` until you come back to the
+window, `error`), so a terminal that supports it can show it in a tab or notify you. When the terminal sets
+`OSC7577_TOKEN` it also reports with [OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume) how to
+bring the session back after the terminal restarts (`larik-rook -r ID` in the session's folder, or a fresh start on
+the same provider and model before the first message). Quitting with ctrl+d, ctrl+c twice or `/quit` removes that
+record; a signal or a closed terminal keeps it. The token is removed from larik-rook's environment at start, so no
+command, agent or MCP server it runs sees it. `-p` runs report status on stderr when it is a terminal.
 
 One larik-rook at a time may have a session open (a lock file, `session.lock`, in its folder; the system drops it when
 the process ends, even after a crash). Starting with `-c` on a session open elsewhere
