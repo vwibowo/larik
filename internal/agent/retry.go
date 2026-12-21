@@ -159,7 +159,7 @@ func (a *Agent) call(ctx context.Context, req provider.Request, onText func(stri
 				onText(s)
 			}
 		})
-		if attemptCtx.Err() != nil {
+		if err != nil && attemptCtx.Err() != nil { // a finished response stands even if the attempt ended as it arrived
 			err = context.Cause(attemptCtx)
 		}
 		finish(err)

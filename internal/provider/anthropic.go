@@ -165,7 +165,9 @@ func (p *Anthropic) Send(ctx context.Context, req Request, onText func(string)) 
 					onText(ev.Delta.Text)
 				}
 			case "input_json_delta":
-				partial[ev.Index].WriteString(ev.Delta.PartialJSON)
+				if builder, ok := partial[ev.Index]; ok { // only a tool_use block takes input
+					builder.WriteString(ev.Delta.PartialJSON)
+				}
 			case "thinking_delta":
 				builder := thinkingParts[ev.Index]
 				if builder == nil {

@@ -55,3 +55,28 @@ func TestAnthropicAssemblesBlocks(t *testing.T) {
 		t.Fatal(body)
 	}
 }
+
+func TestAnthropicIgnoresInputDeltaOutsideToolUse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, e := range [][2]string{
+			{"message_start", `{"type":"message_start","message":{"usage":{"input_tokens":1,"output_tokens":1}}}`},
+			{"content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`},
+			{"content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"x\":"}}`},
+			{"content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`},
+			{"message_delta", `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}`},
+			{"message_stop", `{"type":"message_stop"}`},
+		} {
+			_, _ = w.Write([]byte("event: " + e[0] + "\ndata: " + e[1] + "\n\n"))
+		}
+	}))
+	defer srv.Close()
+	p := NewAnthropic(srv.URL, "k", "m", option.WithMaxRetries(0))
+	resp, err := p.Send(context.Background(), Request{Items: []Item{p.User("hi")}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Reply != "ok" || len(resp.Calls) != 0 {
+		t.Fatalf("%+v", resp)
+	}
+}

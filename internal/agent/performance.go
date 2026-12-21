@@ -105,6 +105,7 @@ func (a *Agent) waitSnapshot(ctx context.Context) (err error) {
 		return nil
 	default:
 	}
+	a.gateWaited.Store(true)
 	a.stage("preparing_undo", 0)
 	done := telemetry.Start(ctx, "snapshot_wait")
 	defer func() { done(err) }()
