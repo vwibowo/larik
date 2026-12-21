@@ -217,10 +217,16 @@ func (p *ACP) onUpdate(sid string, u acp.Update) {
 			p.window.Store(int64(u.Size))
 		}
 	case "tool_call":
+		if f := p.observer().ToolEvent; f != nil {
+			f(ToolEvent{ID: u.ToolCallID, Name: u.ToolKind, Command: u.Title, Description: u.Name, State: "running"})
+		}
 		if f := p.observer().ToolStart; f != nil {
 			f(u.Title, u.Name)
 		}
 	case "tool_call_update":
+		if f := p.observer().ToolEvent; f != nil && (u.Status == "completed" || u.Status == "failed") {
+			f(ToolEvent{ID: u.ToolCallID, State: u.Status, Result: u.Title})
+		}
 		if f := p.observer().ToolEnd; f != nil && (u.Status == "completed" || u.Status == "failed") {
 			f(u.Status + ": " + u.Title)
 		}

@@ -69,6 +69,11 @@ func (a *Agent) runSubagents(ctx context.Context, k int, call provider.Call) str
 	}
 	firstID := a.subagentStarted + 1
 	a.subagentStarted += len(tasks)
+	toolID := call.ID
+	if toolID == "" {
+		toolID = fmt.Sprintf("subagents-%d-%d", a.Sess.Meta.Turn, k)
+	}
+	a.toolEvent(provider.ToolEvent{ID: toolID, Name: "subagents", Command: "subagents", Description: fmt.Sprintf("Run %d read-only analysis worker(s)", len(tasks)), State: "running"})
 	if a.Ev.ToolStart != nil {
 		a.Ev.ToolStart("subagents", fmt.Sprintf("Run %d read-only analysis worker(s)", len(tasks)))
 	}
@@ -120,6 +125,14 @@ func (a *Agent) runSubagents(ctx context.Context, k int, call provider.Call) str
 		}
 	}
 	a.stage("waiting_provider", 0)
+	state := "finished" // individual worker outcomes are retained in the batch result
+	if e != nil {
+		state = "failed"
+	}
+	if ctx.Err() != nil {
+		state = "interrupted"
+	}
+	a.toolEvent(provider.ToolEvent{ID: toolID, State: state, Result: out})
 	if a.Ev.ToolEnd != nil {
 		a.Ev.ToolEnd(out)
 	}

@@ -1,0 +1,24 @@
+{
+  "status": "passed",
+  "snapshots": [
+    "01-startup-80",
+    "02-collapsed-80",
+    "03-inspector-80",
+    "04-expanded-80",
+    "13-click-message-actions",
+    "14-review-read-only",
+    "15-tool-group-actions",
+    "16-protect-unsent-draft",
+    "05-collapsed-40",
+    "06-inspector-40",
+    "06b-inspector-24",
+    "07-failure-80",
+    "08-permission-takeover",
+    "09-live-80",
+    "10-scrolled-up",
+    "11-cancel-in-inspector",
+    "12-interrupted-transcript"
+  ],
+  "provider": "synthetic; no credentials, model requests, or real tool execution",
+  "clipboard": "OSC52 payload verified; actual OS clipboard support is terminal-dependent"
+}

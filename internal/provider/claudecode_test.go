@@ -252,3 +252,16 @@ func TestClaudeModelsImagesAndSwitching(t *testing.T) {
 	}
 	var _ ModelSwitcher = p
 }
+
+func TestClaudeCorrelatedToolEvents(t *testing.T) {
+	p := newClaude(t, t.TempDir())
+	var events []ToolEvent
+	p.SetObserver(Observer{ToolEvent: func(e ToolEvent) { events = append(events, e) }})
+	_, err := p.Send(context.Background(), Request{Items: []Item{p.User("tool")}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].ID == "" || events[0].ID != events[1].ID || events[0].Name != "Bash" || events[0].State != "running" || events[1].State != "completed" || events[1].Result != "files" {
+		t.Fatalf("events: %+v", events)
+	}
+}

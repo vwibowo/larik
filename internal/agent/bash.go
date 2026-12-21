@@ -39,7 +39,7 @@ func RunBash(ctx context.Context, cmd, workdir, outfile string, timeout time.Dur
 
 // runBash runs the model's command, through conf when one is on.
 func runBash(ctx context.Context, conf *sandbox.Confinement, sessionDir, cmd, workdir, outfile string, timeout time.Duration,
-	maxChars int) (string, error) {
+	maxChars int, outcome ...func(string)) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -96,6 +96,15 @@ func runBash(ctx context.Context, conf *sandbox.Confinement, sessionDir, cmd, wo
 	}
 	if errors.Is(err, exec.ErrWaitDelay) {
 		tail += "; inherited output pipe stayed open, remaining process group stopped"
+	}
+	state := "completed"
+	if err != nil || killed {
+		state = "failed"
+	}
+	for _, f := range outcome {
+		if f != nil {
+			f(state)
+		}
 	}
 	return text + tail, nil
 }

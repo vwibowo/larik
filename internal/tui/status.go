@@ -276,6 +276,9 @@ func (m *model) meter() string {
 	} else if !m.meta.T0.IsZero() {
 		elapsedText = fmt.Sprintf("session %.1fm", time.Since(m.meta.T0).Minutes())
 	}
+	if m.hasToolActivity() {
+		usage = append(usage, statusSegment{"Ctrl+O details", "Ctrl+O", 75, false})
+	}
 	usage = append(usage, statusSegment{elapsedText, "", 40, false}, statusSegment{"/status", "", 30, false})
 	return fitStatus(m.width, append(runtime, usage...))
 }

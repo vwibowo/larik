@@ -115,6 +115,7 @@ type Delegating interface{ Delegating() bool }
 
 // Observer lets a delegating provider report what its agent does, so the person sees it and decides.
 type Observer struct {
+	ToolEvent func(ToolEvent) // preferred correlated lifecycle; legacy callbacks remain supported
 	ToolStart func(command, description string)
 	ToolEnd   func(result string)
 	// Ask is called for a permission request; true allows it. Nil means deny.

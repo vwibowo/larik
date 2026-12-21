@@ -20,6 +20,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"larik-rook/internal/agent"
 	"larik-rook/internal/attach"
@@ -143,15 +144,19 @@ const (
 	kOutput
 	kInfo
 	kError
+	kToolGroup
 )
 
 // block is one entry of the message list. Its rendering is cached per width.
 type block struct {
-	k     kind
-	text  string
-	extra string // a tool block's command
-	out   string
-	w     int
+	gapBefore bool // one blank line at a tool/prose boundary; included in the cache
+	invalid   bool
+	group     *toolGroup
+	k         kind
+	text      string
+	extra     string // a tool block's command
+	out       string
+	w         int
 }
 
 type model struct {
@@ -162,6 +167,10 @@ type model struct {
 	statusInfo                                         session.Info
 	statusDir                                          string
 	statusPane                                         *viewport.Model
+	toolsPane                                          *toolInspector
+	messages                                           *messageSelection
+	messageReview                                      *messageReview
+	messagePress                                       *messagePress
 	restartFields                                      []string
 	lastActivity                                       time.Time
 	conf                                               *configui.Model
@@ -251,7 +260,7 @@ func newModel(root context.Context, o Options) *model {
 	m.hi = len(m.hist)
 	m.checkTrust()
 	m.resize(80, 24)
-	m.add(kInfo, fmt.Sprintf("larik-rook · %s%s\nenter send · shift+enter newline · / commands · @ files · ! shell · /help",
+	m.add(kInfo, fmt.Sprintf("larik-rook · %s%s\nenter send · shift+enter newline · click messages · ctrl+g select · /help",
 		o.Title, map[bool]string{true: " · " + o.Cwd}[o.Cwd != ""]))
 	if o.Safety != "" {
 		safety := strings.SplitN(o.Safety, "\n", 2)[0]
@@ -344,8 +353,7 @@ func (m *model) hook() {
 		Text:      m.delivery.Write,
 		Stage:     func(s agent.Stage) { control(stageMsg(s)) },
 		Timing:    func(r telemetry.Report) { control(noticeMsg(telemetry.Summary(r))) },
-		ToolStart: func(cmd, desc string) { control(toolStartMsg{cmd, desc}) },
-		ToolEnd:   func(r string) { control(toolEndMsg(r)) },
+		ToolEvent: func(e provider.ToolEvent) { control(e) },
 		Notice:    func(t string) { control(noticeMsg(t)) },
 		Permission: func(ctx context.Context, desc string) bool {
 			reply := make(chan bool, 1)
@@ -386,7 +394,9 @@ func (m *model) resize(w, h int) {
 func (m *model) layout() {
 	m.ta.SetWidth(max(1, m.width-6)) // border and padding
 	box := m.ta.Height() + 2
-	if m.pick != nil {
+	if m.messages != nil && m.messages.menu {
+		box = m.messageMenuHeight()
+	} else if m.pick != nil {
 		box = m.pick.height()
 	} else {
 		box += m.sug.height()
@@ -411,32 +421,68 @@ func (m *model) refresh() {
 			telemetry.Record(m.timingContext, "ui_refresh", start, time.Since(start), len(m.fixed)+m.stream.Len(), nil)
 		}
 	}()
+	follow := m.vp.AtBottom() && m.messages == nil // selection pauses auto-follow while work continues
+	var anchor *block
+	intra, oldTop := 0, 0
+	if !follow {
+		for _, b := range m.blocks {
+			h := strings.Count(b.out, "\n") + 1
+			if oldTop+h > m.vp.YOffset() {
+				anchor, intra = b, m.vp.YOffset()-oldTop
+				break
+			}
+			oldTop += h
+		}
+	}
 	if m.dirty {
 		parts := make([]string, 0, len(m.blocks))
-		for _, b := range m.blocks {
-			if b.w != m.width || b.out == "" {
+		for i, b := range m.blocks {
+			gap := i > 0 && (b.group != nil || (m.blocks[i-1].group != nil && b.k != kUser))
+			if gap != b.gapBefore {
+				b.gapBefore = gap
+				b.invalid = true
+			}
+			if b.invalid || b.w != m.width || b.out == "" {
 				b.out, b.w = m.renderBlock(b), m.width
+				if b.gapBefore {
+					b.out = "\n" + b.out
+				}
+				b.invalid = false
 			}
 			parts = append(parts, b.out)
 		}
 		m.fixed, m.dirty = strings.Join(parts, "\n"), false
 	}
-	follow := m.vp.AtBottom()
 	content := m.fixed
 	if s := m.stream.String(); strings.TrimSpace(s) != "" {
-		content += "\n" + lipgloss.NewStyle().Width(m.width).Render(strings.TrimSpace(s))
+		separator := "\n"
+		if len(m.blocks) > 0 && m.blocks[len(m.blocks)-1].group != nil {
+			separator = "\n\n"
+		}
+		content += separator + lipgloss.NewStyle().Width(m.width).Render(strings.TrimSpace(s))
 	}
 	m.vp.SetContent(content)
 	if follow {
 		m.vp.GotoBottom()
+	} else if anchor != nil {
+		top := 0
+		for _, b := range m.blocks {
+			if b == anchor {
+				m.vp.SetYOffset(top + min(intra, strings.Count(b.out, "\n")))
+				break
+			}
+			top += strings.Count(b.out, "\n") + 1
+		}
 	}
 }
 
 func (m *model) renderBlock(b *block) string {
 	wrap := lipgloss.NewStyle().Width(m.width)
 	switch b.k {
+	case kToolGroup:
+		return m.renderToolGroup(b.group)
 	case kUser:
-		return "\n" + wrap.Render(accent.Render("› ")+b.text) + "\n"
+		return "\n" + wrap.Render(accent.Render("› ")+b.text)
 	case kAssistant:
 		return m.render(b.text)
 	case kTool:
@@ -600,7 +646,13 @@ func (m *model) termReport() tea.Cmd {
 }
 
 func (m *model) update(msg tea.Msg) tea.Cmd {
+	if cmd, handled := m.toolsInput(msg); handled {
+		return cmd
+	}
 	if cmd, handled := m.statusInput(msg); handled {
+		return cmd
+	}
+	if cmd, handled := m.messageInput(msg); handled {
 		return cmd
 	}
 	switch msg := msg.(type) {
@@ -623,10 +675,18 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		m.stageStarted = msg.Started
 		m.timingContext = msg.Trace
 		m.act = stageLabel(msg.Name)
+		if msg.Name == "waiting_provider" {
+			if act := m.toolActivity(); act != "" {
+				m.act = act
+			}
+		}
 		return nil
 	case deltaMsg:
 		m.lastActivity = time.Now()
 		m.stream.WriteString(string(msg))
+		return nil
+	case provider.ToolEvent:
+		m.toolEvent(msg)
 		return nil
 	case toolStartMsg:
 		m.flush()
@@ -642,6 +702,8 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		m.add(kInfo, "⟲ "+string(msg))
 		return nil
 	case permissionMsg:
+		m.clearMessageUI()
+		m.toolsPane = nil
 		m.statusPane = nil // approvals take precedence over the read-only inspector
 		m.perms = append(m.perms, msg)
 		m.askNext()
@@ -669,6 +731,11 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 			clipText(msg.out, 4000))
 		return nil
 	case doneMsg:
+		toolState := "finished" // a missing end event is not an authoritative failure
+		if errors.Is(msg.err, context.Canceled) {
+			toolState = "interrupted"
+		}
+		m.finishTools(toolState)
 		m.timingContext = nil
 		m.meta = m.ag.Sess.Meta
 		m.running, m.act, m.cancel = false, "", nil
@@ -729,6 +796,12 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return c
 	}
 	switch msg.String() {
+	case "ctrl+g", "f6":
+		m.selectMessages()
+		return nil
+	case "ctrl+o":
+		m.openTools()
+		return nil
 	case "ctrl+c":
 		switch {
 		case m.running:
@@ -802,6 +875,16 @@ func (m *model) browse(d int) bool {
 func (m *model) submit() tea.Cmd {
 	text := strings.TrimSpace(m.ta.Value())
 	if text == "" {
+		return nil
+	}
+	if text == "/messages" {
+		m.ta.Reset()
+		m.selectMessages()
+		return nil
+	}
+	if text == "/tools" {
+		m.ta.Reset()
+		m.openTools()
 		return nil
 	}
 	if text == "/status" {
@@ -923,6 +1006,12 @@ func (m *model) command(text string) tea.Cmd {
 		m.conf = configui.New(opt)
 		m.conf.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 		return m.conf.Init()
+	case "/messages":
+		m.selectMessages()
+		return nil
+	case "/tools":
+		m.openTools()
+		return nil
 	case "/help":
 		var sb strings.Builder
 		for _, c := range commands {
@@ -930,7 +1019,8 @@ func (m *model) command(text string) tea.Cmd {
 		}
 		sb.WriteString("@path                    name a file or folder (type @ to search)\n" +
 			"!command                 run a shell command yourself; the model is told its output\n" +
-			"ctrl+c interrupts a turn · ↑/↓ earlier input · pgup/pgdn scroll\n" +
+			"ctrl+g / F6 select messages · click message for actions\n" +
+			"ctrl+o tool activity · ctrl+c interrupts · ↑/↓ earlier input · pgup/pgdn scroll\n" +
 			"While the model works, anything you type is queued and delivered before its next call.")
 		return say(sb.String())
 	case "/model":
@@ -1082,6 +1172,7 @@ func (m *model) provider(args []string) tea.Cmd {
 	m.opt.Title = r.Target.ProviderID + "/" + r.Target.Model.ID
 	m.runtime = r.Runtime()
 	m.meta = m.ag.Sess.Meta
+	m.clearMessageUI()
 	m.blocks, m.dirty = nil, true // a new conversation replaces the old one on screen
 	m.add(kInfo, "new session on "+m.opt.Title+" (/resume goes back to an earlier one)")
 	if notice != "" {
@@ -1118,6 +1209,7 @@ func (m *model) resume(args []string) tea.Cmd {
 		return nil
 	}
 	m.meta = m.ag.Sess.Meta
+	m.clearMessageUI()
 	m.blocks, m.dirty = nil, true // the other conversation replaces this one on screen
 	m.add(kInfo, "resumed: "+clipText(list[n-1].Info.Title, 70))
 	m.replay()
@@ -1179,6 +1271,12 @@ func (m *model) View() tea.View {
 	if m.conf != nil {
 		return m.conf.View()
 	}
+	if m.messageReview != nil {
+		return m.messageReviewView()
+	}
+	if m.toolsPane != nil {
+		return m.toolsView()
+	}
 	if m.statusPane != nil {
 		return m.statusView()
 	}
@@ -1203,13 +1301,18 @@ func (m *model) View() tea.View {
 	} else if !m.vp.AtBottom() {
 		act = dim.Render(fmt.Sprintf("↓ scrolled up · %d%% · pgdn / wheel to follow", int(m.vp.ScrollPercent()*100)))
 	}
+	if m.messages != nil {
+		act = dim.Render(ansi.Truncate(m.messageSelectionHint(), m.width, "…"))
+	}
 	box := boxSty.Width(m.width).Render(m.ta.View())
-	if m.pick != nil {
+	if m.messages != nil && m.messages.menu {
+		box = m.messageMenuView()
+	} else if m.pick != nil {
 		box = m.pick.view(m.width)
 	} else if m.sug != nil {
 		box = m.sug.view(m.width) + "\n" + box
 	}
-	v := tea.NewView(fitScreen(strings.Join([]string{m.vp.View(), act, box, m.meter()}, "\n"), m.width, m.height))
+	v := tea.NewView(fitScreen(strings.Join([]string{m.selectedMessagesView(), act, box, m.meter()}, "\n"), m.width, m.height))
 	v.AltScreen = true
 	v.ReportFocus = true
 	v.MouseMode = tea.MouseModeCellMotion
@@ -1446,6 +1549,7 @@ func (m *model) doRewind(t agent.Turn, files bool) {
 		return
 	}
 	m.meta = m.ag.Sess.Meta
+	m.clearMessageUI()
 	m.blocks, m.dirty = nil, true
 	m.replay()
 	msg := "went back to before that message; it is in the input, ready to edit"

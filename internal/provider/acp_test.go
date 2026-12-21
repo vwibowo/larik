@@ -270,3 +270,16 @@ func envNote(text string) string {
 	}
 	return ""
 }
+
+func TestACPCorrelatedToolEvents(t *testing.T) {
+	p := newACP(t, t.TempDir())
+	var events []ToolEvent
+	p.SetObserver(Observer{ToolEvent: func(e ToolEvent) { events = append(events, e) }})
+	_, err := p.Send(context.Background(), Request{Items: []Item{p.User("hello")}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].ID != "t1" || events[1].ID != "t1" || events[0].State != "running" || events[1].State != "completed" {
+		t.Fatalf("events: %+v", events)
+	}
+}

@@ -29,6 +29,8 @@ var commands = []command{
 	{"/trust", "", "load this folder's AGENTS.md and skills"},
 	{"/quit", "", "leave"},
 	{"/config", "", "configure larik-rook"},
+	{"/messages", "", "select messages for review, copy and actions (ctrl+g / F6)"},
+	{"/tools", "", "inspect tool chains and retained command output (ctrl+o)"},
 	{"/status", "", "inspect active settings, authority, usage and pending changes"},
 }
 

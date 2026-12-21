@@ -354,6 +354,9 @@ drain:
 					if b.Type == "tool_use" {
 						tools[b.ID] = b.Name
 						cmd, desc := describeTool(b.Name, b.Input)
+						if f := p.observer().ToolEvent; f != nil {
+							f(ToolEvent{ID: b.ID, Name: b.Name, Command: cmd, Description: desc, State: "running"})
+						}
 						if f := p.observer().ToolStart; f != nil {
 							f(cmd, desc)
 						}
@@ -365,6 +368,13 @@ drain:
 						out := toolResultText(b.Content)
 						if b.IsError {
 							out = "error: " + out
+						}
+						if f := p.observer().ToolEvent; f != nil {
+							state := "completed"
+							if b.IsError {
+								state = "failed"
+							}
+							f(ToolEvent{ID: b.ToolUseID, State: state, Result: clipRunes(out, 4000)})
 						}
 						if f := p.observer().ToolEnd; f != nil {
 							f(clipRunes(out, 4000))

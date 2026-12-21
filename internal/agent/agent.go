@@ -27,6 +27,7 @@ type Prices struct{ In, Cached, Out float64 }
 
 // Events lets a UI watch the loop. Any field may be nil.
 type Events struct {
+	ToolEvent  func(provider.ToolEvent)
 	Stage      func(Stage)
 	Timing     func(telemetry.Report)
 	Text       func(string)
@@ -118,14 +119,31 @@ func (a *Agent) wire() {
 		}
 	}
 	o.SetObserver(provider.Observer{
+		ToolEvent: func(e provider.ToolEvent) {
+			if e.At.IsZero() {
+				e.At = time.Now()
+			}
+			if e.State == "running" {
+				emit("running_command")
+			} else {
+				emit("waiting_provider")
+			}
+			if a.Ev.ToolEvent != nil {
+				a.Ev.ToolEvent(e)
+			}
+		},
 		ToolStart: func(cmd, desc string) {
-			emit("running_command")
+			if a.Ev.ToolEvent == nil {
+				emit("running_command")
+			}
 			if a.Ev.ToolStart != nil {
 				a.Ev.ToolStart(cmd, desc)
 			}
 		},
 		ToolEnd: func(res string) {
-			emit("waiting_provider")
+			if a.Ev.ToolEvent == nil {
+				emit("waiting_provider")
+			}
 			if a.Ev.ToolEnd != nil {
 				a.Ev.ToolEnd(res)
 			}
@@ -431,17 +449,27 @@ func (a *Agent) runCall(ctx context.Context, k int, c provider.Call) string {
 	if err := a.waitSnapshot(ctx); err != nil {
 		return "[interrupted]"
 	}
+	toolID := c.ID
+	if toolID == "" {
+		toolID = fmt.Sprintf("bash-%d-%d", a.Sess.Meta.Turn, k)
+	}
+	a.toolEvent(provider.ToolEvent{ID: toolID, Name: "bash", Command: args.Command, Description: args.Description, State: "running"})
 	if a.Ev.ToolStart != nil {
 		a.Ev.ToolStart(args.Command, args.Description)
 	}
 	a.stage("running_command", 0)
 	toolDone := telemetry.Start(ctx, "tool")
 	a.Sess.Meta.BashCalls++
+	state := "failed"
 	out, err := runBash(ctx, a.Confine, a.Sess.Dir, args.Command, a.Cfg.Workdir, a.Sess.OutPath(k), time.Duration(timeout)*time.Second,
-		a.Cfg.ToolOutputMaxChars)
+		a.Cfg.ToolOutputMaxChars, func(s string) { state = s })
+	if ctx.Err() != nil {
+		state = "interrupted"
+	}
 	if err != nil {
 		out = fmt.Sprintf("bash: the tool call failed (%v)", err)
 	}
+	a.toolEvent(provider.ToolEvent{ID: toolID, State: state, Result: out})
 	toolDone(err)
 	a.stage("waiting_provider", 0)
 	if a.Ev.ToolEnd != nil {
@@ -683,4 +711,11 @@ func (a *Agent) shrinkItems(items []provider.Item, window int) ([]provider.Item,
 		}
 	}
 	return items, 0
+}
+
+func (a *Agent) toolEvent(e provider.ToolEvent) {
+	if a.Ev.ToolEvent != nil {
+		e.At = time.Now()
+		a.Ev.ToolEvent(e)
+	}
 }

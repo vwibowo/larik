@@ -61,6 +61,34 @@ openai/gpt-… · eff high · shell proj · ctx 42% · est $0.12 · +
   subscription billing or remaining quota.
 - Trust and restart warnings take priority. Saved effort/sandbox settings are not shown as active before restart.
 
+Tool activity is grouped between assistant explanations. Completed chains collapse to a single summary row with
+operation counts (for example, `Ran 4 commands · 1 failed`); running, failed, and interrupted calls stay visible.
+Long labels are shortened only in the transcript; the inspector keeps their full descriptions. The footer advertises
+**Ctrl+O** when space permits. **Ctrl+O** or **`/tools`** opens retained commands
+and output: **[ / ]** selects a group, **Enter** expands/collapses it in the transcript, **a** toggles all groups, and
+**Esc** returns without changing your input draft. Arrow keys and Page Up/Down scroll the inspector. Tool details are
+captured for the current run; resuming a session keeps the existing message-only replay. Unknown outcomes are marked
+neutral rather than successful. Approval requests always take precedence over the inspector.
+
+**Message actions:** click a committed message to highlight it and open its menu, or press **Ctrl+G / F6**
+(**`/messages`** also works), use **↑/↓** to select a message, and **Enter** for actions. **Esc** returns to your input.
+The input draft is preserved while selecting, reviewing, and copying; selection pauses auto-follow during live output.
+Mouse drags, wheel scrolling, and modified clicks do not activate actions. In-progress assistant text becomes selectable
+when committed to a transcript block.
+
+- **Review** opens a read-only full-text view—no model request. Tool groups are labeled as snapshots; use **View tool
+  details** for live tool status. **Esc** returns to the menu, then Esc returns to your draft.
+- **Copy message**, **Copy commands**, and **Copy output** send retained text through the terminal's **OSC52** clipboard
+  protocol. Success depends on terminal/multiplexer support and cannot be reliably confirmed. Copies over 1 MiB are
+  declined rather than silently truncated. For a fallback, Review disables application mouse capture so you can use
+  native terminal text selection; use arrow keys/Page Up/Down to scroll there. **c** also requests a copy in Review.
+- **Edit & resend** loads a user prompt into the input; it **does not send automatically**. Replacing an unsent draft
+  requires confirmation, with **Keep current draft** selected by default. Editing earlier prompts is blocked while a
+  task runs.
+- Tool-group menus also offer **Expand/collapse** and **View tool details**. Copying output includes only the retained
+  excerpt, not omitted artifact content. Incoming permission requests always dismiss message actions/Review and take
+  priority; **Ctrl+C** can still interrupt work.
+
 `/status` opens a **read-only, scrollable inspector** for runtime settings, authority, usage/limits, workspace/session,
 and pending restart fields. Esc returns to the chat; Ctrl+C can still interrupt work. Incoming approval requests take
 precedence over the inspector. Use `/config` to edit settings; status inspection does not save or send anything.
@@ -109,7 +137,7 @@ Typing helps you along: `/` lists the commands (and `/model ` lists models), `@`
 working folder (or complete a path like `@src/`), and `!cmd` runs a shell command yourself and tells the model what it
 printed. ↑↓ choose, Tab completes, Enter accepts, Esc closes.
 
-Commands: `/status` (read-only runtime details), `/config` (settings, wizards, credentials and trust), `/model [provider/model]` (a picker; same API type only), `/provider [name]` (a picker of every provider, agents
+Commands: `/tools` (tool chains and retained command/output details; also **Ctrl+O**), `/status` (read-only runtime details), `/config` (settings, wizards, credentials and trust), `/model [provider/model]` (a picker; same API type only), `/provider [name]` (a picker of every provider, agents
 first; it starts a **new session** on the one you choose, because a transcript cannot move between providers; `/resume`
 goes back), `/resume [N]` (a picker), `/fork`, `/undo`,
 `/trust`, `/help`, `/quit`. Ctrl+C interrupts a turn. Typing while the model works queues a message for its next call.
@@ -435,6 +463,17 @@ The last command runs headless CLI diagnostic scenarios against loopback mock pr
 It requires Python 3, Git and bash, but no API key; it does not read personal credentials or change saved configuration.
 It prints the artifact directory containing synthetic timing reports. See [diagnostic test results](docs/testing/diagnostics-test-results.md)
 for coverage and limitations. These tests validate behavior, not real-provider latency.
+
+The compact transcript also has a credential-free PTY smoke test (optional `pyte` dependency):
+
+```sh
+python3 -m venv /tmp/rook-tui-smoke-venv
+/tmp/rook-tui-smoke-venv/bin/python -m pip install pyte==0.8.2
+/tmp/rook-tui-smoke-venv/bin/python scripts/test-tui-smoke.py --artifacts /tmp/rook-tui-smoke
+```
+
+It exercises the actual TUI with a scripted provider, including narrow windows, expansion, message clicks/menus, read-only review, OSC52 payloads, draft protection,
+approval priority, live-update scrolling, and cancellation. See [terminal smoke results](docs/testing/compact-tool-chains-smoke.md).
 
 ## Credit
 
