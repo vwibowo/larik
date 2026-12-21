@@ -141,10 +141,14 @@ func (a *App) roleCard(c *ui.Context, t *ui.Theme, cfg *team.Config, i int, save
 		ui.Column(c).FillWidth().Padding(12, 16, 14, 16).Gap(10).Children(func() {
 			a.roleAgent(c, t, r, key, save)
 			formRow(c, "Instructions", func() {
-				if ui.TextArea(c.Key(key("prompt")), &r.Prompt).Grow(1).MinWidth(0).Height(64).
-					Placeholder("What this role does, as the agent is told it").Label("Role instructions").Changed() {
-					save()
-				}
+				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+					h := a.rolePromptHeight(i)
+					if ui.TextArea(c.Key(key("prompt")), &r.Prompt).FillWidth().Height(h).
+						Placeholder("What this role does, as the agent is told it").Label("Role instructions").Changed() {
+						save()
+					}
+					a.rolePromptGrip(c, key, i, h)
+				})
 			})
 			formRow(c, "Works", func() {
 				ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
@@ -201,6 +205,45 @@ const formLabel = 84
 
 // formRow is a field of a role: its label on the left, aligned with the
 // others, and what edits it.
+// The heights a role's instructions take: at first, and the least and
+// most the grip under them drags them to.
+const (
+	rolePromptDefault float32 = 96
+	rolePromptMin     float32 = 48
+	rolePromptMax     float32 = 640
+)
+
+// rolePromptHeight is how tall the i-th role's instructions show.
+func (a *App) rolePromptHeight(i int) float32 {
+	if h, ok := a.rolePromptHeights[i]; ok {
+		return h
+	}
+	return rolePromptDefault
+}
+
+// rolePromptGrip is the bar under a role's instructions that the pointer
+// drags to make them taller or shorter, for reading long ones. A double
+// click puts them back at their first height.
+func (a *App) rolePromptGrip(c *ui.Context, key func(string) any, i int, h float32) {
+	t := c.Theme()
+	grip := ui.Box(c.Key(key("grip"))).FillWidth().Height(10).Center().Cursor(ui.CursorResizeNS).
+		Tooltip("Drag to resize; double-click to reset").Children(func() {
+		ui.Box(c).Size(32, 3).Radius(1.5).Background(t.TextMuted.Alpha(0.35))
+	})
+	if grip.DoubleClicked() {
+		delete(a.rolePromptHeights, i)
+		c.Invalidate()
+		return
+	}
+	if _, dy, ok := grip.Dragged(); ok && dy != 0 {
+		if a.rolePromptHeights == nil {
+			a.rolePromptHeights = map[int]float32{}
+		}
+		a.rolePromptHeights[i] = min(max(h+dy, rolePromptMin), rolePromptMax)
+		c.Invalidate()
+	}
+}
+
 func formRow(c *ui.Context, label string, content func()) {
 	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
 		ui.Text(c, label).FontSize(12).TextColor(c.Theme().TextMuted).Width(formLabel).Shrink(0).Padding(6, 0, 0, 0)

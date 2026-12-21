@@ -133,11 +133,14 @@ type App struct {
 	settingsRecording      string
 	menuCommands           map[*command][]*mygo.MenuItem
 	settingsAgentName      string
-	settingsError          string
-	settingsNotice         string
-	client                 *rex.Client
-	hello                  rex.Hello
-	err                    string
+	// rolePromptHeights is how tall the user dragged each role's
+	// instructions in Settings › Task Board, by the role's place.
+	rolePromptHeights map[int]float32
+	settingsError     string
+	settingsNotice    string
+	client            *rex.Client
+	hello             rex.Hello
+	err               string
 	// lost is the machine whose dropped connection put the window back on
 	// this computer: the error banner's Reconnect goes back to it.
 	lost string
