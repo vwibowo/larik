@@ -198,3 +198,24 @@ func TestControlOpenRelativeFolderHere(t *testing.T) {
 		t.Fatalf("relative folder here: %+v, want %s", resp.Data, want)
 	}
 }
+
+// A grant must reach the agent even when its command was stopped while the
+// person decided: Desktop saves the credential where the CLI reads it.
+func TestIssueGrantSavesCredential(t *testing.T) {
+	t.Setenv("LARIK_DESKTOP_DIR", t.TempDir())
+	grants := map[string]string{}
+	token, err := issueGrant(grants, "late-agent")
+	if err != nil || token == "" {
+		t.Fatalf("issue: %q %v", token, err)
+	}
+	if saved, err := AgentToken("late-agent"); err != nil || saved != token {
+		t.Fatalf("saved credential: %q %v", saved, err)
+	}
+	a := &App{}
+	if _, err := a.authorizeControl(controlRequest{Agent: "late-agent", Token: token}); err != nil {
+		t.Fatalf("saved credential is not accepted: %v", err)
+	}
+	if _, err := a.authorizeControl(controlRequest{Agent: "late-agent"}); err == nil || !strings.Contains(err.Error(), "access revoke") {
+		t.Fatalf("missing credential should name the revoke command: %v", err)
+	}
+}

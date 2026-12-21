@@ -295,17 +295,11 @@ func runDesktopControl(args []string) error {
 		req.Base = wd
 	}
 	if token == "" {
-		grant, err := desktop.Control(desktop.ControlRequest{Op: "access.request", Agent: agent})
+		token, err := requestDesktopAccess(agent)
 		if err != nil {
 			return err
 		}
-		if grant.Token == "" {
-			return fmt.Errorf("Desktop did not issue an agent credential")
-		}
-		if err := desktop.SaveAgentToken(agent, grant.Token); err != nil {
-			return err
-		}
-		req.Token = grant.Token
+		req.Token = token
 	}
 	if op == "events" {
 		return followDesktopEvents(req, once)
@@ -435,4 +429,27 @@ func runDesktopPhone(args []string) error {
 		return nil
 	}
 	return fmt.Errorf(usage)
+}
+
+// requestDesktopAccess asks the person, in the Desktop window, to allow
+// agent, and returns its credential. Desktop saves the credential itself
+// when they allow it, so a command stopped while it waited (an agent's
+// shell gives up after a few minutes) finds it when run again; and a
+// request that queued behind the dialog finds it once that is answered.
+func requestDesktopAccess(agent string) (string, error) {
+	fmt.Fprintf(os.Stderr, "Waiting for you to allow %q in the Larik Desktop window. If this command is stopped first, run it again after allowing.\n", agent)
+	grant, err := desktop.Control(desktop.ControlRequest{Op: "access.request", Agent: agent})
+	if err != nil {
+		if saved, readErr := desktop.AgentToken(agent); readErr == nil && saved != "" {
+			return saved, nil
+		}
+		return "", err
+	}
+	if grant.Token == "" {
+		return "", fmt.Errorf("Desktop did not issue an agent credential")
+	}
+	if err := desktop.SaveAgentToken(agent, grant.Token); err != nil {
+		return "", err
+	}
+	return grant.Token, nil
 }

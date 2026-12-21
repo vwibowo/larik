@@ -137,7 +137,7 @@ func (a *App) authorizeControl(request controlRequest) (string, error) {
 	}
 	if stored := grants[request.Agent]; stored != "" {
 		if request.Token == "" || subtle.ConstantTimeCompare([]byte(stored), []byte(tokenDigest(request.Token))) != 1 {
-			return "", errors.New("Desktop agent grant is missing or revoked; remove the old local credential and request access again")
+			return "", fmt.Errorf("Desktop agent grant is missing or revoked; run `larik desktop control --agent %s access revoke`, then request access again", request.Agent)
 		}
 		return "", nil
 	}
@@ -147,6 +147,9 @@ func (a *App) authorizeControl(request controlRequest) (string, error) {
 	if a.win == nil {
 		return "", errors.New("Desktop grant requires an open window")
 	}
+	// The dialog is a sheet on the window: bring it forward, or the
+	// person may never see what the agent is waiting on.
+	a.win.Focus()
 	result, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent: a.win, Title: "Allow agent access to Larik Desktop?",
 		Message: fmt.Sprintf("Allow %q to control Desktop panes? Browser pages, terminal input, Files previews, and agent-enabled database connections may be accessible. You can revoke this grant later.", request.Agent),
@@ -155,13 +158,27 @@ func (a *App) authorizeControl(request controlRequest) (string, error) {
 	if err != nil || result.Button != 1 {
 		return "", errors.New("Desktop agent access denied")
 	}
+	return issueGrant(grants, request.Agent)
+}
+
+// issueGrant records a new grant and saves its credential where the CLI
+// reads it. The agent's command may have been stopped while the person
+// decided (an agent's shell gives up on a command after a few minutes),
+// so the credential must not depend on the reply reaching it: run again,
+// the command finds the credential here.
+func issueGrant(grants map[string]string, name string) (string, error) {
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
 		return "", err
 	}
 	token := hex.EncodeToString(secret[:])
-	grants[request.Agent] = tokenDigest(token)
+	grants[name] = tokenDigest(token)
 	if err := writeGrants(grants); err != nil {
+		return "", err
+	}
+	if err := SaveAgentToken(name, token); err != nil {
+		delete(grants, name)
+		_ = writeGrants(grants)
 		return "", err
 	}
 	return token, nil

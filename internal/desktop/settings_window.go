@@ -692,7 +692,7 @@ Start with this command to find exact pane IDs:
 larik desktop control --agent %s workspace list
 ~~~
 
-Use the same --agent name on every later control command. Parse the JSON responses and target panes by their exact IDs, even if focus changes. If Desktop is closed and the user asked to use it, start larik desktop first. The first control request asks the user for a revocable Desktop grant; never answer that prompt for them.
+Use the same --agent name on every later control command. Parse the JSON responses and target panes by their exact IDs, even if focus changes. If Desktop is closed and the user asked to use it, start larik desktop first. The first control request asks the user for a revocable Desktop grant and waits until they answer; never answer that prompt for them. Keep using one name you already have a grant for rather than inventing a new one. If that first command times out, ask the user to click Allow in the Larik Desktop window, then run the same command again.
 
 Command shape, exactly (never guess other forms):
 
