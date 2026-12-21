@@ -30,6 +30,10 @@ func Prompt(team Config, role Role, t Task, control string) string {
 	case t.Branch != "":
 		fmt.Fprintf(&b, "You are on branch %s, made for this task from %s. Commit your work to it. "+
 			"Do not push, merge, open a pull request or switch branches, and leave nothing uncommitted.\n", t.Branch, t.Base)
+		if t.Rounds > 0 {
+			b.WriteString("Review sent this task back. Your earlier work is already committed on this branch: " +
+				"address each review note above and commit on top of it.\n")
+		}
 	}
 	b.WriteString("\nThe team's task board (Larik Desktop control CLI):\n")
 	if t.Workspace != 0 {

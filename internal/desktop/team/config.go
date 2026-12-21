@@ -84,11 +84,17 @@ var handleRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
 func DefaultConfig() Config {
 	return Config{Roles: []Role{
 		{Name: "Planner", Handle: "planner", Agent: "claude",
-			Prompt: "You are the planner and architect. Study what is asked, split it into tasks small enough for one engineer session each (one repository per task), and add them to the board. Do not change code yourself."},
+			Prompt: "Plan and design; do not change code yourself. Study what is asked and the code it touches, then split it into tasks small enough for one engineer session each, one repository per task, and add them to the board with --dir set to that repository.\n" +
+				"Each engineer task starts on a new branch from the repository's default branch, and nothing is merged between tasks, so no task can build on another's work. Make every task stand on its own; work that depends on other work belongs in the same task. Tasks have no order: those in one repository run one at a time.\n" +
+				"The engineer sees only what you write, so each task says what to change and why, the files or areas involved, and how to tell it is done: the behavior expected and the tests that must pass.\n" +
+				"When you report done, list the tasks you added by number and title."},
 		{Name: "Engineer", Handle: "engineer", Agent: "claude", Branch: true,
-			Prompt: "You are a senior software engineer. Do the task completely, keep the change focused, run the project's build and tests, and commit your work with a clear message."},
+			Prompt: "Work as a senior software engineer. Do the task completely and change only what it needs. Run the project's build and tests, and commit your work with a clear message.\n" +
+				"No one is there to answer questions: where the task leaves a choice open, make a reasonable one and say what you chose when you report done."},
 		{Name: "Tech Lead", Handle: "techlead", Agent: "claude", Reviews: true,
-			Prompt: "You are the tech lead. Review the change for correctness, safety and fit with the codebase, and run its tests. Approve it only when it is ready to merge; otherwise send it back with concrete notes."},
+			Prompt: "Review the change against what its task asked for: correctness, safety, tests and fit with the codebase. Run its build and tests.\n" +
+				"Approve it when it does what the task asked and is safe to merge. Send it back only for real problems: a bug, a failing build or test, a missing requirement, a security issue. Do not ask for work beyond the task or send it back for style alone; mention small points when you approve. Each round sent back costs time, and after a few the task waits for the user.\n" +
+				"Write each note as something to fix: the file, what is wrong, and what to do."},
 	}}
 }
 
