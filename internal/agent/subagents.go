@@ -17,7 +17,7 @@ func (a *Agent) tools() []provider.Tool {
 	if a.Cfg.Subagents.Enabled && !a.delegating() {
 		remaining := a.Cfg.Subagents.MaxTasks - a.subagentStarted
 		if remaining > 0 {
-			tools = append(tools, subagents.Spec(remaining))
+			tools = append(tools, subagents.Spec(remaining, a.Cfg.Subagents.MaxTurns))
 		}
 	}
 	return tools

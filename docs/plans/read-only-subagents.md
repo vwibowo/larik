@@ -46,13 +46,44 @@ The worker token cap is not enforced by the ChatGPT plan route, which rejects th
 result-size bounds still apply. Cost accounting uses known prices/reported usage and cannot promise a hard billing ceiling
 for concurrent in-flight or failed requests. Unknown model prices fail closed when the parent's monetary guard is enabled.
 
+## Budget-aware completion and delegation
+
+The coordinator prompt and tool description now recommend narrow, independent analysis for substantial investigations and
+code/test reviews, with specific paths, constraints and deliverables. Small/dependent work can stay local; no automatic
+fan-out or minimum worker quota was added. The tool description exposes the active per-worker logical-call cap.
+
+Each worker request includes its call number and remaining budget. The last allowed request is findings-only, with an empty
+tool list. Default six-call workers can make at most five inspection requests, then summarize within the existing sixth
+call; `max_turns: 1` is summary-only with no file inspection. Early completion remains possible. Unexpected final tool
+requests are not dispatched and retain `step_limit`; no seventh call or post-deadline/cost-limit rescue request is sent.
+
+A failed worker can include `partial_output`: a bounded, explicitly unverified excerpt of its latest visible interim reply.
+It may be progress rather than evidence. The original error/deadline/cancelled/context-limit/incomplete/step-limit status
+is retained; successful results and refusals do not expose partial text. Opaque reasoning, file-tool payloads and raw
+provider errors are not copied into this field. The coordinator must verify suggestions and cannot claim a completed review.
+
+Regression tests cover budgets 1/2/6, reserved synthesis with the latest file results, ignored final tool calls, bounded
+UTF-8 interim text, failures/refusals, context/cost stops, unchanged accounting and no extra requests. Loopback CLI cases
+`subagents-budget-summary` and `subagents-budget-stop` verify successful two-call completion and a hostile final tool
+request with labeled partial output, respectively. The six worker scenarios pass with normal and race-built binaries.
+Fixture metadata/worker-timing checks now run in the CLI assertion path rather than an unreachable server branch.
+
+A subsequent realistic review exposed a worker requesting more than the existing eight file operations in one response.
+The coordinator tool description and per-call worker guidance now advertise that bound from the same constant as the
+runtime guard. Regression tests assert eight operations can complete and nine are rejected before any dispatch. This
+clarifies the limit without increasing capabilities, operation counts, retries, or worker budgets.
+
+No personal config, model/effort, worker caps, opt-in defaults or file-access permissions changed. These tests establish
+bounded functional behavior, not a measured increase in real-provider delegation frequency or a speedup. Compare result
+artifact statuses/call counts and content-free `subagent` timing spans on representative tasks before raising limits.
+
 ## Validation result
 
 `go test ./...`, `go test -race ./...`, `go vet ./...` and the normal binary build pass. The extended loopback CLI matrix
-passes **22/22** scenarios. The four subagent scenarios also pass using a race-built executable with explicit race-warning
+passes **24/24** scenarios. The six subagent scenarios also pass using a race-built executable with explicit race-warning
 checks. Both parallel/denied-tool cases observe two active worker requests, six model requests total (coordinator plus
 workers), ordered findings, aggregated usage and zero worker shell calls. Cancellation joins both workers; Off mode makes
-zero worker requests. See [machine-readable synthetic results](../testing/subagents-e2e-summary.json).
+zero worker requests. See [machine-readable synthetic results](../testing/subagents-budget-e2e-summary.json).
 
 ## Verification
 
@@ -81,7 +112,7 @@ python3 scripts/test-diagnostics.py --binary bin/larik-rook
 # Targeted native SDK concurrency checks:
 go build -race -o bin/larik-rook-race ./cmd/larik-rook
 python3 scripts/test-diagnostics.py --binary bin/larik-rook-race \
-  --scenarios subagents-parallel,subagents-tool-denied,subagents-cancel,subagents-disabled
+  --scenarios subagents-parallel,subagents-budget-summary,subagents-budget-stop,subagents-tool-denied,subagents-cancel,subagents-disabled
 ```
 
 These synthetic results demonstrate functionality/cancellation/usage isolation, not real-provider task quality, price,

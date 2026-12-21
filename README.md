@@ -182,14 +182,31 @@ findings and remains solely responsible for edits, shell commands and undo owner
 | `subagents.enabled` | Off | Explicitly enables extra native model requests. |
 | `subagents.max_parallel` | 2 | 1–4 concurrent workers. |
 | `subagents.max_tasks` | 4 | 1–8 workers **total per user task**, shared across all batches. |
-| `subagents.max_turns` | 6 | 1–12 logical model calls per worker; existing retry limits also apply. |
+| `subagents.max_turns` | 6 | 1–12 logical calls including a reserved final findings-only call; 1 permits no file inspection. Existing retry limits still apply. |
 | `subagents.timeout_s` | 120 | 1–600 seconds per batch, including queued workers, requests and retries. |
 | `subagents.max_output_tokens` | 2000 | 1–8192 tokens per request where supported. ChatGPT plan requests do not accept this cap. |
+
+When enabled and listed, the coordinator is encouraged to delegate narrow, independent parts of substantial investigations
+or code/test reviews—not trivial work or dependent edits. Assign concrete paths/questions and include relevant constraints.
+Parallelism is a ceiling, not an instruction to fill every worker slot.
+
+Workers see their remaining call budget on every request. The last allowed call has **no tools** and is reserved for
+summarizing evidence, gaps and blockers; workers can finish earlier. With the default six-call cap, this allows up to five
+inspection calls and one summary, not an additional seventh call. Context/deadline/cost stops still take precedence.
+If a worker requests another tool on the final call, it is not executed and the worker returns `step_limit`.
+
+Unsuccessful workers may include bounded **`partial_output`**, explicitly labeled unverified interim text (which may just
+be progress, not findings). Their failure status is preserved. Successful final answers do not include this field; refusals
+return no partial text. Opaque reasoning, raw tool results and raw provider errors are not automatically copied into it.
+The coordinator must verify partial text and must not represent it as a completed review.
 
 Workers receive only `read_file`, `list_files`, and literal `search_files` tools scoped to the working folder. They have
 **no bash, edits, deletion, arbitrary network/MCP tools or recursive delegation**. They cannot run builds/tests; ask the main
 agent to execute commands after the analyses finish. Unknown worker tool calls are rejected even if a model requests them.
 Cancellation/deadlines stop and join the workers before the main agent continues; file I/O cancellation is cooperative.
+Each inspection response may request **at most eight file operations**. The tool description and worker budget guidance
+advertise this limit; larger batches are rejected before any operations from that response execute. The final summary
+call still offers no tools.
 
 File tools reject absolute/parent paths, symlinks, multiply-linked files, special/binary files and known credential/state
 paths. Additional `sandbox.deny_read` paths are also respected; broader shell read exceptions do not expand worker access.

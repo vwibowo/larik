@@ -16,3 +16,11 @@ func TestPromptTemplateHasNoUnfilledPlaceholders(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptEncouragesScopedDelegationOnlyWhenAvailable(t *testing.T) {
+	for _, want := range []string{"subagents only when listed", "independent analysis", "narrow question", "relevant paths", "skip trivial or dependent work", "command execution with the coordinator", "Verify worker findings", "partial_output"} {
+		if !strings.Contains(promptTmpl, want) {
+			t.Errorf("prompt lacks %q", want)
+		}
+	}
+}
