@@ -28,6 +28,22 @@ func TestSetAsideClassic(t *testing.T) {
 			t.Fatalf("Load after setting aside: %v", err)
 		}
 	})
+	for _, body := range []string{`{"memory": {"enabled": false}}`, `{"editor_mode": "vim"}`, `{"audio": {}}`,
+		`{"model": "x", "lsp": {}}`, `{"permissions": {}, "telemetry": false}`} {
+		t.Run("earlier agent's file with only "+body+" is renamed", func(t *testing.T) {
+			home := write(t, body)
+			if moved, err := SetAsideClassic(home); err != nil || moved == "" {
+				t.Fatalf("moved %q, %v", moved, err)
+			}
+		})
+	}
+	t.Run("no classic key is one this config reads", func(t *testing.T) {
+		for _, k := range classicKeys {
+			if _, err := decode([]byte(`{"` + k + `": null}`)); err == nil {
+				t.Errorf("%q is read by this config, so a file with it is not the earlier agent's", k)
+			}
+		}
+	})
 	t.Run("own file stays", func(t *testing.T) {
 		home := write(t, `{"model": "gpt-5", "mode": "plan"}`)
 		if moved, err := SetAsideClassic(home); moved != "" || err != nil {
