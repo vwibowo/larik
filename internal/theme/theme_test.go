@@ -145,3 +145,24 @@ func TestInputDefaultsUseTerminalColors(t *testing.T) {
 		}
 	}
 }
+
+func TestComposerOnlyMutesItsBorder(t *testing.T) {
+	for _, noColor := range []string{"", "1"} {
+		t.Run("NO_COLOR="+noColor, func(t *testing.T) {
+			t.Setenv("NO_COLOR", noColor)
+			style := Composer()
+			if !reflect.DeepEqual(style.GetForeground(), Default().GetForeground()) || !reflect.DeepEqual(style.GetBackground(), Default().GetBackground()) || style.GetFaint() {
+				t.Fatal("composer dims or recolors input text")
+			}
+			want := Default().GetForeground()
+			if noColor == "" {
+				want = lipgloss.Color("8")
+			}
+			for _, border := range []any{style.GetBorderTopForeground(), style.GetBorderRightForeground(), style.GetBorderBottomForeground(), style.GetBorderLeftForeground()} {
+				if !reflect.DeepEqual(border, want) {
+					t.Fatalf("border color %v, want %v", border, want)
+				}
+			}
+		})
+	}
+}

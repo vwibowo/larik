@@ -128,12 +128,13 @@ type (
 )
 
 var (
-	dim     = theme.Muted()
-	accent  = theme.Accent()
-	warnSty = theme.Warning()
-	errSty  = theme.Error()
-	toolSt  = theme.Tool()
-	boxSty  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
+	dim         = theme.Muted()
+	accent      = theme.Accent()
+	warnSty     = theme.Warning()
+	errSty      = theme.Error()
+	toolSt      = theme.Tool()
+	boxSty      = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
+	composerSty = theme.Composer()
 )
 
 type kind int
@@ -1340,7 +1341,7 @@ func (m *model) View() tea.View {
 	if m.messages != nil {
 		act = dim.Render(ansi.Truncate(m.messageSelectionHint(), m.width, "…"))
 	}
-	box := boxSty.Width(m.width).Render(m.ta.View())
+	box := composerSty.Width(m.width).Render(m.ta.View())
 	if m.messages != nil && m.messages.menu {
 		box = m.messageMenuView()
 	} else if m.pick != nil {

@@ -33,6 +33,16 @@ func Success() lipgloss.Style   { return tone("2") }
 func Reasoning() lipgloss.Style { return tone("5") }
 func Selection() lipgloss.Style { return Default().Reverse(true) }
 
+// Composer keeps the input boundary quieter than its contents. ANSI 8 is the
+// terminal's muted/bright-black slot; no fixed gray or text dimming is applied.
+func Composer() lipgloss.Style {
+	s := Default().Border(lipgloss.RoundedBorder()).Padding(0, 1)
+	if !noColor() {
+		s = s.BorderForeground(lipgloss.Color("8"))
+	}
+	return s
+}
+
 // TextAreaStyles clears the components' built-in 256-color/dark backgrounds,
 // including virtual cursor and selection defaults that are easy to overlook.
 func TextAreaStyles() textarea.Styles {
