@@ -45,7 +45,7 @@ type Env struct {
 type Confinement struct {
 	s       Settings
 	e       Env
-	larik   string // the state folder (~/.larik-rook)
+	larik   string // the state folder (~/.config/larik)
 	home    string
 	environ []string
 }
@@ -72,7 +72,7 @@ func New(s Settings, e Env, larikHome string) (*Confinement, error) {
 	c := &Confinement{s: s, e: e, larik: larikHome, home: h, environ: os.Environ()}
 	if c.Sandboxed() {
 		if runtime.GOOS != "darwin" {
-			return nil, fmt.Errorf("sandbox.mode %q works on macOS only; turn it off, or run larik-rook in a container or VM", s.Mode)
+			return nil, fmt.Errorf("sandbox.mode %q works on macOS only; turn it off, or run larik in a container or VM", s.Mode)
 		}
 		if _, err := os.Stat("/usr/bin/sandbox-exec"); err != nil {
 			return nil, fmt.Errorf("sandbox.mode %q needs /usr/bin/sandbox-exec, which is missing", s.Mode)
@@ -316,7 +316,7 @@ func (c *Confinement) profile(workdir, sessionDir string) string {
 
 // basics are passed in clean mode: what ordinary tools need and nothing that looks like a credential.
 var basics = []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_*", "TERM", "COLORTERM", "NO_COLOR", "TMPDIR",
-	"TZ", "EDITOR", "VISUAL", "PAGER", "XDG_*", "__CF_USER_TEXT_ENCODING", "LARIK_ROOK_HOME",
+	"TZ", "EDITOR", "VISUAL", "PAGER", "XDG_*", "__CF_USER_TEXT_ENCODING", "LARIK_HOME",
 	"GOPATH", "GOROOT", "GOBIN", "GOCACHE", "GOFLAGS", "CARGO_HOME", "RUSTUP_HOME", "NVM_DIR", "PYENV_ROOT", "VIRTUAL_ENV",
 	"JAVA_HOME", "HOMEBREW_PREFIX", "HOMEBREW_CELLAR", "HOMEBREW_REPOSITORY", "http_proxy", "https_proxy", "no_proxy",
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"}
@@ -363,7 +363,7 @@ func (c *Confinement) EnvironFor(extra []string) []string {
 
 // VisibleSecrets names the secret-looking variables of the running process. A command can still read them from the
 // process table, even when the environment it was given is clean, because the kernel exposes a process's starting
-// environment to its owner. Keys kept in auth.json (`larik-rook login key`) are protected by the sandbox instead.
+// environment to its owner. Keys kept in auth.json (`larik login key`) are protected by the sandbox instead.
 func (c *Confinement) VisibleSecrets() []string {
 	var names []string
 	for _, kv := range os.Environ() {

@@ -39,7 +39,7 @@ type file struct {
 type Store struct{ Root string }
 
 // ErrNeedLogin means there are no usable credentials.
-var ErrNeedLogin = errors.New("not signed in with ChatGPT; run `larik-rook login`")
+var ErrNeedLogin = errors.New("not signed in with ChatGPT; run `larik login`")
 
 func (s *Store) path() string { return filepath.Join(s.Root, "auth.json") }
 

@@ -139,7 +139,7 @@ func TestSlashCommandWordsAreAliases(t *testing.T) {
 	if err := Validate(doc, home); err != nil {
 		t.Fatalf("aliases must validate: %v", err)
 	}
-	for path, want := range map[string]string{"sandbox.mode": "On", "claude.permission": "Match larik-rook"} {
+	for path, want := range map[string]string{"sandbox.mode": "On", "claude.permission": "Match larik"} {
 		f, _ := Find(path)
 		if got := Summary(f, doc.Value(f)); got != want {
 			t.Errorf("%s shown as %q, want %q", path, got, want)

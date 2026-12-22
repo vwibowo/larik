@@ -157,7 +157,7 @@ func TestSubagentResultsRemainStructured(t *testing.T) {
 }
 
 func TestRelativeStateHomeDoesNotBreakWorkerScoping(t *testing.T) {
-	t.Setenv("LARIK_ROOK_HOME", "nonexistent-relative-state-fixture")
+	t.Setenv("LARIK_HOME", "nonexistent-relative-state-fixture")
 	a, _ := newAgent(t, &fake{})
 	a.Cfg.Subagents.Enabled = true
 	a.forkWorker = func() (provider.Provider, error) { return &requestWorker{check: func(provider.Request) {}}, nil }

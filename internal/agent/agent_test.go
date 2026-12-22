@@ -552,12 +552,12 @@ func TestModelCommandsRunConfinedButPersonsDoNot(t *testing.T) {
 		t.Skip("cannot create a folder under home")
 	}
 	defer os.RemoveAll(home)
-	conf, err := sandbox.New(sandbox.Settings{Mode: "project"}, sandbox.Env{}, filepath.Join(home, ".larik-rook"))
+	conf, err := sandbox.New(sandbox.Settings{Mode: "project"}, sandbox.Env{}, filepath.Join(home, ".larik"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	work := filepath.Join(home, "work")
-	sess := filepath.Join(home, ".larik-rook", "sessions", "s")
+	sess := filepath.Join(home, ".larik", "sessions", "s")
 	os.MkdirAll(work, 0o755)
 	os.MkdirAll(sess, 0o755)
 	stray := filepath.Join(home, "stray.txt")

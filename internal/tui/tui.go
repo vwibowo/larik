@@ -265,7 +265,7 @@ func newModel(root context.Context, o Options) *model {
 	m.hi = len(m.hist)
 	m.checkTrust()
 	m.resize(80, 24)
-	m.add(kInfo, fmt.Sprintf("larik-rook · %s%s\nenter send · shift+enter newline · shift+tab mode · /help",
+	m.add(kInfo, fmt.Sprintf("larik · %s%s\nenter send · shift+enter newline · shift+tab mode · /help",
 		o.Title, map[bool]string{true: " · " + o.Cwd}[o.Cwd != ""]))
 	if o.Safety != "" {
 		safety := strings.SplitN(o.Safety, "\n", 2)[0]
@@ -1174,7 +1174,7 @@ func (m *model) command(text string) tea.Cmd {
 	case "/skills":
 		list := m.skills()
 		if len(list) == 0 {
-			return say("no skills. Put one in ~/.larik-rook/skills/<name>/SKILL.md (a project's .larik-rook/skills needs /trust)")
+			return say("no skills. Put one in ~/.config/larik/skills/<name>/SKILL.md (a project's .larik/skills needs /trust)")
 		}
 		var sb strings.Builder
 		for _, k := range list {

@@ -490,9 +490,9 @@ func (m *model) statusDetails() string {
 		field("Permission requests", m.runtime.Permission+" (only requests the external agent makes)")
 		if m.runtime.Policy == "rook" {
 			if m.runtime.AgentSandboxed {
-				field("Permission policy", "match larik-rook (sandbox on): Claude Code runs Bash in its own sandbox and accepts project edits without asking; requests outside that are asked")
+				field("Permission policy", "match larik (sandbox on): Claude Code runs Bash in its own sandbox and accepts project edits without asking; requests outside that are asked")
 			} else {
-				field("Permission policy", "match larik-rook (sandbox off): every request is approved, as larik-rook's own shell runs commands without asking")
+				field("Permission policy", "match larik (sandbox off): every request is approved, as larik's own shell runs commands without asking")
 			}
 		}
 		if m.runtime.Bypassed() {
@@ -512,7 +512,7 @@ func (m *model) statusDetails() string {
 		field("Shell writes", "project, session, temporary and tool-cache folders, plus configured exceptions")
 		field("Shell reads/sockets", "credential folders and Unix sockets restricted, subject to exceptions")
 	} else {
-		field("Model-shell network", "not restricted by larik-rook for this execution route")
+		field("Model-shell network", "not restricted by larik for this execution route")
 	}
 	paths := func(label string, ps []string) {
 		if len(ps) > 0 {

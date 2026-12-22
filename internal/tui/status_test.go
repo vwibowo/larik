@@ -413,7 +413,7 @@ func TestStatusFooterRookPolicy(t *testing.T) {
 	if !strings.Contains(got, "agent bash sandboxed") || !strings.Contains(got, "requests auto") || strings.Contains(got, "auto · sandboxed") || strings.Contains(got, "unconfined") {
 		t.Fatal(got)
 	}
-	if d := m.statusDetails(); !strings.Contains(d, "match larik-rook (sandbox on)") {
+	if d := m.statusDetails(); !strings.Contains(d, "match larik (sandbox on)") {
 		t.Fatal(d)
 	}
 }

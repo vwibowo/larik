@@ -161,7 +161,7 @@ func TestApprovalsCommand(t *testing.T) {
 	}
 }
 
-// An agent larik-rook cannot confine must not be left unable to start: refuse the save that would do it.
+// An agent larik cannot confine must not be left unable to start: refuse the save that would do it.
 func TestSandboxOnIsRefusedWhereTheAgentCouldNotStart(t *testing.T) {
 	m, home := quickModel(t)
 	m.opt.APIType, m.opt.Title = "claude-code", "claude-code/opus"

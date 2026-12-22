@@ -66,10 +66,10 @@ func TestNewFailsClosed(t *testing.T) {
 }
 
 func TestProfileContents(t *testing.T) {
-	c := &Confinement{s: Settings{Mode: "project", Network: "none", AllowSockets: []string{"/tmp/x.sock"}}, home: "/Users/u", larik: "/Users/u/.larik-rook"}
-	p := c.profile("/work", "/Users/u/.larik-rook/sessions/s1")
-	for _, want := range []string{`(deny file-write*)`, `(subpath "/work")`, `(subpath "/Users/u/.larik-rook/sessions/s1")`,
-		`(deny file-read*`, `/Users/u/.ssh`, `/Users/u/.larik-rook/auth.json`, `(deny network*)`,
+	c := &Confinement{s: Settings{Mode: "project", Network: "none", AllowSockets: []string{"/tmp/x.sock"}}, home: "/Users/u", larik: "/Users/u/.larik"}
+	p := c.profile("/work", "/Users/u/.larik/sessions/s1")
+	for _, want := range []string{`(deny file-write*)`, `(subpath "/work")`, `(subpath "/Users/u/.larik/sessions/s1")`,
+		`(deny file-read*`, `/Users/u/.ssh`, `/Users/u/.larik/auth.json`, `(deny network*)`,
 		`(deny network-outbound (remote unix-socket))`, `/private/var/run/mDNSResponder`, `/tmp/x.sock`, `appleevents`} {
 		if !strings.Contains(p, want) {
 			t.Errorf("profile lacks %s", want)
@@ -81,7 +81,7 @@ func TestProfileContents(t *testing.T) {
 			writes = l
 		}
 	}
-	if strings.Contains(writes, `"/Users/u/.larik-rook")`) || strings.Contains(writes, "config.json") ||
+	if strings.Contains(writes, `"/Users/u/.larik")`) || strings.Contains(writes, "config.json") ||
 		strings.Contains(writes, `(subpath "/Users/u")`) {
 		t.Error("the state folder and home must not be writable as a whole: the model could edit config.json or trust itself")
 	}
@@ -111,7 +111,7 @@ func realSandbox(t *testing.T, s Settings) (*Confinement, string, string) {
 		t.Skip("cannot create a folder under home")
 	}
 	t.Cleanup(func() { os.RemoveAll(home) })
-	larik := filepath.Join(home, ".larik-rook")
+	larik := filepath.Join(home, ".larik")
 	sess := filepath.Join(larik, "sessions", "s1")
 	work := filepath.Join(home, "work")
 	for _, d := range []string{sess, work, filepath.Join(home, ".ssh")} {
@@ -144,8 +144,8 @@ func TestSandboxWritesOnlyWhereWorkHappens(t *testing.T) {
 	if out, err := sh(c, work, sess, "echo hi > a.txt && cat a.txt && echo x > "+filepath.Join(sess, "transcript.json")); err != nil || !strings.Contains(out, "hi") {
 		t.Fatalf("work and session folder must be writable: %v %s", err, out)
 	}
-	for _, target := range []string{filepath.Join(home, "stray.txt"), filepath.Join(home, ".larik-rook", "config.json"),
-		filepath.Join(home, ".larik-rook", "trusted.json"), filepath.Join(home, ".ssh", "authorized_keys")} {
+	for _, target := range []string{filepath.Join(home, "stray.txt"), filepath.Join(home, ".larik", "config.json"),
+		filepath.Join(home, ".larik", "trusted.json"), filepath.Join(home, ".ssh", "authorized_keys")} {
 		if out, err := sh(c, work, sess, "echo evil > "+target); err == nil {
 			t.Fatalf("a write to %s must be refused (%s)", target, out)
 		}

@@ -37,7 +37,7 @@ func (m *Model) credentials() {
 	m.push(screen{title: "Sign-in & API keys", help: state + "\nDefault key name for saved provider: " + m.defaultKeyName() + "\nCredentials live in private auth.json, never in config.json. Credential actions are confirmed separately from the settings draft. Exported environment keys override stored keys. Connection changes require restart.", rows: []row{
 		{label: "Sign in with ChatGPT", action: func() {
 			if m.opt.Login == nil {
-				m.problem = "Browser sign-in is unavailable in this embedding. Run larik-rook login."
+				m.problem = "Browser sign-in is unavailable in this embedding. Run larik login."
 				return
 			}
 			m.confirm("Start ChatGPT sign-in?", "Opens your browser and waits for sign-in. Esc cancels. This changes credentials independently of the settings draft.", func() {

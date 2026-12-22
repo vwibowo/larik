@@ -1,7 +1,7 @@
 // Package skills finds skills: folders holding a SKILL.md that tells the model how to do one kind of task. The model
 // is only told each skill's name, description and path; it reads the file with bash when the task calls for it, so a
-// skill costs a line of context until used. The person's own ~/.larik-rook/skills always load. A project's
-// .larik-rook/skills are repository content, which is untrusted input, so they load only from a trusted folder.
+// skill costs a line of context until used. The person's own ~/.config/larik/skills always load. A project's
+// .larik/skills are repository content, which is untrusted input, so they load only from a trusted folder.
 package skills
 
 import (
@@ -34,7 +34,7 @@ type Result struct {
 }
 
 // ProjectDir is where a project keeps its skills.
-func ProjectDir(workdir string) string { return filepath.Join(workdir, ".larik-rook", "skills") }
+func ProjectDir(workdir string) string { return filepath.Join(workdir, ".larik", "skills") }
 
 // Load lists the person's skills and, if workdir is trusted, the project's. A project skill replaces a personal one
 // of the same name, since it is the more specific.

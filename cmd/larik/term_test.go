@@ -37,13 +37,13 @@ func TestResumeNamesTheSessionOnceItHasAConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Info.Provider, s.Info.Model = "openai", "gpt-x"
-	r := &termReporter{token: "dummy-token-replace-me", pid: 42, exe: "/opt/bin/larik-rook", workdir: "/w",
+	r := &termReporter{token: "dummy-token-replace-me", pid: 42, exe: "/opt/bin/larik", workdir: "/w",
 		sess: func() *session.Session { return s }, now: time.Now}
-	if got := strings.Join(decodedArgv(t, r.Resume()), " "); got != "/opt/bin/larik-rook --provider openai --model gpt-x" {
+	if got := strings.Join(decodedArgv(t, r.Resume()), " "); got != "/opt/bin/larik --provider openai --model gpt-x" {
 		t.Fatalf("empty session: %q", got)
 	}
 	s.Items = append(s.Items, provider.Item(`{}`))
-	if got := strings.Join(decodedArgv(t, r.Resume()), " "); got != "/opt/bin/larik-rook -r "+filepath.Base(s.Dir) {
+	if got := strings.Join(decodedArgv(t, r.Resume()), " "); got != "/opt/bin/larik -r "+filepath.Base(s.Dir) {
 		t.Fatalf("with a conversation: %q", got)
 	}
 	if !strings.Contains(r.Resume(), ":cwd="+base64.StdEncoding.EncodeToString([]byte("/w"))+":mac=") {

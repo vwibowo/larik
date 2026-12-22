@@ -86,7 +86,7 @@ func protected(name string) bool {
 		return true
 	}
 	switch n {
-	case ".git", ".larik-rook", ".ssh", ".aws", ".gnupg", ".kube", ".azure", ".config", ".docker", ".netrc", ".npmrc", ".pypirc", ".bash_history", ".zsh_history", "auth.json", "credentials.json", "credentials", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519":
+	case ".git", ".larik", ".ssh", ".aws", ".gnupg", ".kube", ".azure", ".config", ".docker", ".netrc", ".npmrc", ".pypirc", ".bash_history", ".zsh_history", "auth.json", "credentials.json", "credentials", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519":
 		return true
 	}
 	for _, suffix := range []string{".pem", ".key", ".p12", ".pfx"} {

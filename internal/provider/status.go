@@ -11,7 +11,7 @@ type RuntimeInfo struct {
 	// --permission-mode or --dangerously-skip-permissions); "" when unset. "bypassPermissions" means no request
 	// ever reaches Permission.
 	AgentPermissionMode string
-	// Policy is "rook" when the delegated agent follows larik-rook's own shell policy; Permission is then what
+	// Policy is "rook" when the delegated agent follows larik's own shell policy; Permission is then what
 	// that resolves to ("allow" with the sandbox off, "ask" for what the agent's own sandbox does not cover).
 	Policy string
 	// AgentSandboxed: the agent runs its shell commands in its own sandbox (the "rook" policy with the sandbox on).

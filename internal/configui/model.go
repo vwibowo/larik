@@ -694,7 +694,7 @@ func (m *Model) review() {
 	m.push(s)
 }
 func (m *Model) storage() {
-	m.push(screen{title: "Storage locations", help: "Home: " + m.opt.Home + "\nconfig.json: saved defaults\nauth.json: private credentials\ntrusted.json: exact trusted folders\nAGENTS.md and skills/: personal instructions\nsessions/: conversations and outputs\n\nHome is selected before launch, not a live setting. Example:\nLARIK_ROOK_HOME=~/rook-profile larik-rook\nNo credentials or sessions are migrated automatically.", rows: []row{{label: "Back", action: m.back}}})
+	m.push(screen{title: "Storage locations", help: "Home: " + m.opt.Home + "\nconfig.json: saved defaults\nauth.json: private credentials\ntrusted.json: exact trusted folders\nAGENTS.md and skills/: personal instructions\nsessions/: conversations and outputs\n\nHome is selected before launch, not a live setting. Example:\nLARIK_HOME=~/rook-profile larik\nNo credentials or sessions are migrated automatically.", rows: []row{{label: "Back", action: m.back}}})
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

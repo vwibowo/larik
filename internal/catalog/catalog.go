@@ -75,7 +75,7 @@ func Resolve(providerID, modelID string) (Target, error) {
 		t.Model = catwalk.Model{ID: modelID, Name: modelID}
 		return t, nil
 	}
-	return Target{}, fmt.Errorf("unknown provider %q (see `larik-rook models`)", providerID)
+	return Target{}, fmt.Errorf("unknown provider %q (see `larik models`)", providerID)
 }
 
 // expand resolves a "$VAR" reference; anything else is returned as is.

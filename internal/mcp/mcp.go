@@ -1,4 +1,4 @@
-// Package mcp is a small MCP client for `larik-rook mcp tools|call`. The model reaches servers through bash,
+// Package mcp is a small MCP client for `larik mcp tools|call`. The model reaches servers through bash,
 // so their tools are never in its tool list and no schema is in its context until it asks for one.
 // The client asks for tools and nothing else: a server's own requests (sampling, roots, elicitation) are
 // answered "not supported".
@@ -234,7 +234,7 @@ func (t *httpT) send(ctx context.Context, m msg) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("User-Agent", "larik-rook")
+	req.Header.Set("User-Agent", "larik")
 	for k, v := range t.headers {
 		req.Header.Set(k, v)
 	}
@@ -364,7 +364,7 @@ func Open(ctx context.Context, s Server, timeout time.Duration) (*Client, error)
 	}
 	c := &Client{t: t, timeout: timeout}
 	hello, err := c.request(ctx, "initialize", msg{"protocolVersion": Protocol, "capabilities": msg{},
-		"clientInfo": msg{"name": "larik-rook", "version": "0"}})
+		"clientInfo": msg{"name": "larik", "version": "0"}})
 	if err == nil {
 		if h, ok := t.(*httpT); ok {
 			h.version = Protocol

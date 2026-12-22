@@ -52,8 +52,8 @@ var Fields = []Field{
 	{Path: "vision", Section: "Responses & context", Label: "Image input", Help: "Automatic follows the model catalog. A forced On/Off persists across /model switches.", Kind: "auto-bool", Effect: Restart},
 	{Path: "request_extra", Section: "Advanced connection", Label: "Extra request fields", Help: "Advanced JSON object merged into each request. Provider-specific; may override standard request fields. Review for secrets.", Example: `{"temperature": 0.2}`, Kind: "json", Sensitive: true, Effect: Restart},
 	{Path: "request_max_retries", Section: "Limits & commands", Label: "API status-error retries", Help: "0 disables status retries. Connection failures have a separate retry policy.", Example: "4", Kind: "nonnegative", Effect: NextTask},
-	{Path: "workdir", Section: "Limits & commands", Label: "Default working folder", Help: "Use default uses the folder where larik-rook starts. Does not move this session.", Example: "~/Code/my-project", Kind: "path", Effect: Restart},
-	{Path: "bash_timeout_s", Section: "Limits & commands", Label: "Command timeout (seconds)", Help: "Limits larik-rook's own model shell commands, not delegated tools or your !commands.", Example: "120", Kind: "positive", Effect: NextTask},
+	{Path: "workdir", Section: "Limits & commands", Label: "Default working folder", Help: "Use default uses the folder where larik starts. Does not move this session.", Example: "~/Code/my-project", Kind: "path", Effect: Restart},
+	{Path: "bash_timeout_s", Section: "Limits & commands", Label: "Command timeout (seconds)", Help: "Limits larik's own model shell commands, not delegated tools or your !commands.", Example: "120", Kind: "positive", Effect: NextTask},
 	{Path: "tool_output_max_chars", Section: "Limits & commands", Label: "Visible command output (characters)", Help: "Output shown to the model. Off removes visible truncation, not the separate 32 MiB output-file cap.", Example: "40000", Kind: "output-limit", Effect: NextTask},
 	{Path: "max_turns", Section: "Limits & commands", Label: "Turns per message", Help: "Off means no turn limit. Counts model calls, not chat messages.", Example: "100", Kind: "turn-limit", Effect: NextTask},
 	{Path: "max_cost_usd", Section: "Limits & commands", Label: "Session cost limit (USD)", Help: "Off means no cost limit. Uses reported/known cost; a request can overshoot. 0 stops before the next call. Antigravity does not report cost.", Example: "5.00", Kind: "money", Effect: NextTask},
@@ -68,7 +68,7 @@ var Fields = []Field{
 	{Path: "sandbox.deny_read", Section: "Sandbox & environment", Label: "Additional blocked read paths", Help: "Credential folders are blocked by default. Add private paths here.", Example: "~/Private", Kind: "paths", Effect: Restart},
 	{Path: "sandbox.allow_read", Section: "Sandbox & environment", Label: "Exceptions to blocked reads", Help: "Security warning: these exceptions may expose credentials to model commands.", Example: "~/.ssh", Kind: "paths", Effect: Restart},
 	{Path: "sandbox.allow_sockets", Section: "Sandbox & environment", Label: "Allowed Unix sockets", Help: "Security warning: access to local agents/Docker can grant broad authority.", Example: "~/.docker/run/docker.sock", Kind: "paths", Effect: Restart},
-	{Path: "sandbox.allow_agents", Section: "Sandbox & environment", Label: "Allow unconfined delegated agents", Help: "On permits ACP/Claude while restrictions are on. Their tools are NOT sandboxed. Their launch environment is still filtered. Not needed for Claude Code under Match larik-rook with mode project: it sandboxes its own Bash.", Kind: "bool", Effect: Restart},
+	{Path: "sandbox.allow_agents", Section: "Sandbox & environment", Label: "Allow unconfined delegated agents", Help: "On permits ACP/Claude while restrictions are on. Their tools are NOT sandboxed. Their launch environment is still filtered. Not needed for Claude Code under Match larik with mode project: it sandboxes its own Bash.", Kind: "bool", Effect: Restart},
 	{Path: "bash_env.mode", Section: "Sandbox & environment", Label: "Command environment", Help: "Filtering is not a security boundary: commands may still inspect their parent's environment through the process table. Keep credentials in auth.json.", Kind: "choice", Choices: options("inherit:Inherit everything|filter:Filter secret-looking variables|clean:Minimal environment"), Effect: Restart},
 	{Path: "bash_env.allow", Section: "Sandbox & environment", Label: "Allowed variable names/globs", Help: "Additional variables passed to commands (deny wins). Delegated agents retain their documented sign-in variables.", Example: "MY_TOOL_*", Kind: "globs", Effect: Restart},
 	{Path: "bash_env.deny", Section: "Sandbox & environment", Label: "Blocked variable names/globs", Help: "These names/globs are never passed in filtered/clean mode; deny wins over allow.", Example: "PRIVATE_*", Kind: "globs", Effect: Restart},
@@ -88,8 +88,8 @@ func init() {
 func permissionField(prefix, sec string) Field {
 	f := Field{Path: prefix + ".permission", Section: sec, Label: "Permission policy", Help: "Ask requests are denied in headless mode. Always allow gives the agent your full permissions.", Kind: "choice", Choices: options("ask:Ask each time|allow:Always allow|deny:Always deny"), Effect: Restart}
 	if prefix == "claude" {
-		f.Help = "Match larik-rook follows sandbox.mode: off approves everything (like larik-rook's own shell); project runs Claude Code's Bash in its own sandbox and accepts project edits, asking only for the rest. " + f.Help
-		f.Choices = options("rook:Match larik-rook|ask:Ask each time|allow:Always allow|deny:Always deny")
+		f.Help = "Match larik follows sandbox.mode: off approves everything (like larik's own shell); project runs Claude Code's Bash in its own sandbox and accepts project edits, asking only for the rest. " + f.Help
+		f.Choices = options("rook:Match larik|ask:Ask each time|allow:Always allow|deny:Always deny")
 	}
 	return f
 }
@@ -212,6 +212,7 @@ func DefaultsDocument() Document {
 	_ = json.Unmarshal(b, &d)
 	return d
 }
+
 // aliases are the words /sandbox and /approvals use, accepted in config.json as well: "on" is sandbox.mode
 // "project", "match" is claude.permission "rook". The rest of the program only ever sees the stored value.
 var aliases = map[string]map[string]string{

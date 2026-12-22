@@ -1,4 +1,4 @@
-// Package config holds larik-rook's settings: ~/.larik-rook/config.json over built-in defaults.
+// Package config holds larik's settings: ~/.config/larik/config.json over built-in defaults.
 package config
 
 import (
@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"larik/internal/compaction"
+	"larik/internal/larikdir"
 	"larik/internal/mcp"
 	"larik/internal/sandbox"
 )
@@ -57,7 +58,7 @@ type Config struct {
 	MCPServers map[string]mcp.Server `json:"mcp_servers"`
 }
 
-// ACPSettings is the "acp" key of config.json: the agent larik-rook hands its turns to.
+// ACPSettings is the "acp" key of config.json: the agent larik hands its turns to.
 type ACPSettings struct {
 	Command string            `json:"command"` // default "agy"
 	Args    []string          `json:"args"`    // default ["acp"]
@@ -67,12 +68,12 @@ type ACPSettings struct {
 	Permission string `json:"permission"`
 }
 
-// ClaudeSettings is the "claude" key of config.json: the Claude Code CLI larik-rook hands its turns to.
+// ClaudeSettings is the "claude" key of config.json: the Claude Code CLI larik hands its turns to.
 type ClaudeSettings struct {
 	Command string            `json:"command"` // default "claude"
 	Args    []string          `json:"args"`    // extra arguments, for example ["--add-dir", "../other"]
 	Env     map[string]string `json:"env"`
-	// Permission is what happens when Claude Code asks to run a command or edit: rook (default; as larik-rook's own
+	// Permission is what happens when Claude Code asks to run a command or edit: rook (default; as larik's own
 	// shell: everything is approved with sandbox.mode off, and with "project" Claude Code sandboxes its Bash and
 	// accepts project edits itself, asking only for the rest), ask (you are asked; in -p mode the request is
 	// denied), allow or deny.
@@ -103,16 +104,13 @@ func Default() Config {
 	}
 }
 
-// Home is the state directory: $LARIK_ROOK_HOME or ~/.larik-rook.
+// Home is the state directory: $LARIK_HOME, else $XDG_CONFIG_HOME/larik or ~/.config/larik, which it shares
+// with Larik Desktop.
 func Home() string {
-	if h := os.Getenv("LARIK_ROOK_HOME"); h != "" {
+	if h := os.Getenv("LARIK_HOME"); h != "" {
 		return h
 	}
-	u, err := os.UserHomeDir()
-	if err != nil {
-		return ".larik-rook"
-	}
-	return filepath.Join(u, ".larik-rook")
+	return larikdir.Config()
 }
 
 // Load reads config.json from home over the defaults; a missing file is not an error.

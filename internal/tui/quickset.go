@@ -70,13 +70,13 @@ func (m *model) saveSetting(path string, value any) error {
 	} else {
 		doc.Set(path, value)
 	}
-	// An agent that runs its own tools cannot be confined by larik-rook's sandbox; starting with it would be
+	// An agent that runs its own tools cannot be confined by larik's sandbox; starting with it would be
 	// refused. Say so now rather than leave a config that stops the next launch.
 	if cfg, e := doc.Config(); e == nil {
 		cfg.APIType = m.opt.APIType
 		agent := cfg.APIType == "claude-code" || cfg.APIType == "acp"
 		if agent && cfg.Sandbox.Mode == "project" && !cfg.Sandbox.AllowAgents && !cfg.ClaudeSandboxed() {
-			return fmt.Errorf("not saved: %s runs its own tools, so larik-rook cannot start it with the sandbox on under that setting. "+
+			return fmt.Errorf("not saved: %s runs its own tools, so larik cannot start it with the sandbox on under that setting. "+
 				"For Claude Code use /approvals match; otherwise set sandbox.allow_agents in /config", m.opt.Title)
 		}
 	}

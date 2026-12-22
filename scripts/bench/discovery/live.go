@@ -239,7 +239,7 @@ func runLiveSuite(reps int, output, model, suite string, seed int64) {
 			liveTask{"listing-limit-recovery", "Search only the wide directory. Return a sorted JSON array of every relative .go file path whose basename contains the case-sensitive substring partition. Ensure the result is complete; no explanation.", string(wideJSON), wide},
 		)
 	}
-	template, err := os.ReadFile("cmd/larik-rook/prompt.md")
+	template, err := os.ReadFile("cmd/larik/prompt.md")
 	must(err)
 	var rows []liveRow
 	startAll := time.Now()

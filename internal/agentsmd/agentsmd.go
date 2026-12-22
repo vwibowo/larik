@@ -1,6 +1,6 @@
-// Package agentsmd finds the instruction files for a session. The person's own ~/.larik-rook/AGENTS.md always
+// Package agentsmd finds the instruction files for a session. The person's own ~/.config/larik/AGENTS.md always
 // loads. A project's AGENTS.md is repository content, which is untrusted input, so it loads only from a folder the
-// person has trusted (`larik-rook trust`, or /trust in the interface).
+// person has trusted (`larik trust`, or /trust in the interface).
 package agentsmd
 
 import (

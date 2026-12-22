@@ -19,12 +19,12 @@ func TestResumeClearMatchesTheSpecTestVector(t *testing.T) {
 }
 
 func TestResumeEncodesArgvAndCwdAndEndsWithMac(t *testing.T) {
-	got, err := Resume(token, 90412, time.Unix(1795543200, 0), []string{"/usr/local/bin/larik-rook", "-r", "a b;$(x)"}, "/home/user/src")
+	got, err := Resume(token, 90412, time.Unix(1795543200, 0), []string{"/usr/local/bin/larik", "-r", "a b;$(x)"}, "/home/user/src")
 	if err != nil {
 		t.Fatal(err)
 	}
 	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
-	body := "pid=90412:time=1795543200:argv=" + b64("/usr/local/bin/larik-rook") + "," + b64("-r") + "," + b64("a b;$(x)") +
+	body := "pid=90412:time=1795543200:argv=" + b64("/usr/local/bin/larik") + "," + b64("-r") + "," + b64("a b;$(x)") +
 		":cwd=" + b64("/home/user/src")
 	if want := sign(token, body); got != want || !strings.HasPrefix(got, "\x1b]7577;"+body+":mac=") {
 		t.Fatalf("got %q\nwant %q", got, want)
@@ -69,7 +69,7 @@ func TestStatusSeq(t *testing.T) {
 		s    Status
 		want string
 	}{
-		{Status{State: Idle, App: "larik-rook"}, "state=idle:app=larik-rook"},
+		{Status{State: Idle, App: "larik"}, "state=idle:app=larik"},
 		{Status{State: Working, App: "x", Msg: "Installing updates", Progress: &p}, "state=working:progress=40:app=x:msg=" + b64("Installing updates")},
 		{Status{State: Blocked, Kind: KindPermission, App: "x", Msg: "wants\nto\trun"}, "state=blocked:kind=permission:app=x:msg=" + b64("wants to run")},
 		{Status{State: Done, Kind: KindPermission, Progress: &p, App: "x"}, "state=done:app=x"}, // kind and progress only where they mean something

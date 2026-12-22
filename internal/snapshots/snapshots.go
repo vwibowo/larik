@@ -88,7 +88,7 @@ func (s *Snapshots) gitIn(dir string, args ...string) (string, error) {
 	ctx, cancel := s.operationBudget()
 	defer cancel()
 	full := append([]string{"-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "--git-dir=" + s.gitDir,
-		"--work-tree=" + s.workdir, "-c", "user.name=larik-rook", "-c", "user.email=larik-rook@localhost",
+		"--work-tree=" + s.workdir, "-c", "user.name=larik", "-c", "user.email=larik@localhost",
 		"-c", "commit.gpgsign=false"}, args...)
 	cleanupLocks := s.cancelledGitLocks()
 	c := exec.CommandContext(ctx, "git", full...)

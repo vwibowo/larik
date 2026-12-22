@@ -76,8 +76,8 @@ type Session struct {
 	lock        *os.File // holds the session's writer lock (see Lock)
 }
 
-// ErrInUse means another larik-rook is the session's writer.
-var ErrInUse = errors.New("this session is open in another larik-rook")
+// ErrInUse means another larik is the session's writer.
+var ErrInUse = errors.New("this session is open in another larik")
 
 const lockName = "session.lock"
 
@@ -97,7 +97,7 @@ func tryLock(dir string) (*os.File, error) {
 	return f, nil
 }
 
-// Lock makes this process the session's only writer, so two larik-rooks cannot overwrite each other's transcript,
+// Lock makes this process the session's only writer, so two larik processes cannot overwrite each other's transcript,
 // meter and outputs. It does not wait: it returns ErrInUse when another process holds the session. The operating
 // system drops the lock when the process ends, even if it crashes. Locking twice is harmless.
 func (s *Session) Lock() error {
@@ -112,7 +112,7 @@ func (s *Session) Lock() error {
 	return nil
 }
 
-// Unlock gives the session up, for another larik-rook or for this one to move to another session.
+// Unlock gives the session up, for another larik or for this one to move to another session.
 func (s *Session) Unlock() {
 	if s.lock != nil {
 		_ = syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)
@@ -432,7 +432,7 @@ func Delete(home, dir string) error {
 	if _, err := os.Stat(filepath.Join(d, "info.json")); err != nil {
 		return errors.New("not a session folder: " + filepath.Base(d))
 	}
-	// A session that is open, here or in another larik-rook, is not deleted from under its writer.
+	// A session that is open, here or in another larik, is not deleted from under its writer.
 	lk, err := tryLock(d)
 	if err != nil {
 		return err

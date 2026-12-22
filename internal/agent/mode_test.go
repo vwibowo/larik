@@ -24,7 +24,7 @@ func (f *modeProvider) Send(ctx context.Context, r provider.Request, text func(s
 
 func TestPlanReadOnlyLoopAndBuildTransition(t *testing.T) {
 	work, state := t.TempDir(), t.TempDir()
-	t.Setenv("LARIK_ROOK_HOME", state)
+	t.Setenv("LARIK_HOME", state)
 	if err := os.WriteFile(filepath.Join(work, "source.txt"), []byte("existing code"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestPlanDispatchFailsClosedWithoutWorkspace(t *testing.T) {
 func TestPlanWorkspaceBoundaries(t *testing.T) {
 	a, _ := newAgent(t, &fake{})
 	a.Cfg.Mode = "plan"
-	t.Setenv("LARIK_ROOK_HOME", t.TempDir())
+	t.Setenv("LARIK_HOME", t.TempDir())
 	for name, text := range map[string]string{"ok.txt": "visible", "blocked.txt": "DENIED_MARKER", ".env": "SECRET_MARKER"} {
 		if err := os.WriteFile(filepath.Join(a.Cfg.Workdir, name), []byte(text), 0600); err != nil {
 			t.Fatal(err)

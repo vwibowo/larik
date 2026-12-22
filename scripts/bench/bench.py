@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Head-to-head benchmark: larik-rook vs opencode on the same model.
+"""Head-to-head benchmark: larik vs opencode on the same model.
 
 Real provider requests: every run uses the ChatGPT plan quota of the signed-in account.
 
-Build first:  go build -o bin/larik-rook ./cmd/larik-rook
+Build first:  go build -o bin/larik ./cmd/larik
 Dry run:      python3 scripts/bench/bench.py run --tasks t1 --reps 1 --cooldown 0
 Full suite:   python3 scripts/bench/bench.py run
 Summarize:    python3 scripts/bench/bench.py summarize scripts/bench/results/<stamp>
 
-larik-rook reads reasoning effort only from ~/.larik-rook/config.json, and its ChatGPT token
+larik reads reasoning effort only from ~/.config/larik/config.json, and its ChatGPT token
 rotates via atomic rename, so the token must stay in place. The runner therefore swaps that
 config for the duration of the run and restores the original bytes on exit (also on Ctrl-C,
 SIGTERM or a crash; a leftover backup is restored at the next start). opencode takes the
@@ -35,7 +35,7 @@ REPO = HERE.parent.parent
 FIXTURE = HERE / 'testdata' / 'fixture'
 OVERLAYS = HERE / 'testdata' / 'overlays'
 HIDDEN = HERE / 'testdata' / 'hidden'
-LARIK_HOME = Path(os.environ.get('LARIK_ROOK_HOME') or Path.home() / '.larik-rook')
+LARIK_HOME = Path(os.environ.get('LARIK_HOME') or Path.home() / '.larik')
 CONFIG = LARIK_HOME / 'config.json'
 BACKUP = LARIK_HOME / 'config.json.bench-backup'
 
@@ -77,7 +77,7 @@ BASE_OUTPUT = None  # filled lazily: `go run ./cmd/inv` output of the untouched 
 # ---------------------------------------------------------------- config swap
 
 class ConfigSwap:
-    """Temporarily set reasoning_effort/debug_timings/auth in larik-rook's config; restore original bytes."""
+    """Temporarily set reasoning_effort/debug_timings/auth in larik's config; restore original bytes."""
 
     def __init__(self):
         self.original = None
@@ -129,7 +129,7 @@ def recover_backup():
     else:
         CONFIG.write_bytes(data)
     BACKUP.unlink()
-    print('restored larik-rook config from a leftover bench backup', file=sys.stderr)
+    print('restored larik config from a leftover bench backup', file=sys.stderr)
 
 
 # ---------------------------------------------------------------- workspace
@@ -350,7 +350,7 @@ def check(task, wd, text):
 
 def startup(larik, opencode, n=10):
     out = {}
-    for name, cmd in (('larik-rook', [larik, '--help']), ('opencode', [opencode, '--version'])):
+    for name, cmd in (('larik', [larik, '--help']), ('opencode', [opencode, '--version'])):
         ts = []
         for _ in range(n):
             t0 = time.monotonic()
@@ -381,8 +381,8 @@ def cmd_run(a):
         arms = {'larik-status-on': dict(status_line=True), 'larik-status-off': dict(status_line=False)}
         runners = {k: (lambda t, w: run_larik(t, w, larik)) for k in arms}
     else:
-        arms = {'larik-rook': {}, 'opencode': {}}
-        runners = {'larik-rook': lambda t, w: run_larik(t, w, larik),
+        arms = {'larik': {}, 'opencode': {}}
+        runners = {'larik': lambda t, w: run_larik(t, w, larik),
                    'opencode': lambda t, w: run_opencode(t, w, opencode)}
     names = list(arms)
     meta['mode'], meta['arms'] = a.mode, arms
@@ -429,7 +429,7 @@ def cmd_summarize(a):
     d = Path(a.dir)
     runs = [json.loads(l) for l in (d / 'runs.jsonl').read_text().splitlines() if l.strip()]
     meta = _json(d / 'meta.json') or {}
-    tools = list(meta.get('arms') or ('larik-rook', 'opencode'))
+    tools = list(meta.get('arms') or ('larik', 'opencode'))
     rows = ['| Task | Tool | Pass | Wall s (med / min / max) | TTFT s | Model reqs | Tool calls | In tok | Out tok | Peak RSS MB | Footprint MB |',
             '| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
     summary = {}
@@ -472,11 +472,11 @@ def main():
     r.add_argument('--tasks', default=','.join(TASKS))
     r.add_argument('--reps', type=int, default=3)
     r.add_argument('--cooldown', type=int, default=30)
-    r.add_argument('--larik', default=str(REPO / 'bin' / 'larik-rook'))
+    r.add_argument('--larik', default=str(REPO / 'bin' / 'larik'))
     r.add_argument('--opencode', default='opencode')
     r.add_argument('--out')
     r.add_argument('--mode', choices=['compare', 'status-ab'], default='compare',
-                   help='compare: larik-rook vs opencode; status-ab: larik-rook with status_line on vs off')
+                   help='compare: larik vs opencode; status-ab: larik with status_line on vs off')
     s = sub.add_parser('summarize')
     s.add_argument('dir')
     sub.add_parser('selftest', help='check each task check fails on the fixture and passes on reference solutions')

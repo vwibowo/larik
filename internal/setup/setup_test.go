@@ -136,7 +136,7 @@ func TestBuildClaudeNeedsNoCatalogOrKey(t *testing.T) {
 	}
 	p, ok := r.Provider.(*provider.ClaudeCode)
 	if !ok || p.Dir != "/work" || p.Permission != "rook" || p.Sandbox || p.Model != "" {
-		t.Fatalf("%T %+v", r.Provider, p) // unset permission follows larik-rook's own policy; its sandbox is off
+		t.Fatalf("%T %+v", r.Provider, p) // unset permission follows larik's own policy; its sandbox is off
 	}
 	if v, key := DelegatedPermission(&cfg); v != "rook" || key != "claude.permission" {
 		t.Fatal(v, key)

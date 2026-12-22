@@ -84,7 +84,7 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 		plan = false
 	}
 	if !plan && key == "" && cfg.Auth != "none" {
-		return nil, fmt.Errorf("no credentials for %s: run `larik-rook login`%s", t.ProviderName, keyHint(keyEnv))
+		return nil, fmt.Errorf("no credentials for %s: run `larik login`%s", t.ProviderName, keyHint(keyEnv))
 	}
 	if cfg.Auth == "chatgpt" && !plan {
 		return nil, fmt.Errorf("ChatGPT sign-in requires OpenAI Responses at its official endpoint; choose Automatic or API key for this provider")
@@ -171,7 +171,7 @@ func CheckAgents(cfg *config.Config, limitsOn bool) error {
 		"config.json; otherwise turn them off." + hint)
 }
 
-// ClaudeSandboxSettings is the --settings JSON that makes Claude Code's own Bash sandbox follow larik-rook's: the
+// ClaudeSandboxSettings is the --settings JSON that makes Claude Code's own Bash sandbox follow larik's: the
 // same tool caches and sandbox.write folders writable, the same folders unreadable (sandbox.allow_read reopening
 // its own hidden credentials too), the allowed sockets, and the network policy. "all" allows every domain and local
 // listeners; "local" allows local listeners, and any other domain is a request to approve; "none" denies every
@@ -281,7 +281,7 @@ func buildClaude(cfg *config.Config) (*Result, error) {
 		return nil, fmt.Errorf(`claude.permission %q: use "rook" (or "match"), "ask", "allow" or "deny"`, c.Permission)
 	}
 	if c.Permission == "" {
-		c.Permission = "rook" // behave like larik-rook's own shell: its sandbox setting decides
+		c.Permission = "rook" // behave like larik's own shell: its sandbox setting decides
 	}
 	model := cfg.Model
 	if model == "default" {

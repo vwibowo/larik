@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Credential-free, loopback-only CLI diagnostics integration tests.
 
-Build first: go build -o bin/larik-rook ./cmd/larik-rook
-Run: python3 scripts/test-diagnostics.py --binary ./bin/larik-rook
+Build first: go build -o bin/larik ./cmd/larik
+Run: python3 scripts/test-diagnostics.py --binary ./bin/larik
 Uses only Python's standard library. Artifacts are synthetic, not real-provider
 latency measurements. It never loads the person's application config/auth files.
 """
@@ -222,7 +222,7 @@ def run_case(binary, root, scenario, overrides=None, success=True, requests=1, r
     (work / 'fixture.txt').write_text('Read-only synthetic workspace.\n')
     # A minimal environment avoids personal shell startup, SDK credential/default
     # header variables, Git configuration and any real application state.
-    env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(user_home), 'TMPDIR': str(tmp), 'TERM': 'dumb', 'LC_ALL': 'C', 'LARIK_ROOK_HOME': str(home)}
+    env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(user_home), 'TMPDIR': str(tmp), 'TERM': 'dumb', 'LC_ALL': 'C', 'LARIK_HOME': str(home)}
     subprocess.run(['git', 'init', '-q', str(work)], env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     original_head = (work / '.git' / 'HEAD').read_bytes()
     state = State(scenario)
@@ -330,12 +330,12 @@ def run_case(binary, root, scenario, overrides=None, success=True, requests=1, r
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--binary', type=Path, default=Path('bin/larik-rook'))
+    parser.add_argument('--binary', type=Path, default=Path('bin/larik'))
     parser.add_argument('--artifacts', type=Path)
     parser.add_argument('--scenarios', help='optional comma-separated scenario names')
     args = parser.parse_args()
     binary = args.binary.resolve()
-    require(binary.is_file(), 'build the binary first: go build -o bin/larik-rook ./cmd/larik-rook')
+    require(binary.is_file(), 'build the binary first: go build -o bin/larik ./cmd/larik')
     root = args.artifacts.resolve() if args.artifacts else Path(tempfile.mkdtemp(prefix='rook-diagnostics-e2e-'))
     root.mkdir(parents=True, exist_ok=True)
     cases = [

@@ -380,7 +380,7 @@ func (c *Client) Notify(method string, params any) error {
 // tools (agy) use those.
 func (c *Client) Initialize(ctx context.Context) (*Info, error) {
 	raw, err := c.Call(ctx, "initialize", map[string]any{"protocolVersion": Protocol,
-		"clientCapabilities": map[string]any{}, "clientInfo": map[string]any{"name": "larik-rook", "version": "0"}})
+		"clientCapabilities": map[string]any{}, "clientInfo": map[string]any{"name": "larik", "version": "0"}})
 	if err != nil {
 		return nil, err
 	}

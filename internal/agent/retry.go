@@ -258,7 +258,7 @@ func (a *Agent) FailureText(err error) string {
 	case code == usageLimitCode || code == "usage_limit_reached":
 		return "Usage limit reached on your ChatGPT plan. Manage usage: https://chatgpt.com/settings/usage"
 	case pe.Status == 401:
-		return fmt.Sprintf("the service did not accept the credentials (HTTP 401): %s. Run `larik-rook login` "+
+		return fmt.Sprintf("the service did not accept the credentials (HTTP 401): %s. Run `larik login` "+
 			"to sign in again.", errorDetail(pe.Body))
 	case pe.Status == 429:
 		return "rate limited (HTTP 429): " + errorDetail(pe.Body)

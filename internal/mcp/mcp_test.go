@@ -158,8 +158,8 @@ func TestExpandAndNote(t *testing.T) {
 	if Expand("${A_B}-${NOT_SET_ANYWHERE}-y") != "x--y" {
 		t.Fatal(Expand("${A_B}-${NOT_SET_ANYWHERE}-y"))
 	}
-	n := Note([]string{"files", "docs"}, "larik-rook mcp")
-	if !strings.Contains(n, "larik-rook mcp call <server>") || !strings.Contains(n, "- files\n- docs\n") {
+	n := Note([]string{"files", "docs"}, "larik mcp")
+	if !strings.Contains(n, "larik mcp call <server>") || !strings.Contains(n, "- files\n- docs\n") {
 		t.Fatal(n)
 	}
 }

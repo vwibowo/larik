@@ -16,14 +16,14 @@ import (
 	"larik/internal/tui"
 )
 
-// appID is how larik-rook names itself in status reports: a stable id for grouping and icons, not a label.
-const appID = "larik-rook"
+// appID is how larik names itself in status reports: a stable id for grouping and icons, not a label.
+const appID = "larik"
 
-// resumeToken is the terminal's OSC 7577 token, taken out of the environment at start so nothing larik-rook runs
+// resumeToken is the terminal's OSC 7577 token, taken out of the environment at start so nothing larik runs
 // inherits it. Empty when the terminal offers no resume.
 var resumeToken string
 
-// termReporter builds the interface's terminal reports: OSC 7501 for what larik-rook is doing, OSC 7577 for the
+// termReporter builds the interface's terminal reports: OSC 7501 for what larik is doing, OSC 7577 for the
 // command that brings the running session back after the terminal restarts.
 type termReporter struct {
 	token   string
@@ -107,7 +107,7 @@ func (h headlessStatus) report(state, msg string) {
 	}
 }
 
-// done reports how the run ended, just before larik-rook exits: done, error, or idle for an interruption.
+// done reports how the run ended, just before larik exits: done, error, or idle for an interruption.
 func (h headlessStatus) done(err error) {
 	switch {
 	case err == nil:
@@ -119,15 +119,15 @@ func (h headlessStatus) done(err error) {
 	}
 }
 
-// findSession is the session with id (its folder's name, as `larik-rook sessions` lists it).
+// findSession is the session with id (its folder's name, as `larik sessions` lists it).
 func findSession(home, id string) (session.Listed, error) {
 	if id == "" || id != filepath.Base(id) || strings.HasPrefix(id, ".") {
-		return session.Listed{}, fmt.Errorf("no session %q (see `larik-rook sessions`)", id)
+		return session.Listed{}, fmt.Errorf("no session %q (see `larik sessions`)", id)
 	}
 	dir := filepath.Join(home, "sessions", id)
 	b, err := os.ReadFile(filepath.Join(dir, "info.json"))
 	if err != nil {
-		return session.Listed{}, fmt.Errorf("no session %q (see `larik-rook sessions`)", id)
+		return session.Listed{}, fmt.Errorf("no session %q (see `larik sessions`)", id)
 	}
 	var in session.Info
 	if err := json.Unmarshal(b, &in); err != nil {

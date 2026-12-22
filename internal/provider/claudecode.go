@@ -20,7 +20,7 @@ import (
 )
 
 // ClaudeCode is a provider that hands each turn to the Claude Code CLI, which runs its own loop and tools. One
-// `claude -p` process, speaking stream-json, serves the whole larik-rook session; a later run resumes the same
+// `claude -p` process, speaking stream-json, serves the whole larik session; a later run resumes the same
 // Claude Code conversation by its session id.
 type ClaudeCode struct {
 	Command string   // default "claude"
@@ -30,14 +30,14 @@ type ClaudeCode struct {
 	Dir     string   // working folder
 	Model   string   // alias or id for --model; "" keeps Claude Code's own choice
 	// Permission decides requests: "ask" (the Observer's Ask; deny without one), "allow", "deny", or "rook": behave
-	// like larik-rook's own shell. Without Sandbox that approves every request; with it, Claude Code runs Bash in its
+	// like larik's own shell. Without Sandbox that approves every request; with it, Claude Code runs Bash in its
 	// own sandbox and accepts edits in the project without asking, and only what falls outside comes to Ask.
 	Permission string
-	// Sandbox: larik-rook's own sandbox is on (sandbox.mode "project"); the "rook" policy then keeps Claude Code's
+	// Sandbox: larik's own sandbox is on (sandbox.mode "project"); the "rook" policy then keeps Claude Code's
 	// tools to the project instead of approving everything.
 	Sandbox bool
 	// SandboxSettings is the --settings JSON for Claude Code's own sandbox under the "rook" policy, made from
-	// larik-rook's sandbox (see SetSandboxSettings); "" uses rookSettings, Claude Code's defaults.
+	// larik's sandbox (see SetSandboxSettings); "" uses rookSettings, Claude Code's defaults.
 	SandboxSettings string
 
 	mu       sync.Mutex // serializes Send and guards the process state below
@@ -179,10 +179,10 @@ func (p *ClaudeCode) ensure(forceNew bool) error {
 }
 
 // rookSettings turns on Claude Code's own Bash sandbox and lets sandboxed commands run without a request, as
-// larik-rook's project sandbox lets the model's commands run.
+// larik's project sandbox lets the model's commands run.
 const rookSettings = `{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true}}`
 
-// rookArgs are the arguments the "rook" policy adds when larik-rook's sandbox is on. A permission mode the person put
+// rookArgs are the arguments the "rook" policy adds when larik's sandbox is on. A permission mode the person put
 // in Args is left alone: theirs is the more specific choice.
 func (p *ClaudeCode) rookArgs() []string {
 	if p.Permission != "rook" || !p.Sandbox {
@@ -487,7 +487,7 @@ func (p *ClaudeCode) answer(ctx context.Context, c *claudecli.Client, raw json.R
 		cmd, _ := describeTool(cr.Request.ToolName, cr.Request.Input)
 		allow := false
 		switch {
-		case p.Permission == "allow", p.Permission == "rook" && !p.Sandbox: // larik-rook's shell asks nothing either
+		case p.Permission == "allow", p.Permission == "rook" && !p.Sandbox: // larik's shell asks nothing either
 			allow = true
 		case p.Permission == "ask", p.Permission == "rook": // with the sandbox on, only what it does not cover
 			if f := p.observer().Ask; f != nil {

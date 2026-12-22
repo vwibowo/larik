@@ -312,7 +312,7 @@ func Risks(before, after Document) []string {
 				out = append(out, "Always allow approves every delegated-agent permission request.")
 			}
 			if v == "rook" {
-				out = append(out, "Match larik-rook approves every Claude Code request while sandbox.mode is off.")
+				out = append(out, "Match larik approves every Claude Code request while sandbox.mode is off.")
 			}
 		case "mcp_servers":
 			out = append(out, "MCP server changes can start programs or contact servers on their next invocation.")

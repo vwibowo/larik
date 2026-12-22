@@ -23,7 +23,7 @@ const (
 	Scope           = "openid profile email offline_access resource.invoke " + PlanScope
 	CallbackPath    = "/auth/callback"
 	DefaultPort     = 1455
-	AgentName       = "larik-rook"
+	AgentName       = "larik"
 	refreshMargin   = 300 // refresh this long before expiry so no request starts with a token about to lapse
 )
 
@@ -31,9 +31,9 @@ const (
 var terminal = map[string]bool{"invalid_grant": true, "invalid_refresh_token": true, "token_expired": true,
 	"refresh_token_expired": true, "refresh_token_invalidated": true, "refresh_token_reused": true}
 
-// AuthBase is the issuer; $LARIK_ROOK_AUTH_BASE overrides it for tests.
+// AuthBase is the issuer; $LARIK_AUTH_BASE overrides it for tests.
 func AuthBase() string {
-	if v := os.Getenv("LARIK_ROOK_AUTH_BASE"); v != "" {
+	if v := os.Getenv("LARIK_AUTH_BASE"); v != "" {
 		return strings.TrimRight(v, "/")
 	}
 	return "https://auth.openai.com"
@@ -51,7 +51,7 @@ func postForm(ctx context.Context, endpoint string, v url.Values) (map[string]an
 	req, _ := http.NewRequestWithContext(ctx, "POST", endpoint, strings.NewReader(v.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "larik-rook")
+	req.Header.Set("User-Agent", "larik")
 	resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
 	if err != nil {
 		return nil, 0, err
@@ -153,7 +153,7 @@ func (s *Store) AccessToken(ctx context.Context, force bool) (string, error) {
 		if terminal[code] {
 			a.AccessToken, a.RefreshToken, a.IDToken, a.ExpiresAt = "", "", "", 0
 			_ = s.save(f)
-			return "", fmt.Errorf("the ChatGPT sign-in is no longer valid (%s); run `larik-rook login`", code)
+			return "", fmt.Errorf("the ChatGPT sign-in is no longer valid (%s); run `larik login`", code)
 		}
 		return "", fmt.Errorf("token refresh failed (HTTP %d, %s)", status, code)
 	}
@@ -254,7 +254,7 @@ func (s *Store) Login(ctx context.Context, newAccount bool, port int, notify fun
 		return nil, err
 	}
 	if status >= 400 {
-		return nil, fmt.Errorf("code exchange failed (HTTP %d, %s); run `larik-rook login` again", status, errorCode(tok))
+		return nil, fmt.Errorf("code exchange failed (HTTP %d, %s); run `larik login` again", status, errorCode(tok))
 	}
 	idt, _ := tok["id_token"].(string)
 	if idt == "" {
@@ -266,7 +266,7 @@ func (s *Store) Login(ctx context.Context, newAccount bool, port int, notify fun
 	}
 	sub := claims["sub"].(string)
 	if reauth && existing.Subject != "" && sub != existing.Subject {
-		return nil, errors.New("signed in as a different account; use `larik-rook login --new-account` to add it")
+		return nil, errors.New("signed in as a different account; use `larik login --new-account` to add it")
 	}
 	unlock, err := s.lockContext(ctx)
 	if err != nil {

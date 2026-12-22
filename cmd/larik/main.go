@@ -1,4 +1,5 @@
-// Command larik-rook is a Go port of microsoft/FreeHand: one bash tool, a tiny prompt, a model-editable context.
+// Command larik is a terminal coding agent, a Go port of microsoft/FreeHand (one bash tool, a tiny prompt, a
+// model-editable context), and Larik Desktop (larik desktop).
 package main
 
 import (
@@ -41,13 +42,20 @@ import (
 var promptTmpl string
 
 func main() {
-	provFlag := flag.String("provider", "", "provider id: a catalog provider, or the agents agy and claude-code (see 'larik-rook providers')")
+	if len(os.Args) > 1 && os.Args[1] == "desktop" { // Desktop parses its own flags
+		if err := runDesktop(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "larik:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	provFlag := flag.String("provider", "", "provider id: a catalog provider, or the agents agy and claude-code (see 'larik providers')")
 	modeFlag := flag.String("mode", "", "startup mode: plan (read-only) or build (default)")
 	modelFlag := flag.String("model", "", "model id")
 	prompt := flag.String("p", "", "run headless: activity on stderr, final reply on stdout")
 	initialPrompt := flag.String("prompt", "", "open the TUI and send this as the first message")
 	cont := flag.Bool("c", false, "continue the last session in this directory")
-	resumeID := flag.String("r", "", "continue the session with this id (see 'larik-rook sessions')")
+	resumeID := flag.String("r", "", "continue the session with this id (see 'larik sessions')")
 	flag.Usage = func() {
 		w := flag.CommandLine.Output()
 		fmt.Fprintf(w, "Usage of %s:\n", os.Args[0])
@@ -68,11 +76,21 @@ func main() {
 		fmt.Fprintln(w, "  skills                          list the skills you can run")
 		fmt.Fprintln(w, "  trust | untrust                 let this folder's AGENTS.md and skills load, or stop")
 		fmt.Fprintln(w, "  undo                            take back the last turn's file changes")
+		fmt.Fprintln(w, "  desktop                         open Larik Desktop (see larik desktop -h)")
+		fmt.Fprintln(w, "  version                         print larik's version")
 	}
 	flag.Parse()
 	resumeToken = termproto.TakeToken() // before anything is started that could inherit it
+	if moved, err := config.SetAsideClassic(config.Home()); err != nil {
+		fmt.Fprintln(os.Stderr, "larik:", err)
+		os.Exit(1)
+	} else if moved != "" {
+		fmt.Fprintf(os.Stderr, "larik: the earlier Larik agent's settings are now in %s; this larik starts on its defaults (run `larik config`, `larik login`)\n", moved)
+	}
 	var err error
 	switch flag.Arg(0) {
+	case "version":
+		fmt.Println("larik", version)
 	case "config":
 		err = configCmd()
 	case "login":
@@ -108,7 +126,7 @@ func main() {
 		err = execReload(reload.args) // returns only when the program could not start again
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "larik-rook:", err)
+		fmt.Fprintln(os.Stderr, "larik:", err)
 		os.Exit(1)
 	}
 }
@@ -229,7 +247,7 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt, mode st
 	}
 	if vis := conf.VisibleSecrets(); conf.Active() && len(vis) > 0 {
 		safety += "\n⚠ commands can still read these variables from the process table: " + strings.Join(vis, ", ") +
-			". Keep keys in auth.json instead (`larik-rook login key NAME`) and start larik-rook without them."
+			". Keep keys in auth.json instead (`larik login key NAME`) and start larik without them."
 	}
 	am := agentsmd.Load(home, cfg.Workdir)
 	firstContext := func() string {
@@ -279,7 +297,7 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt, mode st
 		if err != nil {
 			return err
 		}
-		if err := s.Lock(); err != nil { // another larik-rook has it: stay in the current session
+		if err := s.Lock(); err != nil { // another larik has it: stay in the current session
 			return err
 		}
 		s.Info.Workdir, s.Info.APIType = cfg.Workdir, apiType
@@ -369,7 +387,7 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt, mode st
 			sessions: func() []session.Listed { return sameFolder(home, cfg.Workdir, a.Sess.Dir) },
 			resume: func(l session.Listed) error {
 				if l.Info.APIType != "" && l.Info.APIType != apiType {
-					return fmt.Errorf("that session speaks %s; this one %s. Start larik-rook with --provider/--model for it",
+					return fmt.Errorf("that session speaks %s; this one %s. Start larik with --provider/--model for it",
 						l.Info.APIType, apiType)
 				}
 				return switchTo(l.Dir)
@@ -440,13 +458,13 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt, mode st
 	return nil
 }
 
-// applyAgentEnv gives a delegated agent larik-rook's sandbox policy (Claude Code under rook) and the environment bash_env makes (its own sign-in variables kept), so neither
+// applyAgentEnv gives a delegated agent larik's sandbox policy (Claude Code under rook) and the environment bash_env makes (its own sign-in variables kept), so neither
 // it nor the tools it runs inherit the person's other secrets. With bash_env off it inherits everything, as before.
 func applyAgentEnv(p provider.Provider, cfg *config.Config, conf *sandbox.Confinement) {
 	if s, ok := p.(provider.EnvSetter); ok {
 		s.SetEnviron(conf.EnvironFor(setup.AgentEnvAllow(cfg))) // nil when bash_env is off: inherit
 	}
-	// Under the rook policy Claude Code's own sandbox follows larik-rook's: same writable caches, hidden folders,
+	// Under the rook policy Claude Code's own sandbox follows larik's: same writable caches, hidden folders,
 	// sockets and network.
 	if s, ok := p.(interface{ SetSandboxSettings(string) }); ok && cfg.ClaudeSandboxed() {
 		s.SetSandboxSettings(setup.ClaudeSandboxSettings(conf.AgentPolicy()))
@@ -457,7 +475,7 @@ func applyAgentEnv(p provider.Provider, cfg *config.Config, conf *sandbox.Confin
 func delegatedSafety(cfg *config.Config, headless bool) string {
 	s := "the agent runs its own tools with your permissions; the sandbox does not apply."
 	if cfg.ClaudeSandboxed() {
-		s = "the agent runs its own tools with your permissions; larik-rook's sandbox does not apply, but Claude Code runs its Bash in its own sandbox, confined to the project."
+		s = "the agent runs its own tools with your permissions; larik's sandbox does not apply, but Claude Code runs its Bash in its own sandbox, confined to the project."
 	}
 	if cfg.Sandbox.AllowAgents {
 		s += " (sandbox.allow_agents: your limits stay on for model providers.)"
@@ -471,7 +489,7 @@ func delegatedSafety(cfg *config.Config, headless bool) string {
 	case perm == "allow":
 		return s + " Every request it makes is allowed (" + key + ")."
 	case perm == "rook" && !sandboxOn:
-		return s + " As larik-rook's own shell with sandbox.mode off, every request it makes is allowed (" + key + ")."
+		return s + " As larik's own shell with sandbox.mode off, every request it makes is allowed (" + key + ")."
 	case perm == "rook" && headless:
 		return s + " Its Bash runs in Claude Code's own sandbox and project edits are accepted; other requests are denied."
 	case perm == "rook":
@@ -535,7 +553,7 @@ func providersCmd() error {
 		}
 		fmt.Printf("%-18s %-14s %s\n", p.ID, p.Kind, note)
 	}
-	fmt.Println("\nuse one with: larik-rook --provider <id> [--model <model>]   (or /provider inside)")
+	fmt.Println("\nuse one with: larik --provider <id> [--model <model>]   (or /provider inside)")
 	return nil
 }
 
@@ -544,11 +562,11 @@ func models(provID string) error {
 	case "claude-code":
 		fmt.Println("Claude Code takes an alias or a full model id:")
 		fmt.Println("  opus, sonnet, haiku   (the latest of each)")
-		fmt.Println("use one with: larik-rook --provider claude-code --model sonnet   (or /model inside)")
+		fmt.Println("use one with: larik --provider claude-code --model sonnet   (or /model inside)")
 		return nil
 	case "agy":
 		fmt.Println("Antigravity offers the models of your account; they are listed by the agent itself.")
-		fmt.Println("start larik-rook --provider agy and use /model to see and pick them.")
+		fmt.Println("start larik --provider agy and use /model to see and pick them.")
 		return nil
 	}
 	for _, p := range catalog.Providers() {
@@ -696,11 +714,11 @@ func mcpNames(cfg config.Config) []string {
 func commandName() string {
 	exe, err := os.Executable()
 	if err != nil {
-		return "larik-rook"
+		return "larik"
 	}
-	if p, err := exec.LookPath("larik-rook"); err == nil {
+	if p, err := exec.LookPath("larik"); err == nil {
 		if a, _ := filepath.EvalSymlinks(p); a == exe {
-			return "larik-rook"
+			return "larik"
 		}
 	}
 	if strings.ContainsAny(exe, " \t'\"") {
@@ -840,7 +858,7 @@ func trustFolders(home, wd string, trust bool) ([]string, error) {
 		dirs = append(dirs, wd)
 	}
 	if len(dirs) == 0 {
-		return nil, fmt.Errorf("no AGENTS.md or .larik-rook/skills found from %s upward", wd)
+		return nil, fmt.Errorf("no AGENTS.md or .larik/skills found from %s upward", wd)
 	}
 	for _, d := range dirs {
 		var err error
@@ -888,10 +906,10 @@ func skillsCmd() error {
 		fmt.Printf("%-24s %-8s %s\n", k.Name, k.Owner, k.Description)
 	}
 	if len(r.Skills) == 0 {
-		fmt.Println("no skills: add ~/.larik-rook/skills/<name>/SKILL.md")
+		fmt.Println("no skills: add ~/.config/larik/skills/<name>/SKILL.md")
 	}
 	if r.Pending != "" {
-		fmt.Println("not loaded (untrusted):", r.Pending, "- run `larik-rook trust` here")
+		fmt.Println("not loaded (untrusted):", r.Pending, "- run `larik trust` here")
 	}
 	return nil
 }
@@ -970,7 +988,7 @@ func sessionsCmd(args []string) error {
 				return l, nil
 			}
 		}
-		return session.Listed{}, fmt.Errorf("no session %q (see `larik-rook sessions`)", id)
+		return session.Listed{}, fmt.Errorf("no session %q (see `larik sessions`)", id)
 	}
 	switch {
 	case len(args) == 0:
@@ -993,7 +1011,7 @@ func sessionsCmd(args []string) error {
 		}
 		return session.Delete(home, l.Dir)
 	}
-	return fmt.Errorf("usage: larik-rook sessions [rename ID TITLE | delete ID]")
+	return fmt.Errorf("usage: larik sessions [rename ID TITLE | delete ID]")
 }
 
 func ago(t time.Time) string {

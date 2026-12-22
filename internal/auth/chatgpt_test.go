@@ -36,7 +36,7 @@ func TestLoginRefreshAndTerminalError(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(out)
 	}))
 	defer srv.Close()
-	t.Setenv("LARIK_ROOK_AUTH_BASE", srv.URL)
+	t.Setenv("LARIK_AUTH_BASE", srv.URL)
 	s := &Store{Root: t.TempDir()}
 	open := func(u string) error { // the "browser": read state/nonce, hit the callback with an issued client ID
 		pu, _ := url.Parse(u)
