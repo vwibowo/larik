@@ -421,6 +421,9 @@ func applyAgentEnv(p provider.Provider, cfg *config.Config, conf *sandbox.Confin
 // delegatedSafety says what is and is not limited when an agent runs its own tools.
 func delegatedSafety(cfg *config.Config, headless bool) string {
 	s := "the agent runs its own tools with your permissions; the sandbox does not apply."
+	if cfg.ClaudeSandboxed() {
+		s = "the agent runs its own tools with your permissions; larik-rook's sandbox does not apply, but Claude Code runs its Bash in its own sandbox, confined to the project."
+	}
 	if cfg.Sandbox.AllowAgents {
 		s += " (sandbox.allow_agents: your limits stay on for model providers.)"
 	}

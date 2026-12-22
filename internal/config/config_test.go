@@ -98,3 +98,22 @@ func TestUnrestrictedDefaults(t *testing.T) {
 		check(t, cfg)
 	})
 }
+
+func TestClaudeSandboxed(t *testing.T) {
+	for _, c := range []struct {
+		provider, perm, mode string
+		want                 bool
+	}{
+		{"claude-code", "", "project", true},
+		{"claude-code", "rook", "project", true},
+		{"claude-code", "ask", "project", false},
+		{"claude-code", "rook", "off", false},
+		{"agy", "rook", "project", false},
+	} {
+		cfg := Default()
+		cfg.Provider, cfg.Claude.Permission, cfg.Sandbox.Mode = c.provider, c.perm, c.mode
+		if got := cfg.ClaudeSandboxed(); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}

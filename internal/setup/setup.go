@@ -157,12 +157,16 @@ func IsACP(cfg *config.Config) bool {
 // CheckAgents refuses a delegated agent while sandbox or bash_env limits are on, unless sandbox.allow_agents says the
 // person knows the limits cannot confine it. limitsOn is whether any limit is on.
 func CheckAgents(cfg *config.Config, limitsOn bool) error {
-	if !IsDelegated(cfg) || !limitsOn || cfg.Sandbox.AllowAgents {
-		return nil
+	if !IsDelegated(cfg) || !limitsOn || cfg.Sandbox.AllowAgents || cfg.ClaudeSandboxed() {
+		return nil // ClaudeSandboxed: Claude Code runs its Bash in its own sandbox under the rook policy
+	}
+	hint := ""
+	if IsClaude(cfg) {
+		hint = ` For Claude Code, set sandbox.mode "project" with claude.permission "rook" to have it sandbox its own Bash.`
 	}
 	return errors.New("sandbox and bash_env cannot confine an agent that runs its own tools (agy, Claude Code). " +
 		`To use one anyway while keeping them on for model providers, add "allow_agents": true under "sandbox" in ` +
-		"config.json; otherwise turn them off")
+		"config.json; otherwise turn them off." + hint)
 }
 
 // AgentEnvAllow names the variables a delegated agent needs to sign in. bash_env would drop them (they look like

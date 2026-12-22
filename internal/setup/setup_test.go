@@ -258,3 +258,25 @@ func TestACPExplicitArgumentsSurviveDefaultCommand(t *testing.T) {
 		}
 	}
 }
+
+// Under the rook policy Claude Code sandboxes its own Bash, so the project sandbox does not need allow_agents for
+// it. Any other policy, or any other agent, still does.
+func TestClaudeUnderRookIsAllowedWithTheProjectSandbox(t *testing.T) {
+	cfg := config.Default()
+	cfg.Provider, cfg.Sandbox.Mode = "claude-code", "project"
+	if err := CheckAgents(&cfg, true); err != nil {
+		t.Fatalf("rook (the default) with mode project: %v", err)
+	}
+	cfg.Claude.Permission = "ask"
+	if err := CheckAgents(&cfg, true); err == nil || !strings.Contains(err.Error(), `claude.permission "rook"`) {
+		t.Fatalf("ask leaves Bash unconfined; the refusal names the rook route: %v", err)
+	}
+	cfg.Claude.Permission, cfg.Sandbox.Mode = "rook", "off"
+	if CheckAgents(&cfg, true) == nil {
+		t.Fatal("bash_env limits without the sandbox: rook confines nothing")
+	}
+	cfg.Provider, cfg.Sandbox.Mode = "agy", "project"
+	if CheckAgents(&cfg, true) == nil {
+		t.Fatal("agy has no sandbox of its own")
+	}
+}

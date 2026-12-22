@@ -271,7 +271,7 @@ func Validate(d Document, home string) error {
 	if e != nil {
 		return e
 	}
-	if delegated && conf.Active() && !c.Sandbox.AllowAgents {
+	if delegated && conf.Active() && !c.Sandbox.AllowAgents && !c.ClaudeSandboxed() {
 		return errors.New("Delegated agents run their own tools outside the sandbox. Explicitly allow unconfined delegated agents or choose a model API provider")
 	}
 	return nil

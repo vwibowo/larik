@@ -79,6 +79,16 @@ type ClaudeSettings struct {
 	Permission string `json:"permission"`
 }
 
+// ClaudeSandboxed reports that Claude Code follows the project sandbox with its own (claude.permission "rook", the
+// default): its Bash runs confined to the project, so it is usable with the sandbox on without sandbox.allow_agents.
+// Its other tools are not confined; edits outside the project and anything else its sandbox does not cover still
+// ask.
+func (c *Config) ClaudeSandboxed() bool {
+	claude := c.Provider == "claude-code" || c.APIType == "claude-code"
+	p := c.Claude.Permission
+	return claude && (p == "" || p == "rook") && c.Sandbox.Mode == "project"
+}
+
 // Default returns the built-in settings.
 func Default() Config {
 	return Config{

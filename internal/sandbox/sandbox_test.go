@@ -193,15 +193,28 @@ func TestSandboxNetworkModes(t *testing.T) {
 	}
 }
 
+// shortTempDir is a fresh folder whose socket paths fit macOS's 104-byte limit: /tmp, or $TMPDIR when /tmp cannot
+// be written (the tests themselves running inside another sandbox, such as an agent's).
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	for _, base := range []string{"/tmp", os.TempDir()} {
+		if len(base)+len("/sbx0123456789/agent.sock") > 100 {
+			continue
+		}
+		if dir, err := os.MkdirTemp(base, "sbx"); err == nil {
+			t.Cleanup(func() { os.RemoveAll(dir) })
+			return dir
+		}
+	}
+	t.Skip("no writable temporary folder short enough for a unix socket path")
+	return ""
+}
+
 func TestSandboxRefusesUnixSocketsUnlessAllowed(t *testing.T) {
 	if _, err := exec.LookPath("nc"); err != nil {
 		t.Skip("no nc")
 	}
-	dir, err := os.MkdirTemp("/tmp", "sbx")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
+	dir := shortTempDir(t)
 	sock := filepath.Join(dir, "agent.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
