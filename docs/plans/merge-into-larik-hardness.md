@@ -1,6 +1,6 @@
 # Plan: replace the Larik agent in larik-hardness with larik-rook
 
-Status: ready to implement; all decisions settled (see the end). Date: 2026-12-22.
+Status: done on branch `rook-merge` (2026-12-22); the old agent is tagged `pre-rook-merge`. See "Outcome" at the end.
 
 ## Goal
 
@@ -175,3 +175,19 @@ Each step ends with `go build ./... && go test ./...` green, and is its own comm
 4. Windows is dropped; macOS and Linux only.
 5. Every old non-TUI feature is removed: the GitHub review action, `schedule`, `bench`, `trace`, `web`, `serve`, the
    website, `benchmarks/` and the comparison scripts.
+
+## Outcome
+
+Done as planned, with these differences:
+
+- `internal/status` shrank to the OSC 7501 `State`/`Kind` constants; its status files and tracker went with the old
+  agent. Desktop's `resumedAgent` flag went with the larik-session restore it served.
+- Desktop's folder helpers live in `internal/larikdir`, which rook's `config.Home()` uses too, rather than in a
+  Desktop-only package.
+- The larik-desktop skill text moved to `internal/desktop/skill`; rook lists it as a built-in skill, written to
+  `~/.config/larik/builtin-skills/larik-desktop/SKILL.md`.
+- `scripts/install.sh` had built from `scripts/` instead of the repository root; fixed.
+- Gitignored local files (`dist/`, `benchmarks/`, `AGENTS.md`, comparison scripts, `docs/opencode-*.md`) were not
+  deleted from disk.
+- Not verified here: a live Desktop window (OSC 7501 tiles, OSC 7577 resume after a restart, a Task Board run with a
+  larik role, phone pairing, remote machines), and Linux. Unit tests cover the protocols on both sides.
