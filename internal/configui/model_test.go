@@ -78,6 +78,7 @@ func TestDraftSaveToggleResetAndNoResolvedDefaults(t *testing.T) {
 			t.Fatal("resolved runtime model saved")
 		}
 	}
+	choose(t, m, "More settings…")
 	choose(t, m, "Responses & context")
 	choose(t, m, "Progressive response display")
 	choose(t, m, "Off")
@@ -101,6 +102,7 @@ func TestDraftSaveToggleResetAndNoResolvedDefaults(t *testing.T) {
 	if e != nil || len(s.Document) != 1 || s.Document["stream"] != false {
 		t.Fatalf("saved defaults: %+v %v", s, e)
 	}
+	choose(t, m, "More settings…")
 	choose(t, m, "Responses & context")
 	choose(t, m, "Progressive response display")
 	choose(t, m, "Use default (remove override)")
@@ -131,6 +133,7 @@ func TestInputExamplesAndInvalidValues(t *testing.T) {
 }
 func TestOptionalBooleanNullFalseDistinct(t *testing.T) {
 	m := testModel(t)
+	choose(t, m, "More settings…")
 	choose(t, m, "Responses & context")
 	choose(t, m, "Image input")
 	choose(t, m, "Off")
@@ -162,6 +165,7 @@ func TestDirtyCloseDefaultsToKeepEditing(t *testing.T) {
 }
 func TestWizardCancelAndFinish(t *testing.T) {
 	m := testModel(t)
+	choose(t, m, "More settings…")
 	choose(t, m, "Compaction")
 	choose(t, m, "Guided setup wizard…")
 	choose(t, m, "Edit this step…")
@@ -186,6 +190,7 @@ func TestWizardCancelAndFinish(t *testing.T) {
 }
 func TestListPreservesArgumentsAndCancellation(t *testing.T) {
 	m := testModel(t)
+	choose(t, m, "More settings…")
 	choose(t, m, "Claude Code")
 	choose(t, m, "Arguments")
 	choose(t, m, "Edit rows…")
@@ -214,6 +219,7 @@ func TestListPreservesArgumentsAndCancellation(t *testing.T) {
 func TestSecretsMaskedAndMapEmptyValues(t *testing.T) {
 	m := testModel(t)
 	m.draft.Set("claude.env", map[string]any{"TOKEN": "sensitive-value"})
+	choose(t, m, "More settings…")
 	choose(t, m, "Claude Code")
 	choose(t, m, "Agent environment")
 	if strings.Contains(m.View().Content, "sensitive-value") {
@@ -447,6 +453,7 @@ func TestCredentialVariableNameFollowsSavedProvider(t *testing.T) {
 
 func TestPerformanceDeadlinesUseOnOffAndDefaults(t *testing.T) {
 	m := testModel(t)
+	choose(t, m, "More settings…")
 	choose(t, m, "Performance & diagnostics")
 	choose(t, m, "Whole task deadline (seconds)")
 	choose(t, m, "On — set limit…")
@@ -470,6 +477,7 @@ func TestPerformanceDeadlinesUseOnOffAndDefaults(t *testing.T) {
 
 func TestReadOnlySubagentsAreConfigurableAndOffInitially(t *testing.T) {
 	m := testModel(t)
+	choose(t, m, "More settings…")
 	choose(t, m, "Read-only subagents")
 	choose(t, m, "Parallel read-only subagents")
 	if !strings.Contains(m.page.help, "no shell") {

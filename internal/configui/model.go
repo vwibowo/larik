@@ -140,6 +140,11 @@ func (m *Model) back() {
 		m.page = m.stack[len(m.stack)-1]
 		m.stack = m.stack[:len(m.stack)-1]
 		m.problem = ""
+		if m.page.title == "Configuration" && m.loadErr == nil && !m.repair { // its summaries show the draft: redraw them
+			sel, filter := m.page.selection, m.page.filter
+			m.home()
+			m.page.selection, m.page.filter = sel, filter
+		}
 	} else {
 		m.requestClose()
 	}
@@ -155,37 +160,114 @@ func (m *Model) requestClose() {
 		{label: "Discard changes and close", action: func() { m.draft = m.baseline.Document.Clone(); m.repair = false; m.closed = true }},
 	}})
 }
+
+// commonSections are the settings people change: they lead the home screen with their current values; everything
+// else is one step further, under "More settings".
+var commonSections = []string{"Provider & model", "Sandbox & environment", "Limits & commands"}
+
 func (m *Model) home() {
 	m.stack = nil
-	m.page = screen{title: "Configuration", search: true, help: "Saved defaults, not temporary session overrides. Enter opens · type to search all settings."}
-	for _, sec := range config.Sections() {
+	m.page = screen{title: "Configuration", search: true, help: "Saved defaults, not this session. Enter opens · type to search all settings. Quick changes: /sandbox, /env, /approvals."}
+	for _, sec := range commonSections {
 		sec := sec
-		m.page.rows = append(m.page.rows, row{id: sec, label: sec, detail: "guided settings", action: func() { m.section(sec) }})
+		m.page.rows = append(m.page.rows, row{id: sec, label: sec, detail: m.sectionSummary(sec), action: func() { m.section(sec) }})
 	}
 	m.page.rows = append(m.page.rows,
 		row{label: "MCP servers", detail: "add, edit, rename, remove", action: m.mcpList},
 		row{label: "Sign-in & API keys", detail: "credentials stay out of config.json", action: m.credentials},
 		row{label: "Instructions, skills & trust", detail: "personal and project sources", action: m.content},
+		row{label: "Review & save", detail: m.saveSummary(), action: m.review},
+		row{label: "More settings…", detail: "connection, context, compaction, agents, storage, reset", action: m.more},
+		row{label: "Close configuration", action: m.requestClose})
+}
+
+// saveSummary says whether there is anything to save.
+func (m *Model) saveSummary() string {
+	if n := len(config.Changed(m.baseline.Document, m.draft)); n > 0 {
+		return fmt.Sprintf("%d unsaved change(s)", n)
+	}
+	return "nothing to save"
+}
+
+// sectionSummary is a section's current values on one line, so the home screen answers "what is it set to" without
+// opening anything.
+func (m *Model) sectionSummary(sec string) string {
+	// Short words, not the full option labels: "network all", not "network All network access".
+	raw := func(path, none string) string {
+		f, ok := config.Find(path)
+		if !ok {
+			return "?"
+		}
+		v := m.draft.Value(f)
+		switch x := v.(type) {
+		case nil:
+			return none
+		case string:
+			if x == "" {
+				return none
+			}
+			return x
+		case bool:
+			if x {
+				return "on"
+			}
+			return "off"
+		}
+		return fmt.Sprint(v)
+	}
+	switch sec {
+	case "Provider & model":
+		return raw("provider", "default") + " / " + raw("model", "default") + " · " + raw("mode", "build")
+	case "Sandbox & environment":
+		sandbox := "off"
+		if raw("sandbox.mode", "off") == "project" {
+			sandbox = "on"
+		}
+		return "sandbox " + sandbox + " · network " + raw("sandbox.network", "all") + " · env " + raw("bash_env.mode", "inherit")
+	case "Limits & commands":
+		cost := "no cost limit"
+		if c := raw("max_cost_usd", ""); c != "" {
+			cost = "cost limit $" + c
+		}
+		return "command timeout " + raw("bash_timeout_s", "default") + "s · " + cost
+	}
+	return fmt.Sprintf("%d settings", len(config.SectionFields(sec)))
+}
+
+// more is the rest: the sections people rarely open, and the housekeeping rows.
+func (m *Model) more() {
+	s := screen{title: "More settings", help: "Rarely needed. Enter opens · Esc goes back."}
+	for _, sec := range config.Sections() {
+		sec := sec
+		common := false
+		for _, c := range commonSections {
+			common = common || c == sec
+		}
+		if !common {
+			s.rows = append(s.rows, row{id: sec, label: sec, detail: m.sectionSummary(sec), action: func() { m.section(sec) }})
+		}
+	}
+	s.rows = append(s.rows,
 		row{label: "Storage locations", detail: "config, credentials, skills, sessions", action: m.storage},
-		row{label: "Review & save", detail: "explicit save; no automatic session switch", action: m.review},
 		row{label: "Reload saved settings", detail: "discard draft only after confirmation", action: func() {
 			m.confirm("Reload from disk?", "This discards your unsaved settings draft.", func() {
-				s, e := config.Read(m.opt.Home)
+				snap, e := config.Read(m.opt.Home)
 				if e != nil {
 					m.problem = "Could not reload configuration; the draft is kept."
 					return
 				}
-				m.baseline = s
+				m.baseline = snap
 				m.repair = false
 				m.loadErr = nil
-				m.draft = s.Document.Clone()
+				m.draft = snap.Document.Clone()
 				m.home()
 			})
 		}},
 		row{label: "Reset all configuration defaults", detail: "does not sign out, revoke trust, or delete files/sessions", action: func() {
 			m.confirm("Reset all saved overrides?", "Credentials, trust, instructions, skills, and sessions stay unchanged. Review & save is still required.", func() { m.draft = config.Document{}; m.home() })
 		}},
-		row{label: "Close configuration", action: m.requestClose})
+		row{label: "Done / back", action: m.back})
+	m.push(s)
 }
 func (m *Model) recovery() {
 	// Repair is explicit; the bad bytes remain the save baseline so external edits
@@ -219,7 +301,7 @@ func (m *Model) section(sec string) {
 		s.help = "Wizard: early compaction → threshold → reply reserve → recent context. Off still allows overflow compaction. Delegated agents do not use this."
 	}
 	if sec == "Sandbox & environment" {
-		s.help = "Wizard: sandbox → network/paths → environment → agent exceptions. Changes require restart; current protection does not change."
+		s.help = "Quick changes without this screen: /sandbox, /env, /approvals. Changes take effect after restart; current protection does not change."
 	}
 	if sec == "Provider & model" {
 		s.help = "Wizard: provider → model → authentication → startup mode. Use Advanced connection for endpoint/protocol overrides. Saving does not switch this conversation."
@@ -246,10 +328,10 @@ func (m *Model) fieldRow(f config.Field) row {
 		v = m.draft.Value(f)
 	}
 	detail := config.Summary(f, v)
-	if !explicit {
-		detail += " · default"
+	// The effect (restart, next task) matters once something is changed; before that it is noise on every row.
+	if saved, ok := m.baseline.Document.Get(f.Path); ok != explicit || (ok && !config.Equal(saved, v)) {
+		detail += " · changed, " + f.Effect
 	}
-	detail += " · " + f.Effect
 	return row{id: f.Path, label: f.Label, detail: detail, action: func() { m.fieldMenu(m.draft, f, func() { m.refreshRows() }) }}
 }
 func (m *Model) refreshRows() {

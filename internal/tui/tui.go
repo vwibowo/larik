@@ -996,6 +996,9 @@ func (m *model) command(text string) tea.Cmd {
 	case "/status":
 		m.openStatus()
 		return nil
+	case "/sandbox", "/env", "/approvals":
+		m.quickSet(f)
+		return nil
 	case "/config":
 		if m.running {
 			return say("Wait for the current task to finish, or press Ctrl+C to stop it.")

@@ -1,0 +1,153 @@
+package tui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"larik-rook/internal/config"
+	"larik-rook/internal/configui"
+)
+
+func quickModel(t *testing.T) (*model, string) {
+	t.Helper()
+	m, _, _ := newTestModel(t)
+	home := t.TempDir()
+	m.opt.Config = &configui.Options{Home: home, Workdir: m.ag.Cfg.Workdir}
+	m.configBase = config.Document{}
+	return m, home
+}
+
+func lastBlock(m *model) *block { return m.blocks[len(m.blocks)-1] }
+
+func saved(t *testing.T, home string) config.Document {
+	t.Helper()
+	s, err := config.Read(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.Document
+}
+
+func TestSandboxCommandSavesAndMarksRestart(t *testing.T) {
+	m, home := quickModel(t)
+	m.command("/sandbox")
+	if b := lastBlock(m); b.k != kInfo || !strings.Contains(b.text, "/sandbox on | off") || !strings.Contains(b.text, "restart") {
+		t.Fatalf("usage: %+v", *b)
+	}
+	if _, err := os.Stat(filepath.Join(home, "config.json")); !os.IsNotExist(err) {
+		t.Fatal("showing the setting must not write")
+	}
+	m.command("/sandbox on")
+	if v, _ := saved(t, home).Get("sandbox.mode"); v != "project" {
+		t.Fatalf("saved %v", v)
+	}
+	if !m.configRestart || len(m.restartFields) != 1 || m.restartFields[0] != "sandbox.mode" {
+		t.Fatalf("restart %v %v", m.configRestart, m.restartFields)
+	}
+	if b := lastBlock(m); !strings.Contains(b.text, "sandbox: on (was off)") || !strings.Contains(b.text, "after restart") {
+		t.Fatalf("%q", b.text)
+	}
+	m.command("/sandbox network none")
+	if v, _ := saved(t, home).Get("sandbox.network"); v != "none" {
+		t.Fatalf("saved %v", v)
+	}
+	// Back to the defaults: the overrides disappear and nothing is left to restart for.
+	m.command("/sandbox off")
+	m.command("/sandbox network all")
+	if d := saved(t, home); len(d) != 0 {
+		t.Fatalf("defaults must not be written as overrides: %v", d)
+	}
+	if m.configRestart {
+		t.Fatalf("saved equals launch: %v", m.restartFields)
+	}
+	if b := lastBlock(m); !strings.Contains(b.text, "sandbox network: all") {
+		t.Fatalf("%q", b.text)
+	}
+}
+
+func TestQuickCommandsRejectBadWords(t *testing.T) {
+	m, home := quickModel(t)
+	for _, c := range []string{"/sandbox maybe", "/sandbox network wifi", "/env paranoid", "/sandbox on off"} {
+		m.command(c)
+		if b := lastBlock(m); b.k != kError {
+			t.Errorf("%s: %+v", c, b)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, "config.json")); !os.IsNotExist(err) {
+		t.Fatal("a rejected command wrote config.json")
+	}
+}
+
+func TestEnvCommand(t *testing.T) {
+	m, home := quickModel(t)
+	m.command("/env filter")
+	if v, _ := saved(t, home).Get("bash_env.mode"); v != "filter" {
+		t.Fatalf("saved %v", v)
+	}
+	m.command("/env inherit")
+	if b := lastBlock(m); !strings.Contains(b.text, "including secrets") {
+		t.Fatalf("inherit must warn: %q", b.text)
+	}
+	if d := saved(t, home); len(d) != 0 {
+		t.Fatalf("%v", d)
+	}
+}
+
+func TestApprovalsCommand(t *testing.T) {
+	m, home := quickModel(t)
+	m.command("/approvals ask")
+	if b := lastBlock(m); b.k != kError || !strings.Contains(b.text, "agents that run their own tools") {
+		t.Fatalf("a native provider has no approvals: %+v", *b)
+	}
+	m.opt.APIType, m.opt.Title = "claude-code", "claude-code/opus"
+	m.command("/approvals ask")
+	if v, _ := saved(t, home).Get("claude.permission"); v != "ask" {
+		t.Fatalf("saved %v", v)
+	}
+	m.command("/approvals match") // the default: no override kept
+	if d := saved(t, home); len(d) != 0 {
+		t.Fatalf("%v", d)
+	}
+	m.command("/approvals allow")
+	if b := lastBlock(m); !strings.Contains(b.text, "approved") {
+		t.Fatalf("allow must warn: %q", b.text)
+	}
+	m.opt.APIType, m.opt.Title = "acp", "agy/x"
+	m.command("/approvals match")
+	if b := lastBlock(m); b.k != kError {
+		t.Fatalf("agy cannot match the sandbox: %+v", *b)
+	}
+	m.command("/approvals deny")
+	if v, _ := saved(t, home).Get("acp.permission"); v != "deny" {
+		t.Fatalf("saved %v", v)
+	}
+}
+
+// An agent larik-rook cannot confine must not be left unable to start: refuse the save that would do it.
+func TestSandboxOnIsRefusedWhereTheAgentCouldNotStart(t *testing.T) {
+	m, home := quickModel(t)
+	m.opt.APIType, m.opt.Title = "claude-code", "claude-code/opus"
+	m.command("/sandbox on") // Claude Code under the default (match) sandboxes itself
+	if v, _ := saved(t, home).Get("sandbox.mode"); v != "project" {
+		t.Fatalf("saved %v", lastBlock(m).text)
+	}
+	m.command("/approvals allow")
+	if b := lastBlock(m); b.k != kError || !strings.Contains(b.text, "not saved") {
+		t.Fatalf("allow with the sandbox on would stop the next start: %+v", *b)
+	}
+	if v, _ := saved(t, home).Get("claude.permission"); v != nil {
+		t.Fatalf("saved %v", v)
+	}
+
+	m2, home2 := quickModel(t)
+	m2.opt.APIType, m2.opt.Title = "acp", "agy/x"
+	m2.command("/sandbox on")
+	if b := lastBlock(m2); b.k != kError || !strings.Contains(b.text, "not saved") {
+		t.Fatalf("%+v", *b)
+	}
+	if d := saved(t, home2); len(d) != 0 {
+		t.Fatalf("%v", d)
+	}
+}
