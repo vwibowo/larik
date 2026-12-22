@@ -386,6 +386,12 @@ func TestClaudeRookPolicyArguments(t *testing.T) {
 	if strings.Contains(a, "--permission-mode") || !strings.Contains(a, "--settings") {
 		t.Fatal(a)
 	}
+	// Settings made from larik-rook's sandbox replace Claude Code's defaults.
+	p := &ClaudeCode{Permission: "rook", Sandbox: true}
+	p.SetSandboxSettings(`{"sandbox":{"enabled":true,"x":1}}`)
+	if a := strings.Join(p.rookArgs(), " "); !strings.Contains(a, `"x":1`) || strings.Contains(a, "autoAllowBashIfSandboxed") {
+		t.Fatal(a)
+	}
 	var v map[string]any
 	if err := json.Unmarshal([]byte(rookSettings), &v); err != nil {
 		t.Fatal(err)

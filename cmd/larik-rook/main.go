@@ -410,11 +410,16 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt, mode st
 	return nil
 }
 
-// applyAgentEnv gives a delegated agent the environment bash_env makes (its own sign-in variables kept), so neither
+// applyAgentEnv gives a delegated agent larik-rook's sandbox policy (Claude Code under rook) and the environment bash_env makes (its own sign-in variables kept), so neither
 // it nor the tools it runs inherit the person's other secrets. With bash_env off it inherits everything, as before.
 func applyAgentEnv(p provider.Provider, cfg *config.Config, conf *sandbox.Confinement) {
 	if s, ok := p.(provider.EnvSetter); ok {
 		s.SetEnviron(conf.EnvironFor(setup.AgentEnvAllow(cfg))) // nil when bash_env is off: inherit
+	}
+	// Under the rook policy Claude Code's own sandbox follows larik-rook's: same writable caches, hidden folders,
+	// sockets and network.
+	if s, ok := p.(interface{ SetSandboxSettings(string) }); ok && cfg.ClaudeSandboxed() {
+		s.SetSandboxSettings(setup.ClaudeSandboxSettings(conf.AgentPolicy()))
 	}
 }
 

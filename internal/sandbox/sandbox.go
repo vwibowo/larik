@@ -187,10 +187,16 @@ func subpaths(ps []string) string {
 
 // writable is where commands may write.
 func (c *Confinement) writable(workdir, sessionDir string) []string {
-	h := c.home
 	ps := []string{real(workdir), real(sessionDir), real(filepath.Join(c.larik, "mcp-out")),
-		real(os.TempDir()), "/private/tmp", "/private/var/folders",
-		real(filepath.Join(h, "Library/Caches")), real(filepath.Join(h, ".cache")), real(filepath.Join(h, ".npm")),
+		real(os.TempDir()), "/private/tmp", "/private/var/folders"}
+	return dedupe(append(ps, c.extraWritable()...))
+}
+
+// extraWritable is what commands may write beyond their working, session and temporary folders: the package and
+// build caches ordinary tools use, and the configured sandbox.write exceptions.
+func (c *Confinement) extraWritable() []string {
+	h := c.home
+	ps := []string{real(filepath.Join(h, "Library/Caches")), real(filepath.Join(h, ".cache")), real(filepath.Join(h, ".npm")),
 		real(filepath.Join(h, "go/pkg")), real(filepath.Join(h, ".cargo/registry")), real(filepath.Join(h, ".cargo/git"))}
 	for _, p := range c.s.Write {
 		if r, err := c.path(p); err == nil {
@@ -198,6 +204,35 @@ func (c *Confinement) writable(workdir, sessionDir string) []string {
 		}
 	}
 	return dedupe(ps)
+}
+
+// AgentPolicy is this sandbox's policy, for an agent that confines its own commands with a sandbox of its own
+// (Claude Code). Paths are absolute with symlinks resolved.
+type AgentPolicy struct {
+	Write     []string // beyond the agent's working folder and temporary space: tool caches, sandbox.write
+	AllowRead []string // sandbox.allow_read: exceptions to the agent's own credential hiding as well as this one's
+	DenyRead  []string // credentials, keychains, browser profiles, shell history, sandbox.deny_read
+	Sockets   []string // sandbox.allow_sockets
+	Network   string   // all | local | none
+}
+
+// AgentPolicy reports the policy an agent's own sandbox should follow to match this one.
+func (c *Confinement) AgentPolicy() AgentPolicy {
+	p := AgentPolicy{Write: c.extraWritable(), DenyRead: c.unreadable(), Network: c.s.Network}
+	if p.Network == "" {
+		p.Network = "all"
+	}
+	for _, a := range c.s.AllowRead {
+		if r, err := c.path(a); err == nil {
+			p.AllowRead = append(p.AllowRead, r)
+		}
+	}
+	for _, s := range c.s.AllowSockets {
+		if r, err := c.path(s); err == nil {
+			p.Sockets = append(p.Sockets, r)
+		}
+	}
+	return p
 }
 
 // unreadable is what commands may not read: credentials, keychains, browser profiles, shell history.

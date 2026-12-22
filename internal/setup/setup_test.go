@@ -1,12 +1,14 @@
 package setup
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"larik-rook/internal/auth"
 	"larik-rook/internal/config"
 	"larik-rook/internal/provider"
+	"larik-rook/internal/sandbox"
 )
 
 func build(t *testing.T, prov, model string) (*Result, error) {
@@ -278,5 +280,43 @@ func TestClaudeUnderRookIsAllowedWithTheProjectSandbox(t *testing.T) {
 	cfg.Provider, cfg.Sandbox.Mode = "agy", "project"
 	if CheckAgents(&cfg, true) == nil {
 		t.Fatal("agy has no sandbox of its own")
+	}
+}
+
+func TestClaudeSandboxSettingsFollowTheNetworkPolicy(t *testing.T) {
+	type net struct {
+		AllowLocalBinding bool     `json:"allowLocalBinding"`
+		AllowedDomains    []string `json:"allowedDomains"`
+		DeniedDomains     []string `json:"deniedDomains"`
+		AllowUnixSockets  []string `json:"allowUnixSockets"`
+	}
+	type doc struct {
+		Sandbox struct {
+			Enabled, AutoAllowBashIfSandboxed bool
+			Filesystem                        struct{ AllowWrite, AllowRead, DenyRead []string }
+			Network                           net
+		}
+	}
+	parse := func(p sandbox.AgentPolicy) doc {
+		var d doc
+		if err := json.Unmarshal([]byte(ClaudeSandboxSettings(p)), &d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	d := parse(sandbox.AgentPolicy{Write: []string{"/c"}, AllowRead: []string{"/r"}, DenyRead: []string{"/d"}, Sockets: []string{"/s"}, Network: "all"})
+	s := d.Sandbox
+	if !s.Enabled || !s.AutoAllowBashIfSandboxed || s.Filesystem.AllowWrite[0] != "/c" || s.Filesystem.AllowRead[0] != "/r" ||
+		s.Filesystem.DenyRead[0] != "/d" || s.Network.AllowUnixSockets[0] != "/s" {
+		t.Fatalf("%+v", s)
+	}
+	if !s.Network.AllowLocalBinding || len(s.Network.AllowedDomains) != 1 || s.Network.AllowedDomains[0] != "*" || s.Network.DeniedDomains != nil {
+		t.Fatalf("all: %+v", s.Network)
+	}
+	if n := parse(sandbox.AgentPolicy{Network: "local"}).Sandbox.Network; !n.AllowLocalBinding || n.AllowedDomains != nil || n.DeniedDomains != nil {
+		t.Fatalf("local: %+v", n)
+	}
+	if n := parse(sandbox.AgentPolicy{Network: "none"}).Sandbox.Network; n.AllowLocalBinding || n.DeniedDomains[0] != "*" || n.AllowedDomains != nil {
+		t.Fatalf("none: %+v", n)
 	}
 }

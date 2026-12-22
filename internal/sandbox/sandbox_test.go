@@ -280,3 +280,37 @@ func TestEnvironForKeepsAnAgentsOwnSignInUnlessDenied(t *testing.T) {
 		t.Fatal("with bash_env off the agent inherits everything (nil)")
 	}
 }
+
+// The policy an agent's own sandbox is given matches this one: caches and sandbox.write writable, credentials hidden
+// unless allow_read reopens them, the allowed sockets, and the network ("" is "all").
+func TestAgentPolicyMatchesTheSandbox(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS only")
+	}
+	home, _ := os.UserHomeDir()
+	c := &Confinement{s: Settings{Mode: "project", Write: []string{"/opt/extra"}, AllowRead: []string{"~/.ssh"},
+		DenyRead: []string{"/opt/secret"}, AllowSockets: []string{"/tmp/agent.sock"}}, larik: t.TempDir(), home: home}
+	p := c.AgentPolicy()
+	has := func(ps []string, want string) bool {
+		for _, x := range ps {
+			if x == want {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(p.Write, real(filepath.Join(home, "Library/Caches"))) || !has(p.Write, real("/opt/extra")) {
+		t.Fatalf("write %v", p.Write)
+	}
+	ssh := real(filepath.Join(home, ".ssh"))
+	if !has(p.AllowRead, ssh) || has(p.DenyRead, ssh) || !has(p.DenyRead, real("/opt/secret")) ||
+		!has(p.DenyRead, real(filepath.Join(home, ".aws"))) {
+		t.Fatalf("read allow %v deny %v", p.AllowRead, p.DenyRead)
+	}
+	if !has(p.Sockets, real("/tmp/agent.sock")) || p.Network != "all" {
+		t.Fatalf("sockets %v network %q", p.Sockets, p.Network)
+	}
+	if has(p.Write, real(home)) {
+		t.Fatal("the home folder itself must not be writable")
+	}
+}

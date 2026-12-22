@@ -36,6 +36,9 @@ type ClaudeCode struct {
 	// Sandbox: larik-rook's own sandbox is on (sandbox.mode "project"); the "rook" policy then keeps Claude Code's
 	// tools to the project instead of approving everything.
 	Sandbox bool
+	// SandboxSettings is the --settings JSON for Claude Code's own sandbox under the "rook" policy, made from
+	// larik-rook's sandbox (see SetSandboxSettings); "" uses rookSettings, Claude Code's defaults.
+	SandboxSettings string
 
 	mu       sync.Mutex // serializes Send and guards the process state below
 	client   *claudecli.Client
@@ -62,6 +65,9 @@ func (p *ClaudeCode) Delegating() bool { return true }
 
 // SetEnviron sets the environment claude starts with (nil: inherit); it applies when the process starts.
 func (p *ClaudeCode) SetEnviron(env []string) { p.mu.Lock(); p.environ = env; p.mu.Unlock() }
+
+// SetSandboxSettings sets the --settings JSON for Claude Code's own sandbox; it applies when the process starts.
+func (p *ClaudeCode) SetSandboxSettings(s string) { p.mu.Lock(); p.SandboxSettings = s; p.mu.Unlock() }
 
 // SetObserver sets what the person sees and decides.
 func (p *ClaudeCode) SetObserver(o Observer) { p.hmu.Lock(); p.obs = o; p.hmu.Unlock() }
@@ -182,7 +188,11 @@ func (p *ClaudeCode) rookArgs() []string {
 	if p.Permission != "rook" || !p.Sandbox {
 		return nil
 	}
-	args := []string{"--settings", rookSettings}
+	settings := p.SandboxSettings
+	if settings == "" {
+		settings = rookSettings
+	}
+	args := []string{"--settings", settings}
 	if claudePermissionMode(p.Args) == "" {
 		args = append(args, "--permission-mode", "acceptEdits")
 	}

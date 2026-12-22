@@ -3,6 +3,7 @@ package setup
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -19,6 +20,7 @@ import (
 	"larik-rook/internal/catalog"
 	"larik-rook/internal/config"
 	"larik-rook/internal/provider"
+	"larik-rook/internal/sandbox"
 )
 
 // Result is a provider plus what the agent needs to meter it.
@@ -167,6 +169,40 @@ func CheckAgents(cfg *config.Config, limitsOn bool) error {
 	return errors.New("sandbox and bash_env cannot confine an agent that runs its own tools (agy, Claude Code). " +
 		`To use one anyway while keeping them on for model providers, add "allow_agents": true under "sandbox" in ` +
 		"config.json; otherwise turn them off." + hint)
+}
+
+// ClaudeSandboxSettings is the --settings JSON that makes Claude Code's own Bash sandbox follow larik-rook's: the
+// same tool caches and sandbox.write folders writable, the same folders unreadable (sandbox.allow_read reopening
+// its own hidden credentials too), the allowed sockets, and the network policy. "all" allows every domain and local
+// listeners; "local" allows local listeners, and any other domain is a request to approve; "none" denies every
+// domain.
+func ClaudeSandboxSettings(p sandbox.AgentPolicy) string {
+	fs := map[string]any{}
+	if len(p.Write) > 0 {
+		fs["allowWrite"] = p.Write
+	}
+	if len(p.AllowRead) > 0 {
+		fs["allowRead"] = p.AllowRead
+	}
+	if len(p.DenyRead) > 0 {
+		fs["denyRead"] = p.DenyRead
+	}
+	network := map[string]any{"allowLocalBinding": p.Network != "none"}
+	switch p.Network {
+	case "all":
+		network["allowedDomains"] = []string{"*"}
+	case "none":
+		network["deniedDomains"] = []string{"*"}
+	}
+	if len(p.Sockets) > 0 {
+		network["allowUnixSockets"] = p.Sockets
+	}
+	sb := map[string]any{"enabled": true, "autoAllowBashIfSandboxed": true, "network": network}
+	if len(fs) > 0 {
+		sb["filesystem"] = fs
+	}
+	b, _ := json.Marshal(map[string]any{"sandbox": sb})
+	return string(b)
 }
 
 // AgentEnvAllow names the variables a delegated agent needs to sign in. bash_env would drop them (they look like
