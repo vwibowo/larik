@@ -133,9 +133,17 @@ func TestBuildClaudeNeedsNoCatalogOrKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, ok := r.Provider.(*provider.ClaudeCode)
-	if !ok || p.Dir != "/work" || p.Permission != "ask" || p.Model != "" {
-		t.Fatalf("%T %+v", r.Provider, p)
+	if !ok || p.Dir != "/work" || p.Permission != "rook" || p.Sandbox || p.Model != "" {
+		t.Fatalf("%T %+v", r.Provider, p) // unset permission follows larik-rook's own policy; its sandbox is off
 	}
+	if v, key := DelegatedPermission(&cfg); v != "rook" || key != "claude.permission" {
+		t.Fatal(v, key)
+	}
+	cfg.Sandbox.Mode = "project"
+	if r, err := Build(&cfg, &auth.Store{Root: t.TempDir()}); err != nil || !r.Provider.(*provider.ClaudeCode).Sandbox {
+		t.Fatalf("sandbox.mode project reaches the rook policy: %v", err)
+	}
+	cfg.Sandbox.Mode = "off"
 	if r.Target.APIType != ClaudeType || r.Target.ProviderID != "claude-code" || r.Target.Model.ID != "default" || r.Prices != nil || !r.Vision {
 		t.Fatalf("%+v", r)
 	}

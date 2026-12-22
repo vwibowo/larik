@@ -81,8 +81,17 @@ func init() {
 			Field{Path: a.prefix + ".command", Section: sec, Label: "Executable", Help: "Program to run (no shell expansion). Default: " + a.command + ". Does not start it while editing.", Example: a.command, Kind: "text", Effect: Restart},
 			Field{Path: a.prefix + ".args", Section: sec, Label: "Arguments", Help: "One argument per row; spaces inside an argument are preserved. ACP uses [acp] when its command is unset; Claude gets extra arguments.", Example: a.args, Kind: "list", Effect: Restart},
 			Field{Path: a.prefix + ".env", Section: sec, Label: "Agent environment", Help: "Literal key/value overrides, not MCP ${VAR} expansion. Secret values stay masked.", Example: "TOOL_MODE", Kind: "envmap", Sensitive: true, Effect: Restart},
-			Field{Path: a.prefix + ".permission", Section: sec, Label: "Permission policy", Help: "Ask requests are denied in headless mode. Always allow gives the agent your full permissions.", Kind: "choice", Choices: options("ask:Ask each time|allow:Always allow|deny:Always deny"), Effect: Restart})
+			permissionField(a.prefix, sec))
 	}
+}
+
+func permissionField(prefix, sec string) Field {
+	f := Field{Path: prefix + ".permission", Section: sec, Label: "Permission policy", Help: "Ask requests are denied in headless mode. Always allow gives the agent your full permissions.", Kind: "choice", Choices: options("ask:Ask each time|allow:Always allow|deny:Always deny"), Effect: Restart}
+	if prefix == "claude" {
+		f.Help = "Match larik-rook follows sandbox.mode: off approves everything (like larik-rook's own shell); project runs Claude Code's Bash in its own sandbox and accepts project edits, asking only for the rest. " + f.Help
+		f.Choices = options("rook:Match larik-rook|ask:Ask each time|allow:Always allow|deny:Always deny")
+	}
+	return f
 }
 
 // MCPFields is the complete child schema for each dynamic mcp_servers entry.
@@ -197,7 +206,7 @@ func DefaultsDocument() Document {
 	c.ACP.Args = []string{"acp"}
 	c.ACP.Permission = "ask"
 	c.Claude.Command = "claude"
-	c.Claude.Permission = "ask"
+	c.Claude.Permission = "rook"
 	b, _ := json.Marshal(c)
 	d := Document{}
 	_ = json.Unmarshal(b, &d)

@@ -428,9 +428,16 @@ func delegatedSafety(cfg *config.Config, headless bool) string {
 		s += " Its environment is filtered by bash_env (its own sign-in variables are kept)."
 	}
 	perm, key := setup.DelegatedPermission(cfg)
+	sandboxOn := cfg.Sandbox.Mode == "project"
 	switch {
 	case perm == "allow":
 		return s + " Every request it makes is allowed (" + key + ")."
+	case perm == "rook" && !sandboxOn:
+		return s + " As larik-rook's own shell with sandbox.mode off, every request it makes is allowed (" + key + ")."
+	case perm == "rook" && headless:
+		return s + " Its Bash runs in Claude Code's own sandbox and project edits are accepted; other requests are denied."
+	case perm == "rook":
+		return s + " Its Bash runs in Claude Code's own sandbox and project edits are accepted; other requests are asked here."
 	case !headless && perm != "deny":
 		return s + " Its requests to run commands or edit files are asked here."
 	}
@@ -591,7 +598,19 @@ func runTUI(a *agent.Agent, current func() *setup.Result, cfg config.Config, sto
 				}
 			}
 			c.Provider, c.Model, c.ContextWindow = prov, model, nil
-			return setup.Build(&c, store)
+			nb, err := setup.Build(&c, store)
+			if err != nil {
+				return nil, err
+			}
+			// The same checks and environment as at start and on /provider: a delegated agent built here must not
+			// skip the allow_agents gate or inherit the person's unfiltered environment.
+			if a.Confine != nil {
+				if err := setup.CheckAgents(&c, a.Confine.Active()); err != nil {
+					return nil, err
+				}
+				applyAgentEnv(nb.Provider, &c, a.Confine)
+			}
+			return nb, nil
 		}})
 }
 

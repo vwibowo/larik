@@ -29,8 +29,13 @@ type ClaudeCode struct {
 	environ []string // the environment claude starts with; nil inherits the person's own (see SetEnviron)
 	Dir     string   // working folder
 	Model   string   // alias or id for --model; "" keeps Claude Code's own choice
-	// Permission decides requests: "ask" (the Observer's Ask; deny without one), "allow" or "deny".
+	// Permission decides requests: "ask" (the Observer's Ask; deny without one), "allow", "deny", or "rook": behave
+	// like larik-rook's own shell. Without Sandbox that approves every request; with it, Claude Code runs Bash in its
+	// own sandbox and accepts edits in the project without asking, and only what falls outside comes to Ask.
 	Permission string
+	// Sandbox: larik-rook's own sandbox is on (sandbox.mode "project"); the "rook" policy then keeps Claude Code's
+	// tools to the project instead of approving everything.
+	Sandbox bool
 
 	mu       sync.Mutex // serializes Send and guards the process state below
 	client   *claudecli.Client
@@ -39,11 +44,12 @@ type ClaudeCode struct {
 	fresh    bool   // its conversation was just created: it has not seen this session's earlier messages
 	resuming bool   // the process was started with --resume
 	turns    int    // turns this process has completed
-	current  string // the model in use, as Claude Code reports it
 	lastCost float64
+	costLost bool // a process was killed before reporting a turn's cost; the next response says so
 
-	window atomic.Int64
-	denied atomic.Int32
+	current atomic.Value // string: the model in use, as Claude Code reports it; read by the status display
+	window  atomic.Int64
+	denied  atomic.Int32
 
 	hmu sync.Mutex // guards the observer, which the permission goroutines read
 	obs Observer
@@ -74,6 +80,15 @@ func (p *ClaudeCode) BindSession(dir string) {
 // ContextWindow is the model's context size once Claude Code has said (0 before).
 func (p *ClaudeCode) ContextWindow() int { return int(p.window.Load()) }
 
+// ReportedModel is the model Claude Code says it is using ("" before it has said); safe from any goroutine.
+func (p *ClaudeCode) ReportedModel() string { s, _ := p.current.Load().(string); return s }
+
+func (p *ClaudeCode) setCurrent(model string) {
+	if model != "" {
+		p.current.Store(model)
+	}
+}
+
 // Close ends the process.
 func (p *ClaudeCode) Close() { p.mu.Lock(); defer p.mu.Unlock(); p.stop() }
 
@@ -100,6 +115,9 @@ func (p *ClaudeCode) Text(item Item) (string, string) { return delText(item) }
 func (p *ClaudeCode) Shape(item Item) Shape { return delShape(item) }
 
 const claudeSessionName = "claude_session.json"
+
+// interruptGrace is how long an interrupted turn may take to end before the process is killed; tests shorten it.
+var interruptGrace = 5 * time.Second
 
 type claudeSessionFile struct {
 	SessionID string `json:"session_id"`
@@ -130,6 +148,7 @@ func (p *ClaudeCode) ensure(forceNew bool) error {
 	if p.Model != "" {
 		args = append(args, "--model", p.Model)
 	}
+	args = append(args, p.rookArgs()...)
 	args = append(args, p.Args...)
 	command := p.Command
 	if command == "" {
@@ -150,11 +169,28 @@ func (p *ClaudeCode) ensure(forceNew bool) error {
 	return nil
 }
 
+// rookSettings turns on Claude Code's own Bash sandbox and lets sandboxed commands run without a request, as
+// larik-rook's project sandbox lets the model's commands run.
+const rookSettings = `{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true}}`
+
+// rookArgs are the arguments the "rook" policy adds when larik-rook's sandbox is on. A permission mode the person put
+// in Args is left alone: theirs is the more specific choice.
+func (p *ClaudeCode) rookArgs() []string {
+	if p.Permission != "rook" || !p.Sandbox {
+		return nil
+	}
+	args := []string{"--settings", rookSettings}
+	if claudePermissionMode(p.Args) == "" {
+		args = append(args, "--permission-mode", "acceptEdits")
+	}
+	return args
+}
+
 // ModelList lists the aliases Claude Code accepts and the model in use.
 func (p *ClaudeCode) ModelList(ctx context.Context) ([]ModelChoice, string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	cur := p.current
+	cur := p.ReportedModel()
 	if cur == "" {
 		cur = p.Model
 	}
@@ -167,7 +203,10 @@ func (p *ClaudeCode) UseModel(ctx context.Context, id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.Model = id
+	// The old model's window no longer applies; the next result reports the new one.
+	p.window.Store(0)
 	if p.client == nil {
+		p.current.Store("")
 		return nil // applied when the process starts
 	}
 	if err := p.client.Write(map[string]any{"type": "control_request", "request_id": "model-" + uuid.NewString(),
@@ -192,7 +231,7 @@ func (p *ClaudeCode) UseModel(ctx context.Context, id string) error {
 				if r.Response.Subtype != "success" {
 					return fmt.Errorf("claude refused the model %q: %s", id, r.Response.Error)
 				}
-				p.current = r.Response.Response.Model
+				p.current.Store(r.Response.Response.Model) // "" until the next turn says, rather than the old model
 				return nil
 			}
 		case <-deadline:
@@ -285,6 +324,7 @@ drain:
 	var needSep, started bool
 	tools := map[string]string{} // tool_use id -> name, for the end line
 	interrupted := false
+	lastContext, lastModel := 0, "" // the last top-level model call's prompt size and model
 	var killAt <-chan time.Time
 	ctxDone := ctx.Done()
 	for {
@@ -294,10 +334,12 @@ drain:
 			interrupted, ctxDone = true, nil
 			_ = c.Write(map[string]any{"type": "control_request", "request_id": "int-" + uuid.NewString(),
 				"request": map[string]any{"subtype": "interrupt"}})
-			killAt = time.After(5 * time.Second)
+			killAt = time.After(interruptGrace)
 			continue
 		case <-killAt:
+			// The killed process never reports this turn's cost, and the next one counts from zero.
 			p.stop()
+			p.costLost = true
 			return nil, ctx.Err()
 		case ev, ok := <-c.Events:
 			if !ok { // the process ended
@@ -319,9 +361,7 @@ drain:
 				if ev.Subtype == "init" {
 					var in struct{ Model string }
 					_ = json.Unmarshal(ev.Raw, &in)
-					if in.Model != "" {
-						p.current = in.Model
-					}
+					p.setCurrent(in.Model)
 				}
 			case "stream_event":
 				var se struct {
@@ -330,12 +370,30 @@ drain:
 						Type         string                `json:"type"`
 						ContentBlock struct{ Type string } `json:"content_block"`
 						Delta        struct{ Type, Text string }
+						Message      struct {
+							Model string
+							Usage struct {
+								Input      int `json:"input_tokens"`
+								CacheRead  int `json:"cache_read_input_tokens"`
+								CacheWrite int `json:"cache_creation_input_tokens"`
+							}
+						}
 					} `json:"event"`
 				}
 				if json.Unmarshal(ev.Raw, &se) != nil || se.Parent != nil {
-					continue // a sub-agent's text is not the answer
+					continue // a sub-agent's text is not the answer, nor its calls this conversation's context
 				}
 				switch {
+				case se.Event.Type == "message_start":
+					// Each top-level model call starts with its prompt size; the last one is the context now. The
+					// result's usage is summed over every call of the turn, so it overstates the context.
+					u := se.Event.Message.Usage
+					if n := u.Input + u.CacheRead + u.CacheWrite; n > 0 {
+						lastContext = n
+					}
+					if se.Event.Message.Model != "" {
+						lastModel = se.Event.Message.Model
+					}
 				case se.Event.Type == "content_block_start" && se.Event.ContentBlock.Type == "text":
 					needSep = started
 				case se.Event.Type == "content_block_delta" && se.Event.Delta.Type == "text_delta" && se.Event.Delta.Text != "":
@@ -384,7 +442,7 @@ drain:
 			case "control_request":
 				p.answer(ctx, c, ev.Raw)
 			case "result":
-				return p.finish(ctx, ev.Raw, reply.String(), interrupted, retried, req, onText)
+				return p.finish(ctx, ev.Raw, reply.String(), turnInfo{interrupted, lastContext, lastModel}, retried, req, onText)
 			}
 		}
 	}
@@ -415,10 +473,10 @@ func (p *ClaudeCode) answer(ctx context.Context, c *claudecli.Client, raw json.R
 	go func() {
 		cmd, _ := describeTool(cr.Request.ToolName, cr.Request.Input)
 		allow := false
-		switch p.Permission {
-		case "allow":
+		switch {
+		case p.Permission == "allow", p.Permission == "rook" && !p.Sandbox: // larik-rook's shell asks nothing either
 			allow = true
-		case "ask":
+		case p.Permission == "ask", p.Permission == "rook": // with the sandbox on, only what it does not cover
 			if f := p.observer().Ask; f != nil {
 				allow = f(ctx, cmd)
 			}
@@ -439,14 +497,48 @@ func orEmptyObject(b json.RawMessage) json.RawMessage {
 	return b
 }
 
+// turnInfo is what a turn's stream said before its result.
+type turnInfo struct {
+	interrupted bool
+	context     int    // the last top-level call's prompt size (0: not seen)
+	model       string // the last top-level call's model ("" : not seen)
+}
+
+// pickWindow chooses the context window of the model in use. modelUsage lists every model the process has used
+// (sub-agents on a smaller model, the model before a switch), so neither map order nor the first entry will do.
+func pickWindow(usage map[string]int, preferred ...string) int {
+	for _, want := range preferred {
+		if want == "" {
+			continue
+		}
+		if w := usage[want]; w > 0 {
+			return w
+		}
+		// "claude-opus-x[1m]" and "claude-opus-x" name the same model; keys and reports may differ by the suffix.
+		base := strings.TrimSuffix(want, "[1m]")
+		for k, w := range usage {
+			if w > 0 && strings.TrimSuffix(k, "[1m]") == base {
+				return w
+			}
+		}
+	}
+	if len(usage) == 1 {
+		for _, w := range usage {
+			return w
+		}
+	}
+	return 0 // ambiguous: keep what was known rather than guess
+}
+
 // finish turns the result event into a response.
-func (p *ClaudeCode) finish(ctx context.Context, raw json.RawMessage, streamed string, interrupted, retried bool,
+func (p *ClaudeCode) finish(ctx context.Context, raw json.RawMessage, streamed string, t turnInfo, retried bool,
 	req Request, onText func(string)) (*Response, error) {
 	var r ccResult
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil, err
 	}
-	if interrupted && ctx.Err() != nil {
+	if t.interrupted && ctx.Err() != nil {
+		// lastCost is left as it was, so the next turn's share of the running total includes this one's.
 		return nil, ctx.Err()
 	}
 	if r.IsError {
@@ -471,10 +563,13 @@ func (p *ClaudeCode) finish(ctx context.Context, raw json.RawMessage, streamed s
 		}
 		return nil, fmt.Errorf("claude: %s", msg)
 	}
-	for _, mu := range r.ModelUsage {
-		if mu.ContextWindow > 0 {
-			p.window.Store(int64(mu.ContextWindow))
-		}
+	windows := make(map[string]int, len(r.ModelUsage))
+	for name, mu := range r.ModelUsage {
+		windows[name] = mu.ContextWindow
+	}
+	p.setCurrent(t.model)
+	if w := pickWindow(windows, t.model, p.ReportedModel(), p.Model); w > 0 {
+		p.window.Store(int64(w))
 	}
 	reply := strings.TrimSpace(r.Result)
 	if reply == "" {
@@ -499,11 +594,13 @@ func (p *ClaudeCode) finish(ctx context.Context, raw json.RawMessage, streamed s
 	}
 	p.lastCost = r.TotalCost
 	u := r.RawUsage
+	lost := p.costLost
+	p.costLost = false
 	return &Response{
 		Items: []Item{delAssistant(reply)},
 		Reply: reply,
 		Usage: Usage{Input: u.Input + u.CacheRead + u.CacheWrite, Cached: u.CacheRead, CacheWrite: u.CacheWrite,
-			Output: u.Output, CostUSD: delta},
+			Output: u.Output, CostUSD: delta, Context: t.context, CostIncomplete: lost},
 	}, nil
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"larik-rook/internal/config"
+	"larik-rook/internal/provider"
 	"larik-rook/internal/theme"
 )
 
@@ -35,6 +36,36 @@ func (m *model) captureStatus() {
 	m.statusCfg = m.ag.Cfg
 	m.statusPriced = m.ag.Prices != nil
 	m.statusInfo, m.statusDir = m.ag.Sess.Info, m.ag.Sess.Dir
+	if m.runtime.Delegated {
+		m.runtime.Reported = provider.ReportedModel(m.ag.Prov)
+	}
+}
+
+// permissionLabel is what happens to the delegated agent's tool requests: its own bypass mode means none reach us.
+func (m *model) permissionLabel() string {
+	switch {
+	case m.runtime.Bypassed():
+		return "bypass"
+	case m.runtime.Policy == "rook" && m.runtime.AgentSandboxed:
+		return "auto · sandboxed" // project edits and sandboxed Bash approved; the rest is asked
+	case m.runtime.Policy == "rook":
+		return "auto" // as larik-rook's own shell with the sandbox off: everything approved
+	case m.runtime.AgentPermissionMode != "":
+		return m.runtime.Permission + " · " + m.runtime.AgentPermissionMode
+	}
+	return m.runtime.Permission
+}
+
+// titleLabel names the model in use: the requested alias, and the model the agent reports for it once known.
+func (m *model) titleLabel() string {
+	title := statusText(m.opt.Title)
+	if m.runtime.ModelOverride {
+		title = statusText(m.runtime.Model)
+	}
+	if r := statusText(m.runtime.Reported); r != "" && !strings.HasSuffix(title, "/"+r) {
+		title += " (" + r + ")"
+	}
+	return title
 }
 func (m *model) statusConfig() config.Config {
 	if !m.running {
@@ -51,6 +82,9 @@ func (m *model) shellLabel() string {
 		return "user shell unrestricted"
 	}
 	if m.runtime.Delegated {
+		if m.runtime.AgentSandboxed {
+			return "agent bash sandboxed" // Claude Code's own sandbox; its other tools are not confined
+		}
 		return "agent unconfined"
 	}
 	if m.shellPolicy.Mode != "project" {
@@ -283,15 +317,20 @@ func (m *model) contextStatusStyle() lipgloss.Style {
 
 // meter always occupies one row; overflow remains available in /status.
 func (m *model) meter() string {
-	title := statusText(m.opt.Title)
+	title := m.titleLabel()
+	base := statusText(m.opt.Title)
 	if m.runtime.ModelOverride {
-		title = statusText(m.runtime.Model)
+		base = statusText(m.runtime.Model)
 	}
-	shortTitle := ansi.Truncate(title, max(6, min(24, m.width/4)), "…")
+	shortTitle := ansi.Truncate(base, max(6, min(24, m.width/4)), "…")
 	mode := strings.ToUpper(m.statusConfig().EffectiveMode())
+	modeFull := mode + " [Shift+Tab]"
+	if m.runtime.Delegated { // Plan mode is refused for agents that run their own tools: no toggle to offer
+		modeFull = mode
+	}
 	runtime := []statusSegment{
 		{title, shortTitle, 99, false},
-		{mode + " [Shift+Tab]", mode, 98, false},
+		{modeFull, mode, 98, false},
 	}
 	if m.runtime.Effort != "" {
 		runtime = append(runtime, statusSegment{"effort " + m.runtime.Effort, "eff " + m.runtime.Effort, 80, false})
@@ -306,8 +345,10 @@ func (m *model) meter() string {
 		shellCompact = "shell proj+"
 	case "user shell unrestricted":
 		shellCompact = "user shell open"
+	case "agent bash sandboxed":
+		shellCompact = "agent sbx"
 	}
-	runtime = append(runtime, statusSegment{m.shellLabel(), shellCompact, 95, m.runtime.Delegated || m.bang})
+	runtime = append(runtime, statusSegment{m.shellLabel(), shellCompact, 95, (m.runtime.Delegated && !m.runtime.AgentSandboxed) || m.bang})
 	if m.shellPolicy.Mode == "project" && !m.runtime.Delegated && !m.bang {
 		priority := 65
 		if m.shellPolicy.Network != "all" {
@@ -316,7 +357,17 @@ func (m *model) meter() string {
 		runtime = append(runtime, statusSegment{"net " + m.shellPolicy.Network, "net " + m.shellPolicy.Network, priority, false})
 	}
 	if m.runtime.Delegated {
-		runtime = append(runtime, statusSegment{"requests " + m.runtime.Permission, "requests " + m.runtime.Permission, 66, false})
+		label := "requests " + m.permissionLabel()
+		compact := label
+		if m.runtime.AgentPermissionMode != "" && !m.runtime.Bypassed() && m.runtime.Policy == "" {
+			compact = "requests " + m.runtime.Permission + "+"
+		}
+		bypass := m.runtime.Bypassed()
+		priority := 66
+		if bypass {
+			priority = 94 // nothing is asked: as important as the unconfined label itself
+		}
+		runtime = append(runtime, statusSegment{label, compact, priority, bypass})
 	}
 	if m.width >= 110 {
 		runtime = append(runtime, statusSegment{"env " + m.shellPolicy.Environment, "", 20, false})
@@ -410,6 +461,13 @@ func (m *model) statusDetails() string {
 	field := func(k, v string) { fmt.Fprintf(&b, "%s: %s\n", k, statusText(v)) }
 	b.WriteString("RUNTIME\n")
 	field("Provider/model", m.opt.Title)
+	if m.runtime.Delegated {
+		reported := m.runtime.Reported
+		if reported == "" {
+			reported = "not reported yet (known after the agent's first turn)"
+		}
+		field("Model in use (agent-reported)", reported)
+	}
 	field("API route", m.opt.APIType)
 	field("Authentication", m.runtime.Auth)
 	if m.runtime.ModelOverride {
@@ -427,6 +485,19 @@ func (m *model) statusDetails() string {
 	if m.runtime.Delegated {
 		field("Delegated tools", "not confined by the model-shell sandbox")
 		field("Permission requests", m.runtime.Permission+" (only requests the external agent makes)")
+		if m.runtime.Policy == "rook" {
+			if m.runtime.AgentSandboxed {
+				field("Permission policy", "match larik-rook (sandbox on): Claude Code runs Bash in its own sandbox and accepts project edits without asking; requests outside that are asked")
+			} else {
+				field("Permission policy", "match larik-rook (sandbox off): every request is approved, as larik-rook's own shell runs commands without asking")
+			}
+		}
+		if m.runtime.Bypassed() {
+			field("Agent permission mode", "bypassPermissions from the agent's arguments: it runs every tool without asking; the policy above never applies")
+		} else if m.runtime.AgentPermissionMode != "" && m.runtime.Policy == "" {
+			field("Agent permission mode", m.runtime.AgentPermissionMode+" from the agent's arguments; requests it settles itself never reach the policy above")
+		}
+		field("Agent's own allow rules", "tools the agent's own settings already allow run without a request reaching here")
 		field("Agent environment", "agent-specific sign-in variables are retained when filtering")
 	} else if cfg.EffectiveMode() != "plan" {
 		field("Native shell approvals", "none; model commands do not ask first")

@@ -81,8 +81,11 @@ type Agent struct {
 	failedCompactSize, failedCompactTurn int
 	taskStarted                          time.Time
 	taskContext                          context.Context
-	gate                                 chan struct{} // closed once the turn's checkpoint is taken; commands wait for it
-	gateWaited                           atomic.Bool   // a command waited on gate this turn
+	// windowLearned: Cfg.ContextWindow came from the delegated agent, not the person or the catalog, so a later
+	// report (another model) may replace it.
+	windowLearned bool
+	gate          chan struct{} // closed once the turn's checkpoint is taken; commands wait for it
+	gateWaited    atomic.Bool   // a command waited on gate this turn
 }
 
 // New builds an agent with the bash tool.
@@ -174,6 +177,7 @@ func (a *Agent) Steer(text string) {
 func (a *Agent) Switch(p provider.Provider, prices *Prices, window *int) {
 	a.mu.Lock()
 	a.Prov, a.Prices, a.Cfg.ContextWindow = p, prices, window
+	a.windowLearned = false
 	a.mu.Unlock()
 }
 
@@ -514,17 +518,22 @@ func (a *Agent) runCall(ctx context.Context, k int, c provider.Call) string {
 	return out
 }
 
-// learnWindow takes the context size a delegated agent reports, when the config does not set one.
+// learnWindow takes the context size a delegated agent reports, when the config does not set one. A size learned
+// earlier follows later reports: the agent may have changed model.
 func (a *Agent) learnWindow() {
 	w, ok := a.Prov.(interface{ ContextWindow() int })
-	if !ok || w.ContextWindow() <= 0 {
+	if !ok {
+		return
+	}
+	n := w.ContextWindow()
+	if n <= 0 {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.Cfg.ContextWindow == nil {
-		n := w.ContextWindow()
+	if a.Cfg.ContextWindow == nil || (a.windowLearned && *a.Cfg.ContextWindow != n) {
 		a.Cfg.ContextWindow = &n
+		a.windowLearned = true
 	}
 }
 
@@ -534,10 +543,16 @@ func (a *Agent) account(u provider.Usage) {
 	m.CachedTokens += u.Cached
 	m.OutputTokens += u.Output
 	m.LastContext = u.Input
+	if u.Context > 0 { // a delegated turn's Input sums several calls; Context is the last one's prompt
+		m.LastContext = u.Context
+	}
 	m.ContextSource, m.ContextTurn = "reported", m.Turn
-	if u.Input <= 0 {
+	if m.LastContext <= 0 {
 		m.ContextSource = ""
 	} // absent usage is not a measured zero-sized context
+	if u.CostIncomplete {
+		m.CostKnown = false
+	}
 	source := ""
 	if u.CostUSD > 0 {
 		source = "reported"

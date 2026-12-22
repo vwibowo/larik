@@ -802,6 +802,10 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		if m.messages != nil {
 			return nil
 		}
+		if m.runtime.Delegated && m.statusConfig().EffectiveMode() != "plan" {
+			m.add(kInfo, "Plan mode is not available here: "+m.opt.Title+" runs its own tools. Use a native model provider for Plan.")
+			return nil
+		}
 		mode := "plan"
 		if m.statusConfig().EffectiveMode() == "plan" {
 			mode = "build"

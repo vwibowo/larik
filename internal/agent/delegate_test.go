@@ -151,3 +151,36 @@ func TestProviderReportedCostIsUsedAndShown(t *testing.T) {
 		t.Fatalf("cost=%v line=%q", a.Sess.Meta.CostUSD, a.StatusLine())
 	}
 }
+
+// A window the agent reported follows its later reports (another model); one the person set is never replaced.
+// The context shown is the last call's prompt when the agent says so, not the turn's summed input.
+func TestDelegatedWindowFollowsReportsAndContextIsTheLastCall(t *testing.T) {
+	d := &delegate{fake: fake{script: []*provider.Response{
+		{Reply: "a", Usage: provider.Usage{Input: 500, Output: 2, Context: 120}},
+		{Reply: "b", Usage: provider.Usage{Input: 50, Output: 2, CostUSD: 0.01, CostIncomplete: true}}}}, window: 4096}
+	a, _ := newAgent(t, d)
+	a.Cfg.ContextWindow = nil
+	if _, err := a.Submit(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	if a.Sess.Meta.LastContext != 120 || a.Sess.Meta.InputTokens != 500 {
+		t.Fatalf("context %d input %d", a.Sess.Meta.LastContext, a.Sess.Meta.InputTokens)
+	}
+	d.window = 9000
+	if _, err := a.Submit(context.Background(), "again"); err != nil {
+		t.Fatal(err)
+	}
+	if a.Cfg.ContextWindow == nil || *a.Cfg.ContextWindow != 9000 {
+		t.Fatalf("learned window must follow the agent: %v", a.Cfg.ContextWindow)
+	}
+	if a.Sess.Meta.LastContext != 50 || a.Sess.Meta.CostKnown {
+		t.Fatalf("context %d costKnown %v", a.Sess.Meta.LastContext, a.Sess.Meta.CostKnown)
+	}
+
+	set := 1234
+	a.Switch(d, nil, &set) // a configured window
+	a.learnWindow()
+	if *a.Cfg.ContextWindow != 1234 {
+		t.Fatalf("a configured window was replaced: %d", *a.Cfg.ContextWindow)
+	}
+}

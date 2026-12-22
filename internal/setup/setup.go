@@ -223,6 +223,9 @@ func IsDelegated(cfg *config.Config) bool { return IsClaude(cfg) || IsACP(cfg) }
 // DelegatedPermission is the permission policy of the selected agent and the config key it comes from.
 func DelegatedPermission(cfg *config.Config) (value, key string) {
 	if IsClaude(cfg) {
+		if cfg.Claude.Permission == "" {
+			return "rook", "claude.permission"
+		}
 		return cfg.Claude.Permission, "claude.permission"
 	}
 	return cfg.ACP.Permission, "acp.permission"
@@ -233,12 +236,12 @@ func DelegatedPermission(cfg *config.Config) (value, key string) {
 func buildClaude(cfg *config.Config) (*Result, error) {
 	c := cfg.Claude
 	switch c.Permission {
-	case "", "ask", "allow", "deny":
+	case "", "rook", "ask", "allow", "deny":
 	default:
-		return nil, fmt.Errorf(`claude.permission %q: use "ask", "allow" or "deny"`, c.Permission)
+		return nil, fmt.Errorf(`claude.permission %q: use "rook", "ask", "allow" or "deny"`, c.Permission)
 	}
 	if c.Permission == "" {
-		c.Permission = "ask"
+		c.Permission = "rook" // behave like larik-rook's own shell: its sandbox setting decides
 	}
 	model := cfg.Model
 	if model == "default" {
@@ -248,7 +251,8 @@ func buildClaude(cfg *config.Config) (*Result, error) {
 	if shown == "" {
 		shown = "default"
 	}
-	p := &provider.ClaudeCode{Command: c.Command, Args: c.Args, Env: c.Env, Dir: cfg.Workdir, Model: model, Permission: c.Permission}
+	p := &provider.ClaudeCode{Command: c.Command, Args: c.Args, Env: c.Env, Dir: cfg.Workdir, Model: model, Permission: c.Permission,
+		Sandbox: cfg.Sandbox.Mode == "project"}
 	r := &Result{Provider: p, Vision: true, Target: catalog.Target{ProviderID: "claude-code", ProviderName: "Claude Code",
 		APIType: ClaudeType, Model: catwalk.Model{ID: shown, Name: shown}}}
 	if cfg.Vision != nil {

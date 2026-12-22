@@ -98,3 +98,36 @@ func TestRuntimeEffortAgreesWithWireBody(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudePermissionModeFromArgs(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, ""},
+		{[]string{"--dangerously-skip-permissions"}, "bypassPermissions"},
+		{[]string{"--permission-mode", "acceptEdits"}, "acceptEdits"},
+		{[]string{"--permission-mode=bypassPermissions"}, "bypassPermissions"},
+		{[]string{"--permission-mode", "default"}, ""},
+		{[]string{"--allow-dangerously-skip-permissions"}, ""}, // only makes the mode available
+	} {
+		r := DescribeRuntime(&ClaudeCode{Permission: "ask", Args: c.args})
+		if r.AgentPermissionMode != c.want || r.Permission != "ask" || r.Bypassed() != (c.want == "bypassPermissions") {
+			t.Fatalf("%v: %+v", c.args, r)
+		}
+	}
+}
+
+func TestClaudeRookPolicyRuntime(t *testing.T) {
+	r := DescribeRuntime(&ClaudeCode{Permission: "rook"})
+	if r.Policy != "rook" || r.Permission != "allow" || r.AgentSandboxed {
+		t.Fatalf("%+v", r)
+	}
+	r = DescribeRuntime(&ClaudeCode{Permission: "rook", Sandbox: true})
+	if r.Policy != "rook" || r.Permission != "ask" || !r.AgentSandboxed || r.AgentPermissionMode != "acceptEdits" {
+		t.Fatalf("%+v", r)
+	}
+	if r := DescribeRuntime(&ClaudeCode{Permission: "ask", Args: []string{"--permission-mode", "manual"}}); r.AgentPermissionMode != "" {
+		t.Fatalf("manual is the default mode: %+v", r)
+	}
+}

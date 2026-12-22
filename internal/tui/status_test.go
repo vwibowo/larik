@@ -344,3 +344,76 @@ func TestUserShellStartsFreshStatusClocks(t *testing.T) {
 		t.Fatal("stale quiet-time indicator")
 	}
 }
+
+func TestStatusFooterDelegatedAgent(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.resize(200, 24)
+	m.opt.Title = "claude-code/opus"
+	m.runtime = provider.RuntimeInfo{Delegated: true, Permission: "ask", Auth: "agent-managed", Reported: "claude-opus-x[1m]"}
+	got := plainStatus(m.meter())
+	if strings.Contains(got, "Shift+Tab") || !strings.Contains(got, "BUILD") {
+		t.Fatalf("no Plan toggle to offer a delegated agent: %s", got)
+	}
+	if !strings.Contains(got, "claude-code/opus (claude-opus-x[1m])") || !strings.Contains(got, "requests ask") {
+		t.Fatal(got)
+	}
+	if d := m.statusDetails(); !strings.Contains(d, "Model in use (agent-reported): claude-opus-x[1m]") || !strings.Contains(d, "Agent's own allow rules") {
+		t.Fatal(d)
+	}
+
+	m.runtime.AgentPermissionMode = "acceptEdits"
+	if got := plainStatus(m.meter()); !strings.Contains(got, "requests ask · acceptEdits") {
+		t.Fatal(got)
+	}
+	m.runtime.AgentPermissionMode = "bypassPermissions"
+	if got := plainStatus(m.meter()); !strings.Contains(got, "requests bypass") || strings.Contains(got, "requests ask") {
+		t.Fatal(got)
+	}
+	if d := m.statusDetails(); !strings.Contains(d, "runs every tool without asking") {
+		t.Fatal(d)
+	}
+	m.resize(70, 24) // narrow: a bypass still shows, ahead of usage fields
+	if got := plainStatus(m.meter()); !strings.Contains(got, "requests bypass") {
+		t.Fatal(got)
+	}
+
+	// The reported model refreshes from the provider between tasks; an alias-only title stays as asked.
+	m.runtime.Reported = ""
+	if got := m.titleLabel(); got != "claude-code/opus" {
+		t.Fatal(got)
+	}
+	m.runtime.Reported = "opus"
+	if got := m.titleLabel(); got != "claude-code/opus" {
+		t.Fatalf("no duplicate when the report matches: %s", got)
+	}
+}
+
+func TestShiftTabExplainsPlanIsUnavailableForDelegatedAgents(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.resize(120, 24)
+	m.runtime = provider.RuntimeInfo{Delegated: true, Permission: "ask"}
+	m.update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if m.statusConfig().EffectiveMode() != "build" {
+		t.Fatal("mode changed")
+	}
+	if last := m.blocks[len(m.blocks)-1].text; !strings.Contains(last, "Plan mode is not available") {
+		t.Fatal(last)
+	}
+}
+
+func TestStatusFooterRookPolicy(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.resize(200, 24)
+	m.runtime = provider.RuntimeInfo{Delegated: true, Policy: "rook", Permission: "allow"}
+	if got := plainStatus(m.meter()); !strings.Contains(got, "agent unconfined") || !strings.Contains(got, "requests auto") {
+		t.Fatal(got)
+	}
+	m.runtime = provider.RuntimeInfo{Delegated: true, Policy: "rook", Permission: "ask", AgentSandboxed: true, AgentPermissionMode: "acceptEdits"}
+	got := plainStatus(m.meter())
+	if !strings.Contains(got, "agent bash sandboxed") || !strings.Contains(got, "requests auto · sandboxed") || strings.Contains(got, "unconfined") {
+		t.Fatal(got)
+	}
+	if d := m.statusDetails(); !strings.Contains(d, "match larik-rook (sandbox on)") {
+		t.Fatal(d)
+	}
+}

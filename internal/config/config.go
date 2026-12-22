@@ -72,8 +72,10 @@ type ClaudeSettings struct {
 	Command string            `json:"command"` // default "claude"
 	Args    []string          `json:"args"`    // extra arguments, for example ["--add-dir", "../other"]
 	Env     map[string]string `json:"env"`
-	// Permission is what happens when Claude Code asks to run a command or edit: ask (default; you are asked, and
-	// in -p mode the request is denied), allow or deny.
+	// Permission is what happens when Claude Code asks to run a command or edit: rook (default; as larik-rook's own
+	// shell: everything is approved with sandbox.mode off, and with "project" Claude Code sandboxes its Bash and
+	// accepts project edits itself, asking only for the rest), ask (you are asked; in -p mode the request is
+	// denied), allow or deny.
 	Permission string `json:"permission"`
 }
 

@@ -24,6 +24,12 @@ type Usage struct {
 	// CostUSD is the cost of the request when the provider itself reports it (a delegated agent that prices its own
 	// calls); the harness then uses it instead of computing one from prices.
 	CostUSD float64
+	// Context is the prompt size of the last model call in the response, when it differs from Input: a delegated
+	// agent makes several calls per turn and reports their sum as Input. 0 means Input is that size.
+	Context int
+	// CostIncomplete says some earlier work's cost was lost (an agent process killed before it reported), so the
+	// session's accounted cost undercounts.
+	CostIncomplete bool
 }
 
 // Request is everything one model call needs.
