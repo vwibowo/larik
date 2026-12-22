@@ -601,8 +601,8 @@ func (a *App) openPalette() {
 }
 
 // shortcuts handles the keys the menus do not: Control-Tab between tabs,
-// and on Windows, where windows of native UI run no menu shortcuts, those
-// of the commands. The window's shortcuts come before the terminal's keys.
+// and commands given keys by a preset or the settings. The window's
+// shortcuts come before the terminal's keys.
 func (a *App) shortcuts(c *ui.Context) {
 	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.empty && !a.sidebarFocused && !a.paletteOpen && !a.hostOpen && !a.cheatOpen && a.renaming == nil {
 		p := t.Focus
@@ -637,43 +637,17 @@ func (a *App) shortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
 		a.cycleBrowserOrTab(-1)
 	}
-	if runtime.GOOS != "windows" {
-		for _, cmd := range commands {
-			if len(a.menuCommands[cmd]) > 0 {
-				continue
-			}
-			if acc := effectiveAccel(cmd); acc != "" && (prefs.KeyboardPreset != "" || prefs.Shortcuts[cmd.Title] != "") {
-				if mods, key, ok := parsePresetShortcut(acc); ok && c.Shortcut(mods, key) {
-					a.later(c, func() { cmd.Run(a) })
-				}
-			}
-		}
-		return
-	}
 	for _, cmd := range commands {
-		if a.focusedBrowser() != nil && prefs.Shortcuts[cmd.Title] == "" {
-			switch cmd {
-			case &cmdNewTab, &cmdRenameTab, &cmdFocusLeft, &cmdFocusRight, &cmdBigger, &cmdSmaller, &cmdActualSize:
-				continue // the browser handled these keys above
-			}
+		if len(a.menuCommands[cmd]) > 0 {
+			continue
 		}
-		if acc := prefs.Shortcuts[cmd.Title]; acc != "" {
-			if mods, key, ok := parseCustomShortcut(acc); ok && c.Shortcut(mods, key) {
+		if acc := effectiveAccel(cmd); acc != "" && (prefs.KeyboardPreset != "" || prefs.Shortcuts[cmd.Title] != "") {
+			if mods, key, ok := parsePresetShortcut(acc); ok && c.Shortcut(mods, key) {
 				a.later(c, func() { cmd.Run(a) })
 			}
-		} else if prefs.KeyboardPreset != "" {
-			if mods, key, ok := parsePresetShortcut(effectiveAccel(cmd)); ok && c.Shortcut(mods, key) {
-				a.later(c, func() { cmd.Run(a) })
-			}
-		} else if cmd.Other != (shortcut{}) && c.Shortcut(cmd.Other.Mods, cmd.Other.Key) {
-			a.later(c, func() { cmd.Run(a) })
 		}
 	}
-	for i := 1; i <= 9; i++ {
-		if k := showTabKey(i); c.Shortcut(k.Mods, k.Key) {
-			a.later(c, func() { a.showTab(i) })
-		}
-	}
+
 }
 
 // paletteItem is a row of the command palette: a command, or a pane to

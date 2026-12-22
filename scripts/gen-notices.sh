@@ -17,7 +17,7 @@ out=${1:-$root/THIRD_PARTY_NOTICES.txt}
 
 # Dependencies differ by platform, so take the union over the release targets.
 modules=$(
-  for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; do
+  for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
     CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go list -deps \
       -f '{{if not .Standard}}{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}{{end}}' \
       ./cmd/larik

@@ -159,10 +159,6 @@ func (a *App) open() {
 		Vibrancy:             desktopWindowVibrancy(),
 		Content:              ui.View(a.view),
 	}
-	if ownControls {
-		// The title bar draws the window's controls (windowControls).
-		opts.TitleBarStyle, opts.Frameless = mygo.TitleBarDefault, true
-	}
 	win := mygo.NewWindow(opts)
 	a.win = win
 	if !a.restore() {

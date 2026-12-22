@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -74,9 +73,6 @@ func TestPaneAgentOnlyWhileItRuns(t *testing.T) {
 }
 
 func TestResumeCommandRunsArgvWithoutShellSource(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("no sh")
-	}
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out")
 	// An element with shell syntax reaches the program as it is.

@@ -964,14 +964,8 @@ func shortDirIn(d, home string) string {
 	return d
 }
 
-// samePath reports whether two paths are the same, without case on
-// Windows.
-func samePath(a, b string) bool {
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(a, b)
-	}
-	return a == b
-}
+// samePath reports whether two paths are the same.
+func samePath(a, b string) bool { return a == b }
 
 // tabLabel names a tab: its name, or its focused pane's.
 func (t *Tab) label() (name, detail string) {

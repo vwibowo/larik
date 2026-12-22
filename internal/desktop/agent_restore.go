@@ -3,8 +3,6 @@ package desktop
 import (
 	"log"
 	"os"
-	"runtime"
-	"strings"
 
 	"larik/internal/desktop/rex"
 )
@@ -49,30 +47,10 @@ func resumeCommand(argv []string) []string {
 }
 
 // startResume makes an empty pane a terminal in dir that starts argv
-// again. On Windows, where there is no sh, the command is typed into the
-// shell.
+// again.
 func (a *App) startResume(p *Pane, argv []string, dir string, cols, rows int) {
 	p.startDir = dir
-	if runtime.GOOS == "windows" {
-		a.startTerminal(p, cols, rows)
-		if t := p.terminal(); t != nil {
-			t.Send([]byte(windowsCommandLine(argv) + "\r"))
-		}
-		return
-	}
 	a.startTerminalCommand(p, cols, rows, resumeCommand(argv))
-}
-
-// windowsCommandLine quotes argv for a Windows shell, roughly.
-func windowsCommandLine(argv []string) string {
-	parts := make([]string, len(argv))
-	for i, s := range argv {
-		if s == "" || strings.ContainsAny(s, " \t\"") {
-			s = `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
-		}
-		parts[i] = s
-	}
-	return strings.Join(parts, " ")
 }
 
 // What a terminal whose session a restart took starts with.

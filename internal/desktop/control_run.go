@@ -3,7 +3,6 @@ package desktop
 import (
 	"errors"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"larik/internal/desktop/rex"
@@ -72,17 +71,8 @@ func runCommand(run string) []string {
 	return []string{"sh", "-c", runScript, "sh", run, runName(run)}
 }
 
-// startRun makes an empty pane a terminal that runs a command line. Where
-// there is no sh, the command is typed into the shell instead, and reports
-// nothing.
+// startRun makes an empty pane a terminal that runs a command line.
 func (a *App) startRun(p *Pane, run string) {
-	if runtime.GOOS == "windows" {
-		a.startTerminal(p, 0, 0)
-		if t := p.terminal(); t != nil {
-			t.Send([]byte(run + "\r"))
-		}
-		return
-	}
 	// When the program ends the pane stays a shell, and when that ends
 	// the pane closes.
 	a.startTerminalCommand(p, 0, 0, runCommand(run))

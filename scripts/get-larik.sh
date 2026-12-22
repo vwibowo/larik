@@ -21,7 +21,7 @@ dest=${LARIK_INSTALL_DIR:-$HOME/.local/bin}
 case $(uname -s) in
   Linux) os=linux ;;
   Darwin) os=darwin ;;
-  *) die "unsupported system: $(uname -s). On Windows, download the zip from the releases page." ;;
+  *) die "unsupported system: $(uname -s). Larik runs on macOS and Linux." ;;
 esac
 case $(uname -m) in
   x86_64 | amd64) arch=amd64 ;;

@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -120,7 +119,7 @@ func classicHostPathForTest(dataDir string) string {
 	sum := sha256.Sum256([]byte(dataDir))
 	name := "larik-desktop-host-" + hex.EncodeToString(sum[:6]) + ".sock"
 	dir := os.TempDir()
-	if len(filepath.Join(dir, name)) > 100 && runtime.GOOS != "windows" {
+	if len(filepath.Join(dir, name)) > 100 {
 		dir = "/tmp"
 	}
 	return filepath.Join(dir, name)

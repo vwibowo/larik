@@ -11,7 +11,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -154,7 +153,7 @@ func classicHost(op string) ([]classicHostTab, bool, error) {
 	sum := sha256.Sum256([]byte(larikdir.Data()))
 	name := "larik-desktop-host-" + hex.EncodeToString(sum[:6]) + ".sock"
 	dir := os.TempDir()
-	if len(filepath.Join(dir, name)) > 100 && runtime.GOOS != "windows" {
+	if len(filepath.Join(dir, name)) > 100 {
 		dir = "/tmp"
 	}
 	conn, err := net.DialTimeout("unix", filepath.Join(dir, name), time.Second)

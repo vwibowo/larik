@@ -67,24 +67,4 @@ func (b *State) Shortcuts(c *ui.Context, options ShortcutOptions) {
 			page.GoForward()
 		}
 	}
-	if runtime.GOOS == "windows" {
-		if options.NewTab && c.Shortcut(cmd, ui.KeyT) {
-			options.Later(options.OpenTab)
-		}
-		if c.Shortcut(cmd, ui.KeyW) {
-			options.Later(options.ClosePane)
-		}
-		if c.Shortcut(cmd, ui.KeyP) {
-			page.Print()
-		}
-		if options.Bigger && c.Shortcut(cmd, ui.KeyEqual) {
-			options.Zoom(0.1)
-		}
-		if options.Smaller && c.Shortcut(cmd, ui.KeyMinus) {
-			options.Zoom(-0.1)
-		}
-		if options.ActualSize && c.Shortcut(cmd, ui.Key0) {
-			options.Zoom(0)
-		}
-	}
 }

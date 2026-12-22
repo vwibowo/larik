@@ -90,8 +90,6 @@ func hostGlyph(h rex.HostInfo, remote bool) string {
 		return "monitor"
 	case strings.HasPrefix(h.OS, "macOS"):
 		return "mac-studio"
-	case !remote && runtime.GOOS == "windows":
-		return "monitor"
 	case remote, runtime.GOOS == "linux":
 		return "server"
 	}
