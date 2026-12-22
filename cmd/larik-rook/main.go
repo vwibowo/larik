@@ -41,13 +41,30 @@ import (
 var promptTmpl string
 
 func main() {
-	provFlag := flag.String("provider", "", "provider id: a catalog provider, or the agents agy and claude-code (see `larik-rook providers`)")
+	provFlag := flag.String("provider", "", "provider id: a catalog provider, or the agents agy and claude-code (see 'larik-rook providers')")
 	modeFlag := flag.String("mode", "", "startup mode: plan (read-only) or build (default)")
 	modelFlag := flag.String("model", "", "model id")
 	prompt := flag.String("p", "", "run headless: activity on stderr, final reply on stdout")
 	initialPrompt := flag.String("prompt", "", "open the TUI and send this as the first message")
 	cont := flag.Bool("c", false, "continue the last session in this directory")
-	resumeID := flag.String("r", "", "continue the session with this id (see `larik-rook sessions`)")
+	resumeID := flag.String("r", "", "continue the session with this id (see 'larik-rook sessions')")
+	flag.Usage = func() {
+		w := flag.CommandLine.Output()
+		fmt.Fprintf(w, "Usage of %s:\n", os.Args[0])
+		flag.PrintDefaults()
+		fmt.Fprintln(w, "\nCommands:")
+		fmt.Fprintln(w, "  config       show effective configuration")
+		fmt.Fprintln(w, "  login        sign in to a provider")
+		fmt.Fprintln(w, "  logout       sign out of a provider")
+		fmt.Fprintln(w, "  mcp          manage MCP servers")
+		fmt.Fprintln(w, "  models       list models for a provider")
+		fmt.Fprintln(w, "  providers    list available providers")
+		fmt.Fprintln(w, "  sessions     list, rename, or delete sessions")
+		fmt.Fprintln(w, "  skills       list available skills")
+		fmt.Fprintln(w, "  trust        trust the current directory")
+		fmt.Fprintln(w, "  untrust      untrust the current directory")
+		fmt.Fprintln(w, "  undo         undo the last change")
+	}
 	flag.Parse()
 	resumeToken = termproto.TakeToken() // before anything is started that could inherit it
 	var err error
