@@ -1,0 +1,229 @@
+{
+  "kind": "synthetic-loopback-subagent-budget-regression",
+  "live_provider_latency": false,
+  "note": "Synthetic functional checks only; not a production speedup or delegation-frequency measurement. Personal configuration and worker limits unchanged.",
+  "normal": {
+    "binary": "bin/larik-rook",
+    "passed": 24,
+    "total": 24,
+    "results": [
+      {
+        "scenario": "success",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 0.535,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "tool-roundtrip",
+        "status": "PASS",
+        "requests": 2,
+        "elapsed_s": 0.155,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "retry-once",
+        "status": "PASS",
+        "requests": 2,
+        "elapsed_s": 0.288,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "retry-exhausted",
+        "status": "PASS",
+        "requests": 3,
+        "elapsed_s": 0.694,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "retry-budget",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 0.026,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "heartbeat",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 1.572,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "idle-deadline",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 1.118,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "request-deadline",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 1.119,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "task-deadline",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 1.115,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "partial-disconnect",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 0.027,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "premature-clean-close",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 0.027,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "interrupt",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 0.026,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "diagnostics-off",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 0.027,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "anthropic-success",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 0.028,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "anthropic-premature-close",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 0.026,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "responses-success",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 0.028,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "responses-premature-close",
+        "status": "PASS",
+        "requests": 1,
+        "elapsed_s": 0.027,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "subagents-parallel",
+        "status": "PASS",
+        "requests": 6,
+        "elapsed_s": 0.031,
+        "max_parallel_workers": 2
+      },
+      {
+        "scenario": "subagents-budget-summary",
+        "status": "PASS",
+        "requests": 6,
+        "elapsed_s": 0.031,
+        "max_parallel_workers": 2
+      },
+      {
+        "scenario": "subagents-budget-stop",
+        "status": "PASS",
+        "requests": 6,
+        "elapsed_s": 0.032,
+        "max_parallel_workers": 2
+      },
+      {
+        "scenario": "subagents-tool-denied",
+        "status": "PASS",
+        "requests": 6,
+        "elapsed_s": 0.03,
+        "max_parallel_workers": 2
+      },
+      {
+        "scenario": "subagents-cancel",
+        "status": "PASS",
+        "requests": 3,
+        "elapsed_s": 0.041,
+        "max_parallel_workers": 2
+      },
+      {
+        "scenario": "subagents-disabled",
+        "status": "PASS",
+        "requests": 2,
+        "elapsed_s": 0.028,
+        "max_parallel_workers": 0
+      },
+      {
+        "scenario": "invalid-budget",
+        "status": "PASS",
+        "requests": 0,
+        "elapsed_s": 0.02,
+        "max_parallel_workers": 0
+      }
+    ]
+  },
+  "race": {
+    "binary": "bin/larik-rook-race",
+    "passed": 6,
+    "total": 6,
+    "results": [
+      {
+        "scenario": "subagents-parallel",
+        "status": "PASS",
+        "requests": 6,
+        "elapsed_s": 2.174,
+        "max_parallel_workers": 2
+      },
+      {
+        "scenario": "subagents-budget-summary",
+        "status": "PASS",
+        "requests": 6,
+        "elapsed_s": 1.191,
+        "max_parallel_workers": 2
+      },
+      {
+        "scenario": "subagents-budget-stop",
+        "status": "PASS",
+        "requests": 6,
+        "elapsed_s": 1.194,
+        "max_parallel_workers": 2
+      },
+      {
+        "scenario": "subagents-tool-denied",
+        "status": "PASS",
+        "requests": 6,
+        "elapsed_s": 1.191,
+        "max_parallel_workers": 2
+      },
+      {
+        "scenario": "subagents-cancel",
+        "status": "PASS",
+        "requests": 3,
+        "elapsed_s": 0.189,
+        "max_parallel_workers": 2
+      },
+      {
+        "scenario": "subagents-disabled",
+        "status": "PASS",
+        "requests": 2,
+        "elapsed_s": 1.186,
+        "max_parallel_workers": 0
+      }
+    ]
+  }
+}

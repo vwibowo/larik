@@ -1,0 +1,134 @@
+{
+  "meta": {
+    "model": "gpt-6-luna",
+    "effort": "medium",
+    "opencode_env": "OPENCODE_DISABLE_CLAUDE_CODE=1 OPENCODE_DISABLE_AUTOUPDATE=1",
+    "tasks": [
+      "t3",
+      "t4",
+      "t5"
+    ],
+    "reps": 3,
+    "cooldown_s": 30,
+    "timeout_s": 600,
+    "larik": "bin/larik-rook",
+    "opencode": "opencode (npm global)",
+    "opencode_version": "opencode v2.6.3",
+    "larik_commit": "1363dc3",
+    "workroot": "$TMPDIR/larik-bench-*",
+    "started": "20261221-101534",
+    "startup": {
+      "larik-rook": {
+        "median_s": 0.018483645500964485,
+        "min_s": 0.01679487500223331,
+        "max_s": 0.019002000000909902
+      },
+      "opencode": {
+        "median_s": 0.03972300000168616,
+        "min_s": 0.03933091699582292,
+        "max_s": 0.044122999999672174
+      }
+    },
+    "mode": "status-ab",
+    "arms": {
+      "larik-status-on": {
+        "status_line": true
+      },
+      "larik-status-off": {
+        "status_line": false
+      }
+    }
+  },
+  "per_cell": {
+    "t3/larik-status-on": {
+      "pass_": 3,
+      "n": 3,
+      "wall_med": 33.123462750001636,
+      "wall_min": 26.22386945800099,
+      "wall_max": 38.53588020800089,
+      "first_output": 0.022907083002792206,
+      "ttft": 30.991664167001634,
+      "model_requests": 7,
+      "tool_calls": 7,
+      "input_tokens": 17108,
+      "output_tokens": 1174,
+      "peak_rss_mb": 94.814208,
+      "footprint_mb": 24.789856
+    },
+    "t3/larik-status-off": {
+      "pass_": 3,
+      "n": 3,
+      "wall_med": 30.95209962499939,
+      "wall_min": 27.83511429200007,
+      "wall_max": 33.17706349999935,
+      "first_output": 0.023715750001429114,
+      "ttft": 29.787416791999394,
+      "model_requests": 7,
+      "tool_calls": 6,
+      "input_tokens": 12654,
+      "output_tokens": 1180,
+      "peak_rss_mb": 95.879168,
+      "footprint_mb": 24.216416
+    },
+    "t4/larik-status-on": {
+      "pass_": 3,
+      "n": 3,
+      "wall_med": 13.621320749996812,
+      "wall_min": 7.652858207999088,
+      "wall_max": 46.256478291004896,
+      "first_output": 0.022847708001791034,
+      "ttft": 12.822825791996811,
+      "model_requests": 5,
+      "tool_calls": 4,
+      "input_tokens": 11476,
+      "output_tokens": 315,
+      "peak_rss_mb": 94.404608,
+      "footprint_mb": 24.036168
+    },
+    "t4/larik-status-off": {
+      "pass_": 3,
+      "n": 3,
+      "wall_med": 14.57838737500424,
+      "wall_min": 13.61055283400492,
+      "wall_max": 15.163146250000864,
+      "first_output": 0.023494250002841,
+      "ttft": 13.79462091700424,
+      "model_requests": 5,
+      "tool_calls": 4,
+      "input_tokens": 9920,
+      "output_tokens": 349,
+      "peak_rss_mb": 93.601792,
+      "footprint_mb": 23.83956
+    },
+    "t5/larik-status-on": {
+      "pass_": 3,
+      "n": 3,
+      "wall_med": 29.276928958999633,
+      "wall_min": 22.740984415999264,
+      "wall_max": 31.615231333998963,
+      "first_output": 0.02245583399781026,
+      "ttft": 27.642094041999638,
+      "model_requests": 5,
+      "tool_calls": 5,
+      "input_tokens": 14006,
+      "output_tokens": 826,
+      "peak_rss_mb": 93.700096,
+      "footprint_mb": 24.445768
+    },
+    "t5/larik-status-off": {
+      "pass_": 3,
+      "n": 3,
+      "wall_med": 18.902268665995507,
+      "wall_min": 18.425002459000098,
+      "wall_max": 19.69131808399834,
+      "first_output": 0.02301137500035111,
+      "ttft": 17.45198558199551,
+      "model_requests": 5,
+      "tool_calls": 4,
+      "input_tokens": 11486,
+      "output_tokens": 557,
+      "peak_rss_mb": 95.387648,
+      "footprint_mb": 24.036168
+    }
+  }
+}

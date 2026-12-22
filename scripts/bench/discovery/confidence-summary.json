@@ -1,0 +1,232 @@
+{
+  "scope": "Paired repetition uncertainty for this fixed six-task synthetic mix, NOT unseen tasks/repos/models.",
+  "arms": {
+    "bash-only": {
+      "runs": 36,
+      "correct": 34,
+      "workspace_unchanged": 36,
+      "total_seconds": 186.95744787600003,
+      "median_seconds": 4.8316448955,
+      "total_input_output_tokens": 73574,
+      "input_tokens": 69104,
+      "cached_tokens": 0,
+      "output_tokens": 4470,
+      "model_requests": 88,
+      "bash_calls": 48,
+      "find_calls": 0,
+      "find_executed": 0,
+      "tool_result_bytes": 4524,
+      "bash_validation_error_results": 4,
+      "estimated_usd": 0.0091454,
+      "tasks_using_finder": 0,
+      "incomplete_finder_results": 0
+    },
+    "bash-plus-find": {
+      "runs": 36,
+      "correct": 36,
+      "workspace_unchanged": 36,
+      "total_seconds": 146.91792820999996,
+      "median_seconds": 4.257663271,
+      "total_input_output_tokens": 71136,
+      "input_tokens": 67900,
+      "cached_tokens": 0,
+      "output_tokens": 3236,
+      "model_requests": 81,
+      "bash_calls": 33,
+      "find_calls": 12,
+      "find_executed": 12,
+      "tool_result_bytes": 4664,
+      "bash_validation_error_results": 0,
+      "estimated_usd": 0.008408000000000002,
+      "tasks_using_finder": 12,
+      "incomplete_finder_results": 3
+    }
+  },
+  "per_task": {
+    "absent-filename": {
+      "time_reduction_percent": 53.791452247429895,
+      "token_reduction_percent": 27.580949615217076,
+      "faster_finder_arm_pairs": 6,
+      "arms": {
+        "bash-only": {
+          "correct": 6,
+          "median_seconds": 6.111476832999999,
+          "tokens": 13774,
+          "finder_executions": 0,
+          "model_requests": 16
+        },
+        "bash-plus-find": {
+          "correct": 6,
+          "median_seconds": 2.6519011875,
+          "tokens": 9975,
+          "finder_executions": 4,
+          "model_requests": 12
+        }
+      }
+    },
+    "content-search": {
+      "time_reduction_percent": 7.319239307404269,
+      "token_reduction_percent": 0.22297624818226058,
+      "faster_finder_arm_pairs": 2,
+      "arms": {
+        "bash-only": {
+          "correct": 6,
+          "median_seconds": 3.8565380415,
+          "tokens": 10315,
+          "finder_executions": 0,
+          "model_requests": 13
+        },
+        "bash-plus-find": {
+          "correct": 6,
+          "median_seconds": 3.313391521,
+          "tokens": 10292,
+          "finder_executions": 0,
+          "model_requests": 12
+        }
+      }
+    },
+    "discover-and-read": {
+      "time_reduction_percent": 19.477402681460564,
+      "token_reduction_percent": -7.634501562811735,
+      "faster_finder_arm_pairs": 4,
+      "arms": {
+        "bash-only": {
+          "correct": 6,
+          "median_seconds": 6.451245333499999,
+          "tokens": 15037,
+          "finder_executions": 0,
+          "model_requests": 18
+        },
+        "bash-plus-find": {
+          "correct": 6,
+          "median_seconds": 4.988774625,
+          "tokens": 16185,
+          "finder_executions": 5,
+          "model_requests": 18
+        }
+      }
+    },
+    "filename-inventory": {
+      "time_reduction_percent": 4.962726653441174,
+      "token_reduction_percent": 2.6794015721409825,
+      "faster_finder_arm_pairs": 4,
+      "arms": {
+        "bash-only": {
+          "correct": 6,
+          "median_seconds": 5.7064725625,
+          "tokens": 11831,
+          "finder_executions": 0,
+          "model_requests": 13
+        },
+        "bash-plus-find": {
+          "correct": 6,
+          "median_seconds": 5.2245936875000005,
+          "tokens": 11514,
+          "finder_executions": 0,
+          "model_requests": 12
+        }
+      }
+    },
+    "known-path-read": {
+      "time_reduction_percent": 16.84469184204196,
+      "token_reduction_percent": 0.11114479135091448,
+      "faster_finder_arm_pairs": 3,
+      "arms": {
+        "bash-only": {
+          "correct": 6,
+          "median_seconds": 2.996379396,
+          "tokens": 9897,
+          "finder_executions": 0,
+          "model_requests": 13
+        },
+        "bash-plus-find": {
+          "correct": 6,
+          "median_seconds": 2.6274477915,
+          "tokens": 9886,
+          "finder_executions": 0,
+          "model_requests": 12
+        }
+      }
+    },
+    "listing-limit-recovery": {
+      "time_reduction_percent": 16.173467829673736,
+      "token_reduction_percent": -4.433962264150937,
+      "faster_finder_arm_pairs": 3,
+      "arms": {
+        "bash-only": {
+          "correct": 4,
+          "median_seconds": 4.692728125,
+          "tokens": 12720,
+          "finder_executions": 0,
+          "model_requests": 15
+        },
+        "bash-plus-find": {
+          "correct": 6,
+          "median_seconds": 4.3924134165,
+          "tokens": 13284,
+          "finder_executions": 3,
+          "model_requests": 15
+        }
+      }
+    }
+  },
+  "time": {
+    "reduction_percent": 21.416381171696553,
+    "bootstrap_95_percent_interval": [
+      12.726833767966594,
+      29.335433681077603
+    ],
+    "bootstrap_repetitions": 10000,
+    "seed": 20261222,
+    "preserves_balanced_order": true
+  },
+  "tokens": {
+    "reduction_percent": 3.3136705901541275,
+    "bootstrap_95_percent_interval": [
+      -3.8922027817718474,
+      10.313854372618591
+    ],
+    "bootstrap_repetitions": 10000,
+    "seed": 20261222,
+    "preserves_balanced_order": true
+  },
+  "time_order_unstratified_sensitivity": {
+    "reduction_percent": 21.416381171696553,
+    "bootstrap_95_percent_interval": [
+      12.346993178717147,
+      29.498640052349845
+    ],
+    "bootstrap_repetitions": 10000,
+    "seed": 20261222,
+    "preserves_balanced_order": false
+  },
+  "tokens_order_unstratified_sensitivity": {
+    "reduction_percent": 3.3136705901541275,
+    "bootstrap_95_percent_interval": [
+      -5.18069862461874,
+      11.01919636626616
+    ],
+    "bootstrap_repetitions": 10000,
+    "seed": 20261222,
+    "preserves_balanced_order": false
+  },
+  "grading_sensitivity": {
+    "bash-only": {
+      "strict_pass": 34,
+      "scope_relative_prefix_only_mismatches": 2,
+      "pass_if_scope_relative_paths_accepted": 36
+    },
+    "bash-plus-find": {
+      "strict_pass": 36,
+      "scope_relative_prefix_only_mismatches": 0,
+      "pass_if_scope_relative_paths_accepted": 36
+    }
+  },
+  "both_strict_correct_pairs_sensitivity": {
+    "pairs": 34,
+    "time_reduction_percent": 22.581304166538587,
+    "token_reduction_percent": 3.82962770712576,
+    "caution": "Post-hoc sensitivity excludes format-mismatched pairs; task weights differ from the main analysis."
+  },
+  "adoption_rule": "Do not claim robust >=20% benefit unless correctness/immutability hold and the fixed-mix improvement interval lower bound reaches 20%; real-repository validation is still required."
+}

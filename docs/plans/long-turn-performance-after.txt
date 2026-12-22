@@ -1,0 +1,30 @@
+goos: darwin
+goarch: arm64
+pkg: larik-rook/internal/session
+cpu: Apple M3
+BenchmarkSessionCycle/128KiB-8         	     224	   1066733 ns/op	 129.36 MB/s	  585656 B/op	      65 allocs/op
+BenchmarkSessionCycle/128KiB-8         	     225	   1072995 ns/op	 128.60 MB/s	  583678 B/op	      65 allocs/op
+BenchmarkSessionCycle/1024KiB-8        	      50	   4268872 ns/op	 258.57 MB/s	 4453487 B/op	      66 allocs/op
+BenchmarkSessionCycle/1024KiB-8        	      54	   4292521 ns/op	 257.14 MB/s	 4697726 B/op	      67 allocs/op
+BenchmarkSessionCycle/8192KiB-8        	       7	  32513268 ns/op	 271.59 MB/s	40378329 B/op	      70 allocs/op
+BenchmarkSessionCycle/8192KiB-8        	       7	  32087845 ns/op	 275.19 MB/s	41640294 B/op	      72 allocs/op
+PASS
+ok  	larik-rook/internal/session	2.279s
+goos: darwin
+goarch: arm64
+pkg: larik-rook/internal/tui
+cpu: Apple M3
+BenchmarkStreamRefresh/4KiB/changed=false-8         	145089908	         1.595 ns/op	       0 B/op	       0 allocs/op
+BenchmarkStreamRefresh/4KiB/changed=false-8         	150468882	         1.594 ns/op	       0 B/op	       0 allocs/op
+BenchmarkStreamRefresh/4KiB/changed=true-8          	     468	    507738 ns/op	  145254 B/op	      82 allocs/op
+BenchmarkStreamRefresh/4KiB/changed=true-8          	     471	    508141 ns/op	  145233 B/op	      82 allocs/op
+BenchmarkStreamRefresh/64KiB/changed=false-8        	150319154	         1.595 ns/op	       0 B/op	       0 allocs/op
+BenchmarkStreamRefresh/64KiB/changed=false-8        	150287894	         1.595 ns/op	       0 B/op	       0 allocs/op
+BenchmarkStreamRefresh/64KiB/changed=true-8         	      70	   3177050 ns/op	 1260636 B/op	     754 allocs/op
+BenchmarkStreamRefresh/64KiB/changed=true-8         	      69	   3167667 ns/op	 1253747 B/op	     754 allocs/op
+BenchmarkStreamRefresh/256KiB/changed=false-8       	150499390	         1.596 ns/op	       0 B/op	       0 allocs/op
+BenchmarkStreamRefresh/256KiB/changed=false-8       	150459724	         1.596 ns/op	       0 B/op	       0 allocs/op
+BenchmarkStreamRefresh/256KiB/changed=true-8        	      20	  11658473 ns/op	 5205794 B/op	    2842 allocs/op
+BenchmarkStreamRefresh/256KiB/changed=true-8        	      20	  11659617 ns/op	 5202389 B/op	    2841 allocs/op
+PASS
+ok  	larik-rook/internal/tui	4.546s

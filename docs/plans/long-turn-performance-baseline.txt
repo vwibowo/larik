@@ -1,0 +1,32 @@
+Synthetic local review measurements — not production latency. See long-turn-performance-review.md for fixtures and limitations.
+
+goos: darwin
+goarch: arm64
+pkg: larik-rook/internal/session
+cpu: Apple M3
+BenchmarkReviewSessionCycle/128KiB-8         	     223	   1117378 ns/op	 123.49 MB/s	  724527 B/op	      71 allocs/op
+BenchmarkReviewSessionCycle/128KiB-8         	     205	   1074713 ns/op	 128.40 MB/s	  724939 B/op	      71 allocs/op
+BenchmarkReviewSessionCycle/1024KiB-8        	      54	   4300621 ns/op	 256.66 MB/s	 5968586 B/op	      75 allocs/op
+BenchmarkReviewSessionCycle/1024KiB-8        	      52	   4357423 ns/op	 253.31 MB/s	 6027745 B/op	      75 allocs/op
+BenchmarkReviewSessionCycle/8192KiB-8        	       7	  33271857 ns/op	 265.39 MB/s	51734025 B/op	      80 allocs/op
+BenchmarkReviewSessionCycle/8192KiB-8        	       7	  33314506 ns/op	 265.05 MB/s	51734256 B/op	      81 allocs/op
+PASS
+ok  	larik-rook/internal/session	2.822s
+goos: darwin
+goarch: arm64
+pkg: larik-rook/internal/tui
+cpu: Apple M3
+BenchmarkReviewStreamRefresh/4KiBactive-8         	     400	    516506 ns/op	  144775 B/op	      82 allocs/op
+BenchmarkReviewStreamRefresh/4KiBactive-8         	     464	    517937 ns/op	  145281 B/op	      82 allocs/op
+BenchmarkReviewStreamRefresh/64KiBactive-8        	      72	   3218840 ns/op	 1259876 B/op	     754 allocs/op
+BenchmarkReviewStreamRefresh/64KiBactive-8        	      68	   3217404 ns/op	 1255029 B/op	     754 allocs/op
+BenchmarkReviewStreamRefresh/256KiBactive-8       	      19	  11897621 ns/op	 5198341 B/op	    2841 allocs/op
+BenchmarkReviewStreamRefresh/256KiBactive-8       	      19	  11879101 ns/op	 5187288 B/op	    2840 allocs/op
+PASS
+ok  	larik-rook/internal/tui	2.181s
+
+=== RUN   TestReviewCancelledSubmitStillWaitsForSnapshot
+PERF_REVIEW cancelled submit returned after 202ms (checkpoint=120ms finish=80ms; err=context canceled)
+--- PASS: TestReviewCancelledSubmitStillWaitsForSnapshot (0.21s)
+PASS
+ok  	larik-rook/internal/agent	0.737s

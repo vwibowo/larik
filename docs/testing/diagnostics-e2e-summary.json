@@ -1,0 +1,888 @@
+{
+  "kind": "synthetic-loopback-cli-integration",
+  "live_provider_latency": false,
+  "binary": "bin/larik-rook",
+  "results": [
+    {
+      "scenario": "success",
+      "status": "PASS",
+      "elapsed_s": 0.532,
+      "exit_code": 0,
+      "requests": 1,
+      "timing_report": "success/state/sessions/20261220-213734-38981d/timings.json",
+      "wall_ms": 3.883667,
+      "phase_totals": {
+        "first_byte": {
+          "count": 1,
+          "inclusive_ms": 2.279458
+        },
+        "first_event": {
+          "count": 1,
+          "inclusive_ms": 2.441916
+        },
+        "first_text": {
+          "count": 1,
+          "inclusive_ms": 2.47925
+        },
+        "provider_attempt": {
+          "count": 1,
+          "inclusive_ms": 2.480792
+        },
+        "recovery_copy": {
+          "count": 1,
+          "inclusive_ms": 0.159541
+        },
+        "request_dispatch": {
+          "count": 1,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 1,
+          "inclusive_ms": 0.071083
+        },
+        "snapshot_lock": {
+          "count": 1,
+          "inclusive_ms": 0.002375
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 3.747375
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 3.882
+        },
+        "transcript_check": {
+          "count": 2,
+          "inclusive_ms": 0.017749
+        },
+        "transcript_save": {
+          "count": 1,
+          "inclusive_ms": 0.637958
+        }
+      }
+    },
+    {
+      "scenario": "tool-roundtrip",
+      "status": "PASS",
+      "elapsed_s": 0.153,
+      "exit_code": 0,
+      "requests": 2,
+      "timing_report": "tool-roundtrip/state/sessions/20261220-213735-926926/timings.json",
+      "wall_ms": 128.482625,
+      "phase_totals": {
+        "first_byte": {
+          "count": 2,
+          "inclusive_ms": 1.854417
+        },
+        "first_event": {
+          "count": 2,
+          "inclusive_ms": 2.201667
+        },
+        "first_text": {
+          "count": 1,
+          "inclusive_ms": 0.747917
+        },
+        "provider_attempt": {
+          "count": 2,
+          "inclusive_ms": 2.340459
+        },
+        "recovery_copy": {
+          "count": 2,
+          "inclusive_ms": 0.23291699999999999
+        },
+        "request_dispatch": {
+          "count": 2,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 2,
+          "inclusive_ms": 0.055374
+        },
+        "snapshot_finish": {
+          "count": 1,
+          "inclusive_ms": 48.754875
+        },
+        "snapshot_lock": {
+          "count": 2,
+          "inclusive_ms": 0.003417
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 72.668666
+        },
+        "snapshot_wait": {
+          "count": 1,
+          "inclusive_ms": 71.01375
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 128.476958
+        },
+        "tool": {
+          "count": 1,
+          "inclusive_ms": 5.026666
+        },
+        "transcript_check": {
+          "count": 4,
+          "inclusive_ms": 0.050958
+        },
+        "transcript_save": {
+          "count": 2,
+          "inclusive_ms": 0.85675
+        }
+      }
+    },
+    {
+      "scenario": "retry-once",
+      "status": "PASS",
+      "elapsed_s": 0.29,
+      "exit_code": 0,
+      "requests": 2,
+      "timing_report": "retry-once/state/sessions/20261220-213736-a47abd/timings.json",
+      "wall_ms": 265.748666,
+      "phase_totals": {
+        "first_byte": {
+          "count": 2,
+          "inclusive_ms": 1.781833
+        },
+        "first_event": {
+          "count": 1,
+          "inclusive_ms": 1.031292
+        },
+        "first_text": {
+          "count": 1,
+          "inclusive_ms": 1.100417
+        },
+        "provider_attempt": {
+          "count": 2,
+          "inclusive_ms": 2.4932920000000003
+        },
+        "recovery_copy": {
+          "count": 1,
+          "inclusive_ms": 0.185208
+        },
+        "request_dispatch": {
+          "count": 2,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 2,
+          "inclusive_ms": 0.116292
+        },
+        "retry_wait": {
+          "count": 1,
+          "inclusive_ms": 200.305042
+        },
+        "snapshot_finish": {
+          "count": 1,
+          "inclusive_ms": 61.684958
+        },
+        "snapshot_lock": {
+          "count": 2,
+          "inclusive_ms": 0.00425
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 72.437125
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 265.747542
+        },
+        "transcript_check": {
+          "count": 2,
+          "inclusive_ms": 0.030708
+        },
+        "transcript_save": {
+          "count": 1,
+          "inclusive_ms": 0.823333
+        }
+      }
+    },
+    {
+      "scenario": "retry-exhausted",
+      "status": "PASS",
+      "elapsed_s": 0.681,
+      "exit_code": 1,
+      "requests": 3,
+      "timing_report": "retry-exhausted/state/sessions/20261220-213737-8003ad/timings.json",
+      "wall_ms": 656.691583,
+      "phase_totals": {
+        "first_byte": {
+          "count": 3,
+          "inclusive_ms": 3.419124
+        },
+        "provider_attempt": {
+          "count": 3,
+          "inclusive_ms": 3.856083
+        },
+        "request_dispatch": {
+          "count": 3,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 3,
+          "inclusive_ms": 0.415001
+        },
+        "retry_wait": {
+          "count": 2,
+          "inclusive_ms": 562.852667
+        },
+        "snapshot_finish": {
+          "count": 1,
+          "inclusive_ms": 89.489167
+        },
+        "snapshot_lock": {
+          "count": 2,
+          "inclusive_ms": 0.013040999999999999
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 72.571375
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 656.6855
+        },
+        "transcript_check": {
+          "count": 1,
+          "inclusive_ms": 0.004
+        }
+      }
+    },
+    {
+      "scenario": "retry-budget",
+      "status": "PASS",
+      "elapsed_s": 0.026,
+      "exit_code": 1,
+      "requests": 1,
+      "timing_report": "retry-budget/state/sessions/20261220-213738-02967c/timings.json",
+      "wall_ms": 1.715875,
+      "phase_totals": {
+        "first_byte": {
+          "count": 1,
+          "inclusive_ms": 1.061
+        },
+        "provider_attempt": {
+          "count": 1,
+          "inclusive_ms": 1.186
+        },
+        "request_dispatch": {
+          "count": 1,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 1,
+          "inclusive_ms": 0.023375
+        },
+        "snapshot_lock": {
+          "count": 1,
+          "inclusive_ms": 0.001583
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 1.677333
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 1.714083
+        },
+        "transcript_check": {
+          "count": 1,
+          "inclusive_ms": 0.0035
+        }
+      }
+    },
+    {
+      "scenario": "heartbeat",
+      "status": "PASS",
+      "elapsed_s": 1.565,
+      "exit_code": 0,
+      "requests": 1,
+      "timing_report": "heartbeat/state/sessions/20261220-213738-6ea53c/timings.json",
+      "wall_ms": 1540.5105,
+      "phase_totals": {
+        "first_byte": {
+          "count": 1,
+          "inclusive_ms": 1.176125
+        },
+        "first_event": {
+          "count": 1,
+          "inclusive_ms": 1446.107125
+        },
+        "first_text": {
+          "count": 1,
+          "inclusive_ms": 1446.379709
+        },
+        "provider_attempt": {
+          "count": 1,
+          "inclusive_ms": 1446.539083
+        },
+        "recovery_copy": {
+          "count": 1,
+          "inclusive_ms": 1.064042
+        },
+        "request_dispatch": {
+          "count": 1,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 1,
+          "inclusive_ms": 0.022334
+        },
+        "snapshot_finish": {
+          "count": 1,
+          "inclusive_ms": 87.688125
+        },
+        "snapshot_lock": {
+          "count": 2,
+          "inclusive_ms": 0.012374999999999999
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 71.735292
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 1540.509458
+        },
+        "transcript_check": {
+          "count": 2,
+          "inclusive_ms": 0.18054199999999998
+        },
+        "transcript_save": {
+          "count": 1,
+          "inclusive_ms": 4.756834
+        }
+      }
+    },
+    {
+      "scenario": "idle-deadline",
+      "status": "PASS",
+      "elapsed_s": 1.118,
+      "exit_code": 1,
+      "requests": 1,
+      "timing_report": "idle-deadline/state/sessions/20261220-213741-81522e/timings.json",
+      "wall_ms": 1094.033833,
+      "phase_totals": {
+        "first_byte": {
+          "count": 1,
+          "inclusive_ms": 1.0965
+        },
+        "provider_attempt": {
+          "count": 1,
+          "inclusive_ms": 1001.5755
+        },
+        "request_dispatch": {
+          "count": 1,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 1,
+          "inclusive_ms": 0.025583
+        },
+        "snapshot_finish": {
+          "count": 1,
+          "inclusive_ms": 92.262042
+        },
+        "snapshot_lock": {
+          "count": 2,
+          "inclusive_ms": 0.023958999999999998
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 72.201833
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 1094.021292
+        },
+        "transcript_check": {
+          "count": 1,
+          "inclusive_ms": 0.004
+        }
+      }
+    },
+    {
+      "scenario": "request-deadline",
+      "status": "PASS",
+      "elapsed_s": 1.117,
+      "exit_code": 1,
+      "requests": 1,
+      "timing_report": "request-deadline/state/sessions/20261220-213742-675245/timings.json",
+      "wall_ms": 1093.4765,
+      "phase_totals": {
+        "first_byte": {
+          "count": 1,
+          "inclusive_ms": 1.205667
+        },
+        "provider_attempt": {
+          "count": 1,
+          "inclusive_ms": 1001.702292
+        },
+        "request_dispatch": {
+          "count": 1,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 1,
+          "inclusive_ms": 0.022542
+        },
+        "snapshot_finish": {
+          "count": 1,
+          "inclusive_ms": 91.503917
+        },
+        "snapshot_lock": {
+          "count": 2,
+          "inclusive_ms": 0.028707
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 71.573459
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 1093.466458
+        },
+        "transcript_check": {
+          "count": 1,
+          "inclusive_ms": 0.003791
+        }
+      }
+    },
+    {
+      "scenario": "task-deadline",
+      "status": "PASS",
+      "elapsed_s": 1.116,
+      "exit_code": 1,
+      "requests": 1,
+      "timing_report": "task-deadline/state/sessions/20261220-213744-f4b7ff/timings.json",
+      "wall_ms": 1092.309417,
+      "phase_totals": {
+        "first_byte": {
+          "count": 1,
+          "inclusive_ms": 1.075917
+        },
+        "provider_attempt": {
+          "count": 1,
+          "inclusive_ms": 1001.324625
+        },
+        "request_dispatch": {
+          "count": 1,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 1,
+          "inclusive_ms": 0.089333
+        },
+        "snapshot_finish": {
+          "count": 1,
+          "inclusive_ms": 90.797834
+        },
+        "snapshot_lock": {
+          "count": 2,
+          "inclusive_ms": 0.017708
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 71.567209
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 1092.298458
+        },
+        "transcript_check": {
+          "count": 1,
+          "inclusive_ms": 0.00375
+        }
+      }
+    },
+    {
+      "scenario": "partial-disconnect",
+      "status": "PASS",
+      "elapsed_s": 0.026,
+      "exit_code": 1,
+      "requests": 1,
+      "timing_report": "partial-disconnect/state/sessions/20261220-213745-c6bd3a/timings.json",
+      "wall_ms": 2.509416,
+      "phase_totals": {
+        "first_byte": {
+          "count": 1,
+          "inclusive_ms": 2.177458
+        },
+        "first_event": {
+          "count": 1,
+          "inclusive_ms": 2.287541
+        },
+        "first_text": {
+          "count": 1,
+          "inclusive_ms": 2.308666
+        },
+        "provider_attempt": {
+          "count": 1,
+          "inclusive_ms": 2.318375
+        },
+        "request_dispatch": {
+          "count": 1,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 1,
+          "inclusive_ms": 0.126666
+        },
+        "snapshot_lock": {
+          "count": 1,
+          "inclusive_ms": 0.001834
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 2.47275
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 2.507459
+        },
+        "transcript_check": {
+          "count": 1,
+          "inclusive_ms": 0.004375
+        }
+      }
+    },
+    {
+      "scenario": "premature-clean-close",
+      "status": "PASS",
+      "elapsed_s": 0.025,
+      "exit_code": 1,
+      "requests": 1,
+      "timing_report": "premature-clean-close/state/sessions/20261220-213746-25105a/timings.json",
+      "wall_ms": 1.783125,
+      "phase_totals": {
+        "first_byte": {
+          "count": 1,
+          "inclusive_ms": 1.10525
+        },
+        "first_event": {
+          "count": 1,
+          "inclusive_ms": 1.378042
+        },
+        "first_text": {
+          "count": 1,
+          "inclusive_ms": 1.423583
+        },
+        "provider_attempt": {
+          "count": 1,
+          "inclusive_ms": 1.442458
+        },
+        "request_dispatch": {
+          "count": 1,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 1,
+          "inclusive_ms": 0.033
+        },
+        "snapshot_lock": {
+          "count": 1,
+          "inclusive_ms": 0.002
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 1.682542
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 1.781041
+        },
+        "transcript_check": {
+          "count": 1,
+          "inclusive_ms": 0.006292
+        }
+      }
+    },
+    {
+      "scenario": "interrupt",
+      "status": "PASS",
+      "elapsed_s": 0.026,
+      "exit_code": 1,
+      "requests": 1,
+      "timing_report": "interrupt/state/sessions/20261220-213747-c1a471/timings.json",
+      "wall_ms": 1.908166,
+      "phase_totals": {
+        "first_byte": {
+          "count": 1,
+          "inclusive_ms": 1.238084
+        },
+        "provider_attempt": {
+          "count": 1,
+          "inclusive_ms": 1.342875
+        },
+        "request_dispatch": {
+          "count": 1,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 1,
+          "inclusive_ms": 0.023584
+        },
+        "snapshot_lock": {
+          "count": 1,
+          "inclusive_ms": 0.001791
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 1.880459
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 1.906833
+        },
+        "transcript_check": {
+          "count": 1,
+          "inclusive_ms": 0.003125
+        }
+      }
+    },
+    {
+      "scenario": "diagnostics-off",
+      "status": "PASS",
+      "elapsed_s": 0.026,
+      "exit_code": 0,
+      "requests": 1,
+      "timing_report": null,
+      "wall_ms": null,
+      "phase_totals": {}
+    },
+    {
+      "scenario": "anthropic-success",
+      "status": "PASS",
+      "elapsed_s": 0.027,
+      "exit_code": 0,
+      "requests": 1,
+      "timing_report": "anthropic-success/state/sessions/20261220-213748-27a1ea/timings.json",
+      "wall_ms": 3.0935,
+      "phase_totals": {
+        "first_byte": {
+          "count": 1,
+          "inclusive_ms": 1.665958
+        },
+        "first_event": {
+          "count": 1,
+          "inclusive_ms": 2.128916
+        },
+        "first_text": {
+          "count": 1,
+          "inclusive_ms": 2.176208
+        },
+        "provider_attempt": {
+          "count": 1,
+          "inclusive_ms": 2.215083
+        },
+        "recovery_copy": {
+          "count": 1,
+          "inclusive_ms": 0.111833
+        },
+        "request_dispatch": {
+          "count": 1,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 1,
+          "inclusive_ms": 0.025459
+        },
+        "snapshot_lock": {
+          "count": 1,
+          "inclusive_ms": 0.001292
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 3.056125
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 3.092416
+        },
+        "transcript_check": {
+          "count": 2,
+          "inclusive_ms": 0.009042
+        },
+        "transcript_save": {
+          "count": 1,
+          "inclusive_ms": 0.475334
+        }
+      }
+    },
+    {
+      "scenario": "anthropic-premature-close",
+      "status": "PASS",
+      "elapsed_s": 0.026,
+      "exit_code": 1,
+      "requests": 1,
+      "timing_report": "anthropic-premature-close/state/sessions/20261220-213749-64a30a/timings.json",
+      "wall_ms": 2.74575,
+      "phase_totals": {
+        "first_byte": {
+          "count": 1,
+          "inclusive_ms": 2.169208
+        },
+        "first_event": {
+          "count": 1,
+          "inclusive_ms": 2.42475
+        },
+        "first_text": {
+          "count": 1,
+          "inclusive_ms": 2.464375
+        },
+        "provider_attempt": {
+          "count": 1,
+          "inclusive_ms": 2.468209
+        },
+        "request_dispatch": {
+          "count": 1,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 1,
+          "inclusive_ms": 0.147708
+        },
+        "snapshot_lock": {
+          "count": 1,
+          "inclusive_ms": 0.001542
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 2.711625
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 2.743542
+        },
+        "transcript_check": {
+          "count": 1,
+          "inclusive_ms": 0.005292
+        }
+      }
+    },
+    {
+      "scenario": "responses-success",
+      "status": "PASS",
+      "elapsed_s": 0.027,
+      "exit_code": 0,
+      "requests": 1,
+      "timing_report": "responses-success/state/sessions/20261220-213749-4cc190/timings.json",
+      "wall_ms": 2.697083,
+      "phase_totals": {
+        "first_byte": {
+          "count": 1,
+          "inclusive_ms": 1.203667
+        },
+        "first_event": {
+          "count": 1,
+          "inclusive_ms": 1.455917
+        },
+        "first_text": {
+          "count": 1,
+          "inclusive_ms": 1.458042
+        },
+        "provider_attempt": {
+          "count": 1,
+          "inclusive_ms": 1.775292
+        },
+        "recovery_copy": {
+          "count": 1,
+          "inclusive_ms": 0.113583
+        },
+        "request_dispatch": {
+          "count": 1,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 1,
+          "inclusive_ms": 0.018667
+        },
+        "snapshot_lock": {
+          "count": 1,
+          "inclusive_ms": 0.001292
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 2.664625
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 2.695625
+        },
+        "transcript_check": {
+          "count": 2,
+          "inclusive_ms": 0.011082999999999999
+        },
+        "transcript_save": {
+          "count": 1,
+          "inclusive_ms": 0.522333
+        }
+      }
+    },
+    {
+      "scenario": "responses-premature-close",
+      "status": "PASS",
+      "elapsed_s": 0.026,
+      "exit_code": 1,
+      "requests": 1,
+      "timing_report": "responses-premature-close/state/sessions/20261220-213750-6dff60/timings.json",
+      "wall_ms": 1.510125,
+      "phase_totals": {
+        "first_byte": {
+          "count": 1,
+          "inclusive_ms": 0.934917
+        },
+        "first_event": {
+          "count": 1,
+          "inclusive_ms": 1.12625
+        },
+        "first_text": {
+          "count": 1,
+          "inclusive_ms": 1.129167
+        },
+        "provider_attempt": {
+          "count": 1,
+          "inclusive_ms": 1.166708
+        },
+        "request_dispatch": {
+          "count": 1,
+          "inclusive_ms": 0
+        },
+        "request_prepare": {
+          "count": 1,
+          "inclusive_ms": 0.017791
+        },
+        "snapshot_lock": {
+          "count": 1,
+          "inclusive_ms": 0.0015
+        },
+        "snapshot_prepare": {
+          "count": 1,
+          "inclusive_ms": 1.463625
+        },
+        "task": {
+          "count": 1,
+          "inclusive_ms": 1.508084
+        },
+        "transcript_check": {
+          "count": 1,
+          "inclusive_ms": 0.005541
+        }
+      }
+    },
+    {
+      "scenario": "invalid-budget",
+      "status": "PASS",
+      "elapsed_s": 0.019,
+      "exit_code": 1,
+      "requests": 0,
+      "timing_report": null,
+      "wall_ms": null,
+      "phase_totals": {}
+    }
+  ],
+  "artifact_note": "Detailed raw fixture sessions, stdout and stderr are retained in the task session diagnostics-e2e-03 directory. Relative timing_report paths refer to that artifact directory."
+}

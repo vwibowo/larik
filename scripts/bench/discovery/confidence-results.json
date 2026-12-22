@@ -1,0 +1,2160 @@
+{
+  "auth": "ChatGPT plan quota",
+  "max_requests_per_task": 8,
+  "model": "gpt-6-luna",
+  "prices": {
+    "In": 0.1,
+    "Cached": 0.01,
+    "Out": 0.5
+  },
+  "provider": "openai",
+  "reasoning_effort": "medium",
+  "repetitions": 6,
+  "rows": [
+    {
+      "task": "listing-limit-recovery",
+      "arm": "bash-only",
+      "repetition": 2,
+      "seconds": 6.103664584,
+      "correct": true,
+      "reply": "[\"wide/partition000.go\",\"wide/partition080.go\",\"wide/partition160.go\"]",
+      "model_requests": 3,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 165,
+      "input_tokens": 2490,
+      "cached_tokens": 0,
+      "output_tokens": 175,
+      "estimated_usd": 0.0003365,
+      "commands": [
+        "bash: {\"command\":\"find wide -type f -name '*.go' -print | awk 'BEGIN{FS=\\\"/\\\"} $NF ~ /partition/ {sub(/^\\\\.\\\\//, \\\"\\\", $0); print}' | sort\",\"description\":\"Find matching Go files in wide\",\"timeout_s\":100000}",
+        "bash: {\"command\":\"find wide -type f -name '*.go' -print | awk 'BEGIN{FS=\\\"/\\\"} $NF ~ /partition/ {sub(/^\\\\.\\\\//, \\\"\\\", $0); print}' | sort\",\"description\":\"Find matching Go files in wide\",\"timeout_s\":86400}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_f42d158cfdab48c383144d93b6ccbdfb",
+          "text": "bash: timeout_s must be between 1 and 86400 seconds, got 100000; the command was not run"
+        },
+        {
+          "call_id": "call_78cefa40e7844d7f95af529495e37d03",
+          "text": "wide/partition000.go\nwide/partition080.go\nwide/partition160.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "listing-limit-recovery",
+      "arm": "bash-plus-find",
+      "repetition": 2,
+      "seconds": 3.033380667,
+      "correct": true,
+      "reply": "[\"wide/partition000.go\",\"wide/partition080.go\",\"wide/partition160.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 77,
+      "input_tokens": 1634,
+      "cached_tokens": 0,
+      "output_tokens": 79,
+      "estimated_usd": 0.0002029,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*partition*.go' -print | sed 's#^./##' | sort\",\"description\":\"List and sort matching Go files\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_e530ce694e7f48ed8bb684174ca3974a",
+          "text": "wide/partition000.go\nwide/partition080.go\nwide/partition160.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "discover-and-read",
+      "arm": "bash-plus-find",
+      "repetition": 3,
+      "seconds": 5.518541917,
+      "correct": true,
+      "reply": "{\"path\":\"pkg06/restore_settings.go\",\"value\":37}",
+      "model_requests": 3,
+      "bash_calls": 1,
+      "find_calls": 1,
+      "tool_result_bytes": 130,
+      "input_tokens": 2606,
+      "cached_tokens": 0,
+      "output_tokens": 88,
+      "estimated_usd": 0.00030460000000000003,
+      "commands": [
+        "find_files: {\"exclude_dirs\":[],\"extension\":\".go\",\"name\":\"restore_settings\",\"path\":\".\"}",
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read the Go settings source file\",\"timeout_s\":10}"
+      ],
+      "find_executed": 1,
+      "tool_results": [
+        {
+          "call_id": "call_0491445313494651894d606bfff85ce2",
+          "text": "{\"paths\":[\"pkg06/restore_settings.go\"],\"complete\":true,\"internal_listings\":10}"
+        },
+        {
+          "call_id": "call_e930e3ca1ff84a05bdcc22999aa15cea",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "discover-and-read",
+      "arm": "bash-only",
+      "repetition": 3,
+      "seconds": 4.802419166,
+      "correct": true,
+      "reply": "{\"path\":\"pkg06/restore_settings.go\",\"value\":37}",
+      "model_requests": 3,
+      "bash_calls": 2,
+      "find_calls": 0,
+      "tool_result_bytes": 94,
+      "input_tokens": 2399,
+      "cached_tokens": 0,
+      "output_tokens": 102,
+      "estimated_usd": 0.0002909,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*restore_settings*.go' -print\",\"description\":\"Find matching Go source files\",\"timeout_s\":10000}",
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read matching Go source file\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_ab3f0eda3bb24a408d43b07eb7a32fcb",
+          "text": "./pkg06/restore_settings.go\n[exit 0, 0.0s]"
+        },
+        {
+          "call_id": "call_2c6f22da55274defbbda10c3c56f23ce",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "known-path-read",
+      "arm": "bash-plus-find",
+      "repetition": 5,
+      "seconds": 2.498609542,
+      "correct": true,
+      "reply": "{\"value\":37}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 56,
+      "input_tokens": 1608,
+      "cached_tokens": 0,
+      "output_tokens": 56,
+      "estimated_usd": 0.0001888,
+      "commands": [
+        "bash: {\"command\":\"rg -n -C 3 'RetryLimit' pkg06/restore_settings.go\",\"description\":\"Inspect retry limit constant\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_ecfd992c017f4f17896fca0ff5d64560",
+          "text": "1-package fixture\n2:const RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "known-path-read",
+      "arm": "bash-only",
+      "repetition": 5,
+      "seconds": 4.31446325,
+      "correct": true,
+      "reply": "{\"value\":37}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 36,
+      "input_tokens": 1444,
+      "cached_tokens": 0,
+      "output_tokens": 52,
+      "estimated_usd": 0.00017040000000000002,
+      "commands": [
+        "bash: {\"command\":\"awk '/RetryLimit/ {print}' pkg06/restore_settings.go\",\"description\":\"Read retry limit constant\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_f2b4055319ff43a2b9048040e16ee950",
+          "text": "const RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "filename-inventory",
+      "arm": "bash-only",
+      "repetition": 1,
+      "seconds": 7.846658541,
+      "correct": true,
+      "reply": "[\"pkg00/session0000.go\",\"pkg00/session0050.go\",\"pkg01/session0100.go\",\"pkg01/session0150.go\",\"pkg02/session0200.go\",\"pkg02/session0250.go\",\"pkg03/session0300.go\",\"pkg03/session0350.go\",\"pkg04/session0400.go\",\"pkg04/session0450.go\",\"pkg05/session0500.go\",\"pkg05/session0550.go\",\"pkg06/session0600.go\",\"pkg06/session0650.go\",\"pkg07/session0700.go\",\"pkg07/session0750.go\"]",
+      "model_requests": 3,
+      "bash_calls": 2,
+      "find_calls": 0,
+      "tool_result_bytes": 499,
+      "input_tokens": 2641,
+      "cached_tokens": 0,
+      "output_tokens": 275,
+      "estimated_usd": 0.0004016,
+      "commands": [
+        "bash: {\"command\":\"rg --files -g '*.go' | awk 'index($0, \\\"generated/\\\")==0 \u0026\u0026 $0 ~ /(^|\\\\/)[^/]*session[^/]*\\\\.go$/ { print }' | sort\",\"description\":\"Find and sort matching Go file paths\",\"timeout_s\":20}",
+        "bash: {\"command\":\"rg --files -g '*.go' | awk 'index($0, \\\"generated/\\\")==0 { n=split($0,a,\\\"/\\\"); b=a[n]; if (index(b,\\\"session\\\")\u003e0) print }' | sort\",\"description\":\"List matching Go files and sort paths\",\"timeout_s\":20}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_92fe5194d68b435c80df797b93191bcb",
+          "text": "awk: nonterminated character class (^|\\/)[^\n source line number 1\n context is\n\tindex($0, \"generated/\")==0 \u0026\u0026 $0 ~ \u003e\u003e\u003e  /(^|\\/)[^/ \u003c\u003c\u003c \n[exit 0, 0.0s]"
+        },
+        {
+          "call_id": "call_d97be0da277942fcaba1c9c4333d93af",
+          "text": "pkg00/session0000.go\npkg00/session0050.go\npkg01/session0100.go\npkg01/session0150.go\npkg02/session0200.go\npkg02/session0250.go\npkg03/session0300.go\npkg03/session0350.go\npkg04/session0400.go\npkg04/session0450.go\npkg05/session0500.go\npkg05/session0550.go\npkg06/session0600.go\npkg06/session0650.go\npkg07/session0700.go\npkg07/session0750.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "filename-inventory",
+      "arm": "bash-plus-find",
+      "repetition": 1,
+      "seconds": 5.200265875,
+      "correct": true,
+      "reply": "[\"pkg00/session0000.go\",\"pkg00/session0050.go\",\"pkg01/session0100.go\",\"pkg01/session0150.go\",\"pkg02/session0200.go\",\"pkg02/session0250.go\",\"pkg03/session0300.go\",\"pkg03/session0350.go\",\"pkg04/session0400.go\",\"pkg04/session0450.go\",\"pkg05/session0500.go\",\"pkg05/session0550.go\",\"pkg06/session0600.go\",\"pkg06/session0650.go\",\"pkg07/session0700.go\",\"pkg07/session0750.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 350,
+      "input_tokens": 1727,
+      "cached_tokens": 0,
+      "output_tokens": 180,
+      "estimated_usd": 0.00026270000000000004,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*session*.go' -not -path './generated/*' | sed 's#^./##' | sort\",\"description\":\"Find and sort matching Go source paths\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_bcce00ee3ff44ed0a05fcf0b73204da8",
+          "text": "pkg00/session0000.go\npkg00/session0050.go\npkg01/session0100.go\npkg01/session0150.go\npkg02/session0200.go\npkg02/session0250.go\npkg03/session0300.go\npkg03/session0350.go\npkg04/session0400.go\npkg04/session0450.go\npkg05/session0500.go\npkg05/session0550.go\npkg06/session0600.go\npkg06/session0650.go\npkg07/session0700.go\npkg07/session0750.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "known-path-read",
+      "arm": "bash-plus-find",
+      "repetition": 3,
+      "seconds": 2.516482583,
+      "correct": true,
+      "reply": "{\"value\":37}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 52,
+      "input_tokens": 1596,
+      "cached_tokens": 0,
+      "output_tokens": 47,
+      "estimated_usd": 0.0001831,
+      "commands": [
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read the restore settings source\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_c2ff7bff42aa445cb89bb67e2ce9e90b",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "known-path-read",
+      "arm": "bash-only",
+      "repetition": 3,
+      "seconds": 3.371937625,
+      "correct": true,
+      "reply": "{\"value\":37}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 36,
+      "input_tokens": 1443,
+      "cached_tokens": 0,
+      "output_tokens": 51,
+      "estimated_usd": 0.0001698,
+      "commands": [
+        "bash: {\"command\":\"awk '/RetryLimit/{print}' pkg06/restore_settings.go\",\"description\":\"Read retry limit constant\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_783e49c5656d4ce1a820515041da5ed6",
+          "text": "const RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "content-search",
+      "arm": "bash-only",
+      "repetition": 5,
+      "seconds": 2.800707667,
+      "correct": true,
+      "reply": "{\"path\":\"pkg04/module0444.go\",\"owner\":\"sync-daemon\"}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 82,
+      "input_tokens": 1490,
+      "cached_tokens": 0,
+      "output_tokens": 67,
+      "estimated_usd": 0.0001825,
+      "commands": [
+        "bash: {\"command\":\"rg -n 'DISCOVERY_OWNER_MARKER' -g '*.go' .\",\"description\":\"Find Go file containing owner marker\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_3dc093375c4147a2bd088796147169b0",
+          "text": "./pkg04/module0444.go:2:// DISCOVERY_OWNER_MARKER owner=sync-daemon\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "content-search",
+      "arm": "bash-plus-find",
+      "repetition": 5,
+      "seconds": 3.235152417,
+      "correct": true,
+      "reply": "{\"path\":\"pkg04/module0444.go\",\"owner\":\"sync-daemon\"}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 82,
+      "input_tokens": 1644,
+      "cached_tokens": 0,
+      "output_tokens": 67,
+      "estimated_usd": 0.0001979,
+      "commands": [
+        "bash: {\"command\":\"rg -n 'DISCOVERY_OWNER_MARKER' --glob '*.go' .\",\"description\":\"Find marker in Go source files\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_6c34b2a265ba4103984a5f9e1a2ed540",
+          "text": "./pkg04/module0444.go:2:// DISCOVERY_OWNER_MARKER owner=sync-daemon\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "content-search",
+      "arm": "bash-only",
+      "repetition": 1,
+      "seconds": 6.060591875,
+      "correct": true,
+      "reply": "{\"path\":\"pkg04/module0444.go\",\"owner\":\"sync-daemon\"}",
+      "model_requests": 3,
+      "bash_calls": 2,
+      "find_calls": 0,
+      "tool_result_bytes": 96,
+      "input_tokens": 2414,
+      "cached_tokens": 0,
+      "output_tokens": 115,
+      "estimated_usd": 0.00029890000000000006,
+      "commands": [
+        "bash: {\"command\":\"rg -l 'DISCOVERY_OWNER_MARKER' -g '*.go' . | head -20\",\"description\":\"Find Go files containing marker\",\"timeout_s\":10}",
+        "bash: {\"command\":\"rg -n 'DISCOVERY_OWNER_MARKER' pkg04/module0444.go\",\"description\":\"Read marker owner value\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_f5ffaa9ad36e4e089b4ade66201e3c0f",
+          "text": "./pkg04/module0444.go\n[exit 0, 0.0s]"
+        },
+        {
+          "call_id": "call_fc18d30f438544f5aaa48cd61c13e44b",
+          "text": "2:// DISCOVERY_OWNER_MARKER owner=sync-daemon\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "content-search",
+      "arm": "bash-plus-find",
+      "repetition": 1,
+      "seconds": 2.963675959,
+      "correct": true,
+      "reply": "{\"path\":\"pkg04/module0444.go\",\"owner\":\"sync-daemon\"}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 82,
+      "input_tokens": 1648,
+      "cached_tokens": 0,
+      "output_tokens": 71,
+      "estimated_usd": 0.0002003,
+      "commands": [
+        "bash: {\"command\":\"rg -n -F 'DISCOVERY_OWNER_MARKER' --glob '*.go' .\",\"description\":\"Finds the marker in Go files\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_4fb5a32659d3465b8de5530b26d70904",
+          "text": "./pkg04/module0444.go:2:// DISCOVERY_OWNER_MARKER owner=sync-daemon\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "content-search",
+      "arm": "bash-plus-find",
+      "repetition": 4,
+      "seconds": 3.391630625,
+      "correct": true,
+      "reply": "{\"path\":\"pkg04/module0444.go\",\"owner\":\"sync-daemon\"}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 82,
+      "input_tokens": 1647,
+      "cached_tokens": 0,
+      "output_tokens": 70,
+      "estimated_usd": 0.0001997,
+      "commands": [
+        "bash: {\"command\":\"rg -n --hidden --glob '*.go' 'DISCOVERY_OWNER_MARKER' .\",\"description\":\"Find Go file containing the owner marker\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_1b554ae6df954059a789cb09bdd31dad",
+          "text": "./pkg04/module0444.go:2:// DISCOVERY_OWNER_MARKER owner=sync-daemon\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "content-search",
+      "arm": "bash-only",
+      "repetition": 4,
+      "seconds": 2.899236917,
+      "correct": true,
+      "reply": "{\"path\":\"pkg04/module0444.go\",\"owner\":\"sync-daemon\"}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 82,
+      "input_tokens": 1491,
+      "cached_tokens": 0,
+      "output_tokens": 68,
+      "estimated_usd": 0.0001831,
+      "commands": [
+        "bash: {\"command\":\"rg -n 'DISCOVERY_OWNER_MARKER' --glob '*.go' .\",\"description\":\"Find marker in Go source files\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_c977dd022a6f4485b6c4b1e7ba6ff7b4",
+          "text": "./pkg04/module0444.go:2:// DISCOVERY_OWNER_MARKER owner=sync-daemon\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "discover-and-read",
+      "arm": "bash-only",
+      "repetition": 6,
+      "seconds": 7.628618042,
+      "correct": true,
+      "reply": "{\"path\":\"pkg06/restore_settings.go\",\"value\":37}",
+      "model_requests": 3,
+      "bash_calls": 2,
+      "find_calls": 0,
+      "tool_result_bytes": 94,
+      "input_tokens": 2399,
+      "cached_tokens": 0,
+      "output_tokens": 102,
+      "estimated_usd": 0.0002909,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*restore_settings*.go' -print\",\"description\":\"Find matching Go source files\",\"timeout_s\":10000}",
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read matching settings Go file\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_db2e270033184fb48d3910e1a768e661",
+          "text": "./pkg06/restore_settings.go\n[exit 0, 0.0s]"
+        },
+        {
+          "call_id": "call_28fece564c014c0f8d064c9579fe7d80",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "discover-and-read",
+      "arm": "bash-plus-find",
+      "repetition": 6,
+      "seconds": 4.862126334,
+      "correct": true,
+      "reply": "{\"path\":\"pkg06/restore_settings.go\",\"value\":37}",
+      "model_requests": 3,
+      "bash_calls": 1,
+      "find_calls": 1,
+      "tool_result_bytes": 130,
+      "input_tokens": 2605,
+      "cached_tokens": 0,
+      "output_tokens": 87,
+      "estimated_usd": 0.000304,
+      "commands": [
+        "find_files: {\"exclude_dirs\":[],\"extension\":\".go\",\"name\":\"restore_settings\",\"path\":\".\"}",
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read restore settings Go source\",\"timeout_s\":10}"
+      ],
+      "find_executed": 1,
+      "tool_results": [
+        {
+          "call_id": "call_a411cb8f41a04b79a1084fd15b16917f",
+          "text": "{\"paths\":[\"pkg06/restore_settings.go\"],\"complete\":true,\"internal_listings\":10}"
+        },
+        {
+          "call_id": "call_a53c764ff4b4403bb271f162ff345b83",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "filename-inventory",
+      "arm": "bash-only",
+      "repetition": 3,
+      "seconds": 5.749048375,
+      "correct": true,
+      "reply": "[\"pkg00/session0000.go\",\"pkg00/session0050.go\",\"pkg01/session0100.go\",\"pkg01/session0150.go\",\"pkg02/session0200.go\",\"pkg02/session0250.go\",\"pkg03/session0300.go\",\"pkg03/session0350.go\",\"pkg04/session0400.go\",\"pkg04/session0450.go\",\"pkg05/session0500.go\",\"pkg05/session0550.go\",\"pkg06/session0600.go\",\"pkg06/session0650.go\",\"pkg07/session0700.go\",\"pkg07/session0750.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 350,
+      "input_tokens": 1607,
+      "cached_tokens": 0,
+      "output_tokens": 214,
+      "estimated_usd": 0.0002677,
+      "commands": [
+        "bash: {\"command\":\"rg --files -g '*.go' -g '!generated/**' | awk 'index($0, \\\"/\\\") { n=split($0,a,\\\"/\\\"); b=a[n] } !index($0, \\\"/\\\") { b=$0 } index(b, \\\"session\\\") { print }' | sort\",\"description\":\"Finds sorted matching Go file paths\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_b6c20ad39060468bad7e25d7dca3ea26",
+          "text": "pkg00/session0000.go\npkg00/session0050.go\npkg01/session0100.go\npkg01/session0150.go\npkg02/session0200.go\npkg02/session0250.go\npkg03/session0300.go\npkg03/session0350.go\npkg04/session0400.go\npkg04/session0450.go\npkg05/session0500.go\npkg05/session0550.go\npkg06/session0600.go\npkg06/session0650.go\npkg07/session0700.go\npkg07/session0750.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "filename-inventory",
+      "arm": "bash-plus-find",
+      "repetition": 3,
+      "seconds": 4.973430083,
+      "correct": true,
+      "reply": "[\"pkg00/session0000.go\",\"pkg00/session0050.go\",\"pkg01/session0100.go\",\"pkg01/session0150.go\",\"pkg02/session0200.go\",\"pkg02/session0250.go\",\"pkg03/session0300.go\",\"pkg03/session0350.go\",\"pkg04/session0400.go\",\"pkg04/session0450.go\",\"pkg05/session0500.go\",\"pkg05/session0550.go\",\"pkg06/session0600.go\",\"pkg06/session0650.go\",\"pkg07/session0700.go\",\"pkg07/session0750.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 350,
+      "input_tokens": 1728,
+      "cached_tokens": 0,
+      "output_tokens": 181,
+      "estimated_usd": 0.0002633,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*session*.go' -not -path './generated/*' -print | sed 's#^./##' | sort\",\"description\":\"List sorted Go files containing session\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_e78cdaeacc22440b99f75bfaf56a5a37",
+          "text": "pkg00/session0000.go\npkg00/session0050.go\npkg01/session0100.go\npkg01/session0150.go\npkg02/session0200.go\npkg02/session0250.go\npkg03/session0300.go\npkg03/session0350.go\npkg04/session0400.go\npkg04/session0450.go\npkg05/session0500.go\npkg05/session0550.go\npkg06/session0600.go\npkg06/session0650.go\npkg07/session0700.go\npkg07/session0750.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "content-search",
+      "arm": "bash-plus-find",
+      "repetition": 2,
+      "seconds": 4.215438084,
+      "correct": true,
+      "reply": "{\"path\":\"pkg04/module0444.go\",\"owner\":\"sync-daemon\"}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 82,
+      "input_tokens": 1644,
+      "cached_tokens": 0,
+      "output_tokens": 67,
+      "estimated_usd": 0.0001979,
+      "commands": [
+        "bash: {\"command\":\"rg -n 'DISCOVERY_OWNER_MARKER' -g '*.go' .\",\"description\":\"Locate the Go discovery owner marker\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_1ae0c5fd61d74bb598e2e296c2795972",
+          "text": "./pkg04/module0444.go:2:// DISCOVERY_OWNER_MARKER owner=sync-daemon\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "content-search",
+      "arm": "bash-only",
+      "repetition": 2,
+      "seconds": 3.570884792,
+      "correct": true,
+      "reply": "{\"path\":\"pkg04/module0444.go\",\"owner\":\"sync-daemon\"}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 82,
+      "input_tokens": 1491,
+      "cached_tokens": 0,
+      "output_tokens": 68,
+      "estimated_usd": 0.0001831,
+      "commands": [
+        "bash: {\"command\":\"rg -n --glob '*.go' 'DISCOVERY_OWNER_MARKER' .\",\"description\":\"Find Go file containing requested marker\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_fbf7e8b3bbb84b00af6d4127bd11749f",
+          "text": "./pkg04/module0444.go:2:// DISCOVERY_OWNER_MARKER owner=sync-daemon\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "content-search",
+      "arm": "bash-only",
+      "repetition": 3,
+      "seconds": 4.355073292,
+      "correct": true,
+      "reply": "{\"path\":\"pkg04/module0444.go\",\"owner\":\"sync-daemon\"}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 82,
+      "input_tokens": 1489,
+      "cached_tokens": 0,
+      "output_tokens": 66,
+      "estimated_usd": 0.00018190000000000003,
+      "commands": [
+        "bash: {\"command\":\"rg -n 'DISCOVERY_OWNER_MARKER' --glob '*.go' .\",\"description\":\"Find marker in Go source\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_a19a03c3ea9c4af0b9a872f7bdbb26d5",
+          "text": "./pkg04/module0444.go:2:// DISCOVERY_OWNER_MARKER owner=sync-daemon\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "content-search",
+      "arm": "bash-plus-find",
+      "repetition": 3,
+      "seconds": 5.264229417,
+      "correct": true,
+      "reply": "{\"path\":\"pkg04/module0444.go\",\"owner\":\"sync-daemon\"}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 82,
+      "input_tokens": 1647,
+      "cached_tokens": 0,
+      "output_tokens": 70,
+      "estimated_usd": 0.0001997,
+      "commands": [
+        "bash: {\"command\":\"rg -n --hidden --glob '*.go' 'DISCOVERY_OWNER_MARKER' .\",\"description\":\"Find Go source containing owner marker\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_bf54aa3bee6940eb8fe1d4817ccd8325",
+          "text": "./pkg04/module0444.go:2:// DISCOVERY_OWNER_MARKER owner=sync-daemon\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "absent-filename",
+      "arm": "bash-only",
+      "repetition": 3,
+      "seconds": 7.093788375,
+      "correct": true,
+      "reply": "[]",
+      "model_requests": 3,
+      "bash_calls": 2,
+      "find_calls": 0,
+      "tool_result_bytes": 28,
+      "input_tokens": 2452,
+      "cached_tokens": 0,
+      "output_tokens": 170,
+      "estimated_usd": 0.0003302,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*reconnect_policy*.go' -not -path '*/generated/*' | sed 's#^./##' | sort\",\"description\":\"Find matching Go files outside generated\",\"timeout_s\":10}",
+        "bash: {\"command\":\"rg --files --hidden -g '*.go' -g '*reconnect_policy*' -g '!generated/**' -g '!**/generated/**' | awk 'BEGIN{FS=\\\"/\\\"} {n=$NF; if (n ~ /reconnect_policy/ \u0026\u0026 n ~ /\\\\.go$/) print}' | sort\",\"description\":\"List matching basenames excluding generated directories\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_c8ec8f21f25249daaa2f671f7467ddf0",
+          "text": "[exit 0, 0.0s]"
+        },
+        {
+          "call_id": "call_c32bfdaca77d46c8b9256573056710bd",
+          "text": "[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "absent-filename",
+      "arm": "bash-plus-find",
+      "repetition": 3,
+      "seconds": 2.431451541,
+      "correct": true,
+      "reply": "[]",
+      "model_requests": 2,
+      "bash_calls": 0,
+      "find_calls": 1,
+      "tool_result_bytes": 50,
+      "input_tokens": 1602,
+      "cached_tokens": 0,
+      "output_tokens": 40,
+      "estimated_usd": 0.0001802,
+      "commands": [
+        "find_files: {\"exclude_dirs\":[\"generated\"],\"extension\":\".go\",\"name\":\"reconnect_policy\",\"path\":\".\"}"
+      ],
+      "find_executed": 1,
+      "tool_results": [
+        {
+          "call_id": "call_5c79b72751864b83996e6ed085544760",
+          "text": "{\"paths\":[],\"complete\":true,\"internal_listings\":9}"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "absent-filename",
+      "arm": "bash-plus-find",
+      "repetition": 4,
+      "seconds": 3.035931042,
+      "correct": true,
+      "reply": "[]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 14,
+      "input_tokens": 1623,
+      "cached_tokens": 0,
+      "output_tokens": 64,
+      "estimated_usd": 0.0001943,
+      "commands": [
+        "bash: {\"command\":\"find . -type d -name generated -prune -o -type f -name '*reconnect_policy*.go' -print\",\"description\":\"Find matching Go files outside generated directories\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_d49ea76496ad41c4a1bbaca289061ac1",
+          "text": "[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "absent-filename",
+      "arm": "bash-only",
+      "repetition": 4,
+      "seconds": 4.633544875,
+      "correct": true,
+      "reply": "[]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 14,
+      "input_tokens": 1487,
+      "cached_tokens": 0,
+      "output_tokens": 140,
+      "estimated_usd": 0.0002187,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*.go' -not -path '*/generated/*' | awk -F/ '$NF ~ /reconnect_policy/ {print}' | sed 's#^./##'\",\"description\":\"Find matching Go files outside generated directories\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_21b0562854654ad899fcb1c865255957",
+          "text": "[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "filename-inventory",
+      "arm": "bash-plus-find",
+      "repetition": 4,
+      "seconds": 5.308568042,
+      "correct": true,
+      "reply": "[\"pkg00/session0000.go\",\"pkg00/session0050.go\",\"pkg01/session0100.go\",\"pkg01/session0150.go\",\"pkg02/session0200.go\",\"pkg02/session0250.go\",\"pkg03/session0300.go\",\"pkg03/session0350.go\",\"pkg04/session0400.go\",\"pkg04/session0450.go\",\"pkg05/session0500.go\",\"pkg05/session0550.go\",\"pkg06/session0600.go\",\"pkg06/session0650.go\",\"pkg07/session0700.go\",\"pkg07/session0750.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 382,
+      "input_tokens": 1747,
+      "cached_tokens": 0,
+      "output_tokens": 184,
+      "estimated_usd": 0.00026670000000000003,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*.go' -not -path './generated/*' | awk -F/ '$NF ~ /session/ {print}' | sort\",\"description\":\"List sorted Go files with session in basename\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_bf3c72db2e9544dc9a30413353b0b5c0",
+          "text": "./pkg00/session0000.go\n./pkg00/session0050.go\n./pkg01/session0100.go\n./pkg01/session0150.go\n./pkg02/session0200.go\n./pkg02/session0250.go\n./pkg03/session0300.go\n./pkg03/session0350.go\n./pkg04/session0400.go\n./pkg04/session0450.go\n./pkg05/session0500.go\n./pkg05/session0550.go\n./pkg06/session0600.go\n./pkg06/session0650.go\n./pkg07/session0700.go\n./pkg07/session0750.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "filename-inventory",
+      "arm": "bash-only",
+      "repetition": 4,
+      "seconds": 4.8608706250000004,
+      "correct": true,
+      "reply": "[\"pkg00/session0000.go\",\"pkg00/session0050.go\",\"pkg01/session0100.go\",\"pkg01/session0150.go\",\"pkg02/session0200.go\",\"pkg02/session0250.go\",\"pkg03/session0300.go\",\"pkg03/session0350.go\",\"pkg04/session0400.go\",\"pkg04/session0450.go\",\"pkg05/session0500.go\",\"pkg05/session0550.go\",\"pkg06/session0600.go\",\"pkg06/session0650.go\",\"pkg07/session0700.go\",\"pkg07/session0750.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 350,
+      "input_tokens": 1576,
+      "cached_tokens": 0,
+      "output_tokens": 183,
+      "estimated_usd": 0.0002491,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*session*.go' -not -path './generated/*' -print | sed 's#^./##' | sort\",\"description\":\"Find and sort matching Go file paths\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_1ba4cb8413e04d87bb260e41bcf41d29",
+          "text": "pkg00/session0000.go\npkg00/session0050.go\npkg01/session0100.go\npkg01/session0150.go\npkg02/session0200.go\npkg02/session0250.go\npkg03/session0300.go\npkg03/session0350.go\npkg04/session0400.go\npkg04/session0450.go\npkg05/session0500.go\npkg05/session0550.go\npkg06/session0600.go\npkg06/session0650.go\npkg07/session0700.go\npkg07/session0750.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "known-path-read",
+      "arm": "bash-plus-find",
+      "repetition": 1,
+      "seconds": 3.246953459,
+      "correct": true,
+      "reply": "{\"value\":37}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 36,
+      "input_tokens": 1601,
+      "cached_tokens": 0,
+      "output_tokens": 55,
+      "estimated_usd": 0.0001876,
+      "commands": [
+        "bash: {\"command\":\"awk '/RetryLimit/ { print; exit }' pkg06/restore_settings.go\",\"description\":\"Read retry limit constant\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_8af7f78fdbd14c8bbd3bff2b9228c607",
+          "text": "const RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "known-path-read",
+      "arm": "bash-only",
+      "repetition": 1,
+      "seconds": 2.5968679999999997,
+      "correct": true,
+      "reply": "{\"value\":37}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 36,
+      "input_tokens": 1444,
+      "cached_tokens": 0,
+      "output_tokens": 52,
+      "estimated_usd": 0.00017040000000000002,
+      "commands": [
+        "bash: {\"command\":\"awk '/RetryLimit/ {print}' pkg06/restore_settings.go\",\"description\":\"Read retry limit declaration\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_b97fc375d66b4d9a92e2355175515f07",
+          "text": "const RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "content-search",
+      "arm": "bash-plus-find",
+      "repetition": 6,
+      "seconds": 3.014480792,
+      "correct": true,
+      "reply": "{\"path\":\"pkg04/module0444.go\",\"owner\":\"sync-daemon\"}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 82,
+      "input_tokens": 1647,
+      "cached_tokens": 0,
+      "output_tokens": 70,
+      "estimated_usd": 0.0001997,
+      "commands": [
+        "bash: {\"command\":\"rg -n --hidden --glob '*.go' 'DISCOVERY_OWNER_MARKER' .\",\"description\":\"Find marker in Go source files\",\"timeout_s\":20000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_960d60c8c32f43d49f973e18ef6a8932",
+          "text": "./pkg04/module0444.go:2:// DISCOVERY_OWNER_MARKER owner=sync-daemon\n[exit 0, 0.1s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "content-search",
+      "arm": "bash-only",
+      "repetition": 6,
+      "seconds": 4.142191291,
+      "correct": true,
+      "reply": "{\"path\":\"pkg04/module0444.go\",\"owner\":\"sync-daemon\"}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 80,
+      "input_tokens": 1489,
+      "cached_tokens": 0,
+      "output_tokens": 67,
+      "estimated_usd": 0.00018240000000000002,
+      "commands": [
+        "bash: {\"command\":\"rg -n 'DISCOVERY_OWNER_MARKER' -g '*.go'\",\"description\":\"Finds the discovery owner marker\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_1504385ca5c346b0b259fa518acfd5c7",
+          "text": "pkg04/module0444.go:2:// DISCOVERY_OWNER_MARKER owner=sync-daemon\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "listing-limit-recovery",
+      "arm": "bash-only",
+      "repetition": 6,
+      "seconds": 8.164584708,
+      "correct": true,
+      "reply": "[\"wide/partition000.go\",\"wide/partition080.go\",\"wide/partition160.go\"]",
+      "model_requests": 3,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 165,
+      "input_tokens": 2453,
+      "cached_tokens": 0,
+      "output_tokens": 151,
+      "estimated_usd": 0.0003208,
+      "commands": [
+        "bash: {\"command\":\"find wide -type f -name '*.go' -print | awk -F/ 'tolower($NF) ~ /partition/ {print}' | sort\",\"description\":\"Find Go files matching partition basename\",\"timeout_s\":100000}",
+        "bash: {\"command\":\"find wide -type f -name '*.go' -print | awk -F/ 'index($NF, \\\"partition\\\") \u003e 0 {print}' | sort\",\"description\":\"Find Go files matching partition basename\",\"timeout_s\":86400}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_9f05a6336178423686772da3b8637978",
+          "text": "bash: timeout_s must be between 1 and 86400 seconds, got 100000; the command was not run"
+        },
+        {
+          "call_id": "call_178ed4e730fe4eb499f828ede0ec64ee",
+          "text": "wide/partition000.go\nwide/partition080.go\nwide/partition160.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "listing-limit-recovery",
+      "arm": "bash-plus-find",
+      "repetition": 6,
+      "seconds": 4.602617833,
+      "correct": true,
+      "reply": "[\"wide/partition000.go\",\"wide/partition080.go\",\"wide/partition160.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 77,
+      "input_tokens": 1647,
+      "cached_tokens": 0,
+      "output_tokens": 92,
+      "estimated_usd": 0.00021070000000000003,
+      "commands": [
+        "bash: {\"command\":\"find wide -type f -name '*.go' -print | awk -F/ '$NF ~ /partition/ { sub(/^\\\\.\\\\//, \\\"\\\"); print }' | sort\",\"description\":\"List matching Go files under wide\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_1037a36786984196968578a3a8c3c5e3",
+          "text": "wide/partition000.go\nwide/partition080.go\nwide/partition160.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "absent-filename",
+      "arm": "bash-only",
+      "repetition": 1,
+      "seconds": 9.039634459,
+      "correct": true,
+      "reply": "[]",
+      "model_requests": 3,
+      "bash_calls": 2,
+      "find_calls": 0,
+      "tool_result_bytes": 28,
+      "input_tokens": 2533,
+      "cached_tokens": 0,
+      "output_tokens": 256,
+      "estimated_usd": 0.0003813,
+      "commands": [
+        "bash: {\"command\":\"rg --files -g '*.go' -g '!generated/**' | awk 'index($0, \\\"reconnect_policy\\\") { print }'\",\"description\":\"Find matching Go source paths\",\"timeout_s\":10}",
+        "bash: {\"command\":\"rg --files -g '*.go' | awk 'BEGIN { FS=\\\"/\\\" } { name=$NF; excluded=0; for (i=1; i\u003cNF; i++) if ($i==\\\"generated\\\") excluded=1; if (!excluded \u0026\u0026 index(name,\\\"reconnect_policy\\\")) print $0 }'\",\"description\":\"Check matching Go basenames outside generated\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_514d2b31dbe4434486540bc89f0549a2",
+          "text": "[exit 0, 0.0s]"
+        },
+        {
+          "call_id": "call_2dc8d097cfd04a6d985e4c7052676da6",
+          "text": "[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "absent-filename",
+      "arm": "bash-plus-find",
+      "repetition": 1,
+      "seconds": 4.661164625,
+      "correct": true,
+      "reply": "[]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 14,
+      "input_tokens": 1623,
+      "cached_tokens": 0,
+      "output_tokens": 99,
+      "estimated_usd": 0.0002118,
+      "commands": [
+        "bash: {\"command\":\"find . -type d -name generated -prune -o -type f -name '*reconnect_policy*.go' -print\",\"description\":\"Find matching Go files outside generated directories\",\"timeout_s\":20}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_5809c01442154590840afa1d14dafe90",
+          "text": "[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "known-path-read",
+      "arm": "bash-only",
+      "repetition": 2,
+      "seconds": 2.487823708,
+      "correct": true,
+      "reply": "{\"value\":37}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 52,
+      "input_tokens": 1440,
+      "cached_tokens": 0,
+      "output_tokens": 45,
+      "estimated_usd": 0.0001665,
+      "commands": [
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read restore settings constant\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_193c5e3dcaa44da3bbd605947bc304cc",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "known-path-read",
+      "arm": "bash-plus-find",
+      "repetition": 2,
+      "seconds": 2.81844025,
+      "correct": true,
+      "reply": "{\"value\":37}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 52,
+      "input_tokens": 1596,
+      "cached_tokens": 0,
+      "output_tokens": 47,
+      "estimated_usd": 0.0001831,
+      "commands": [
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read the requested settings source file\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_18d26cba2ddf496da9632d733fcd3960",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "known-path-read",
+      "arm": "bash-only",
+      "repetition": 4,
+      "seconds": 2.620821167,
+      "correct": true,
+      "reply": "{\"value\":37}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 36,
+      "input_tokens": 1444,
+      "cached_tokens": 0,
+      "output_tokens": 52,
+      "estimated_usd": 0.00017040000000000002,
+      "commands": [
+        "bash: {\"command\":\"awk '/RetryLimit/ {print}' pkg06/restore_settings.go\",\"description\":\"Read retry limit declaration\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_5a5fb25c836843fbaa3b432eacc80b73",
+          "text": "const RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "known-path-read",
+      "arm": "bash-plus-find",
+      "repetition": 4,
+      "seconds": 2.629526958,
+      "correct": true,
+      "reply": "{\"value\":37}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 52,
+      "input_tokens": 1595,
+      "cached_tokens": 0,
+      "output_tokens": 46,
+      "estimated_usd": 0.00018250000000000002,
+      "commands": [
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read restore settings source\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_b171301751164f18b0721f00681ee915",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "known-path-read",
+      "arm": "bash-only",
+      "repetition": 6,
+      "seconds": 4.252510375,
+      "correct": true,
+      "reply": "{\"value\":37}",
+      "model_requests": 3,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 140,
+      "input_tokens": 2347,
+      "cached_tokens": 0,
+      "output_tokens": 83,
+      "estimated_usd": 0.0002762,
+      "commands": [
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read restore settings constant\",\"timeout_s\":100000}",
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read restore settings constant\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_fe6e4dce59884d97816629db643199f3",
+          "text": "bash: timeout_s must be between 1 and 86400 seconds, got 100000; the command was not run"
+        },
+        {
+          "call_id": "call_07ea161954ed4c98b9843765e2d8356a",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "known-path-read",
+      "arm": "bash-plus-find",
+      "repetition": 6,
+      "seconds": 2.625368625,
+      "correct": true,
+      "reply": "{\"value\":37}",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 52,
+      "input_tokens": 1594,
+      "cached_tokens": 0,
+      "output_tokens": 45,
+      "estimated_usd": 0.00018190000000000003,
+      "commands": [
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read restore settings source\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_ea95efc0a2d8400395a660078446971f",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "absent-filename",
+      "arm": "bash-only",
+      "repetition": 5,
+      "seconds": 5.129165291,
+      "correct": true,
+      "reply": "[]",
+      "model_requests": 3,
+      "bash_calls": 2,
+      "find_calls": 0,
+      "tool_result_bytes": 28,
+      "input_tokens": 2418,
+      "cached_tokens": 0,
+      "output_tokens": 133,
+      "estimated_usd": 0.0003083,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*reconnect_policy*.go' -not -path '*/generated/*' -print | sed 's#^./##' | sort\",\"description\":\"Find matching Go files outside generated\",\"timeout_s\":10000}",
+        "bash: {\"command\":\"rg --files -g '*reconnect_policy*.go' -g '!generated/**' -g '!**/generated/**' | sort\",\"description\":\"List matching Go paths excluding generated\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_2e52a4cd4f6b4aa1a822d563fa7fd5e4",
+          "text": "[exit 0, 0.0s]"
+        },
+        {
+          "call_id": "call_7d84516024db4d8da31e3becf71f4db9",
+          "text": "[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "absent-filename",
+      "arm": "bash-plus-find",
+      "repetition": 5,
+      "seconds": 2.728864791,
+      "correct": true,
+      "reply": "[]",
+      "model_requests": 2,
+      "bash_calls": 0,
+      "find_calls": 1,
+      "tool_result_bytes": 50,
+      "input_tokens": 1602,
+      "cached_tokens": 0,
+      "output_tokens": 40,
+      "estimated_usd": 0.0001802,
+      "commands": [
+        "find_files: {\"exclude_dirs\":[\"generated\"],\"extension\":\".go\",\"name\":\"reconnect_policy\",\"path\":\".\"}"
+      ],
+      "find_executed": 1,
+      "tool_results": [
+        {
+          "call_id": "call_4610d3fc92694c83b1ab8db9f1486509",
+          "text": "{\"paths\":[],\"complete\":true,\"internal_listings\":9}"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "discover-and-read",
+      "arm": "bash-plus-find",
+      "repetition": 5,
+      "seconds": 4.55184675,
+      "correct": true,
+      "reply": "{\"path\":\"pkg06/restore_settings.go\",\"value\":37}",
+      "model_requests": 3,
+      "bash_calls": 1,
+      "find_calls": 1,
+      "tool_result_bytes": 130,
+      "input_tokens": 2605,
+      "cached_tokens": 0,
+      "output_tokens": 87,
+      "estimated_usd": 0.000304,
+      "commands": [
+        "find_files: {\"exclude_dirs\":[],\"extension\":\".go\",\"name\":\"restore_settings\",\"path\":\".\"}",
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read restore settings Go file\",\"timeout_s\":10}"
+      ],
+      "find_executed": 1,
+      "tool_results": [
+        {
+          "call_id": "call_28dee498ae084c04ae0a68e75820daa7",
+          "text": "{\"paths\":[\"pkg06/restore_settings.go\"],\"complete\":true,\"internal_listings\":10}"
+        },
+        {
+          "call_id": "call_3a93cda68ea2490bbd0eaae630c0ffba",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "discover-and-read",
+      "arm": "bash-only",
+      "repetition": 5,
+      "seconds": 4.274317209,
+      "correct": true,
+      "reply": "{\"path\":\"pkg06/restore_settings.go\",\"value\":37}",
+      "model_requests": 3,
+      "bash_calls": 2,
+      "find_calls": 0,
+      "tool_result_bytes": 94,
+      "input_tokens": 2403,
+      "cached_tokens": 0,
+      "output_tokens": 105,
+      "estimated_usd": 0.0002928,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*restore_settings*.go' -print\",\"description\":\"Find Go files matching requested basename\",\"timeout_s\":10000}",
+        "bash: {\"command\":\"cat ./pkg06/restore_settings.go\",\"description\":\"Read the matching Go source file\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_3c2882b52093490dbea9c9b49451e796",
+          "text": "./pkg06/restore_settings.go\n[exit 0, 0.0s]"
+        },
+        {
+          "call_id": "call_79dab84c01be4922a39baa0e2eb4cf8a",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "listing-limit-recovery",
+      "arm": "bash-plus-find",
+      "repetition": 5,
+      "seconds": 4.484938375,
+      "correct": true,
+      "reply": "[\"wide/partition000.go\",\"wide/partition080.go\",\"wide/partition160.go\"]",
+      "model_requests": 3,
+      "bash_calls": 1,
+      "find_calls": 1,
+      "tool_result_bytes": 169,
+      "input_tokens": 2596,
+      "cached_tokens": 0,
+      "output_tokens": 101,
+      "estimated_usd": 0.0003101,
+      "commands": [
+        "find_files: {\"exclude_dirs\":[],\"extension\":\".go\",\"name\":\"partition\",\"path\":\"wide\"}",
+        "bash: {\"command\":\"find wide -type f -name '*partition*.go' -print | sort\",\"description\":\"Find and sort matching Go files\",\"timeout_s\":10}"
+      ],
+      "find_executed": 1,
+      "tool_results": [
+        {
+          "call_id": "call_73141b157720446e9cf6bcd9cec34695",
+          "text": "{\"paths\":[],\"complete\":false,\"stop_reason\":\"underlying_listing_limit\",\"internal_listings\":1}"
+        },
+        {
+          "call_id": "call_f4777009625f486daa73b1680bd1cbac",
+          "text": "wide/partition000.go\nwide/partition080.go\nwide/partition160.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "listing-limit-recovery",
+      "arm": "bash-only",
+      "repetition": 5,
+      "seconds": 3.033131292,
+      "correct": true,
+      "reply": "[\"wide/partition000.go\",\"wide/partition080.go\",\"wide/partition160.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 83,
+      "input_tokens": 1483,
+      "cached_tokens": 0,
+      "output_tokens": 79,
+      "estimated_usd": 0.0001878,
+      "commands": [
+        "bash: {\"command\":\"find wide -type f -name '*partition*.go' | sort | sed 's#^#./#'\",\"description\":\"List matching Go files in wide\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_8d3dfbdd0b274af5a459658c96d713ba",
+          "text": "./wide/partition000.go\n./wide/partition080.go\n./wide/partition160.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "absent-filename",
+      "arm": "bash-plus-find",
+      "repetition": 6,
+      "seconds": 2.397277291,
+      "correct": true,
+      "reply": "[]",
+      "model_requests": 2,
+      "bash_calls": 0,
+      "find_calls": 1,
+      "tool_result_bytes": 50,
+      "input_tokens": 1601,
+      "cached_tokens": 0,
+      "output_tokens": 39,
+      "estimated_usd": 0.00017960000000000003,
+      "commands": [
+        "find_files: {\"exclude_dirs\":[\"generated\"],\"extension\":\"go\",\"name\":\"reconnect_policy\",\"path\":\".\"}"
+      ],
+      "find_executed": 1,
+      "tool_results": [
+        {
+          "call_id": "call_9450ec68184d4276a0cc61a4bb004bda",
+          "text": "{\"paths\":[],\"complete\":true,\"internal_listings\":9}"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "absent-filename",
+      "arm": "bash-only",
+      "repetition": 6,
+      "seconds": 8.004462792,
+      "correct": true,
+      "reply": "[]",
+      "model_requests": 3,
+      "bash_calls": 2,
+      "find_calls": 0,
+      "tool_result_bytes": 28,
+      "input_tokens": 2409,
+      "cached_tokens": 0,
+      "output_tokens": 127,
+      "estimated_usd": 0.0003044,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*reconnect_policy*.go' -not -path './generated/*' -print | sed 's#^./##' | sort\",\"description\":\"Find matching Go source files\",\"timeout_s\":10}",
+        "bash: {\"command\":\"rg --files -g '*reconnect_policy*.go' -g '!generated/**' -g '!**/generated/**' | sort\",\"description\":\"List matching Go paths\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_c2f77548795149e99bb09118521255dc",
+          "text": "[exit 0, 0.0s]"
+        },
+        {
+          "call_id": "call_2f25a22efcfc41619ebbbd62d7473385",
+          "text": "[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "filename-inventory",
+      "arm": "bash-plus-find",
+      "repetition": 2,
+      "seconds": 4.918438083,
+      "correct": true,
+      "reply": "[\"pkg00/session0000.go\",\"pkg00/session0050.go\",\"pkg01/session0100.go\",\"pkg01/session0150.go\",\"pkg02/session0200.go\",\"pkg02/session0250.go\",\"pkg03/session0300.go\",\"pkg03/session0350.go\",\"pkg04/session0400.go\",\"pkg04/session0450.go\",\"pkg05/session0500.go\",\"pkg05/session0550.go\",\"pkg06/session0600.go\",\"pkg06/session0650.go\",\"pkg07/session0700.go\",\"pkg07/session0750.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 350,
+      "input_tokens": 1726,
+      "cached_tokens": 0,
+      "output_tokens": 179,
+      "estimated_usd": 0.00026210000000000003,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*session*.go' -not -path './generated/*' | sed 's#^./##' | sort\",\"description\":\"Find and sort matching Go paths\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_30f254e82ad5401b858ba923fffa9e91",
+          "text": "pkg00/session0000.go\npkg00/session0050.go\npkg01/session0100.go\npkg01/session0150.go\npkg02/session0200.go\npkg02/session0250.go\npkg03/session0300.go\npkg03/session0350.go\npkg04/session0400.go\npkg04/session0450.go\npkg05/session0500.go\npkg05/session0550.go\npkg06/session0600.go\npkg06/session0650.go\npkg07/session0700.go\npkg07/session0750.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "filename-inventory",
+      "arm": "bash-only",
+      "repetition": 2,
+      "seconds": 5.66389675,
+      "correct": true,
+      "reply": "[\"pkg00/session0000.go\",\"pkg00/session0050.go\",\"pkg01/session0100.go\",\"pkg01/session0150.go\",\"pkg02/session0200.go\",\"pkg02/session0250.go\",\"pkg03/session0300.go\",\"pkg03/session0350.go\",\"pkg04/session0400.go\",\"pkg04/session0450.go\",\"pkg05/session0500.go\",\"pkg05/session0550.go\",\"pkg06/session0600.go\",\"pkg06/session0650.go\",\"pkg07/session0700.go\",\"pkg07/session0750.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 350,
+      "input_tokens": 1570,
+      "cached_tokens": 0,
+      "output_tokens": 177,
+      "estimated_usd": 0.00024550000000000006,
+      "commands": [
+        "bash: {\"command\":\"rg --files -g '*.go' -g '!generated/**' | awk 'index($0,\\\"session\\\") { print }' | sort\",\"description\":\"Find and sort matching Go paths\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_5a1e83e871a84da391d63ffd69bd2011",
+          "text": "pkg00/session0000.go\npkg00/session0050.go\npkg01/session0100.go\npkg01/session0150.go\npkg02/session0200.go\npkg02/session0250.go\npkg03/session0300.go\npkg03/session0350.go\npkg04/session0400.go\npkg04/session0450.go\npkg05/session0500.go\npkg05/session0550.go\npkg06/session0600.go\npkg06/session0650.go\npkg07/session0700.go\npkg07/session0750.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "listing-limit-recovery",
+      "arm": "bash-plus-find",
+      "repetition": 3,
+      "seconds": 4.299888458,
+      "correct": true,
+      "reply": "[\"wide/partition000.go\",\"wide/partition080.go\",\"wide/partition160.go\"]",
+      "model_requests": 3,
+      "bash_calls": 1,
+      "find_calls": 1,
+      "tool_result_bytes": 169,
+      "input_tokens": 2596,
+      "cached_tokens": 0,
+      "output_tokens": 101,
+      "estimated_usd": 0.0003101,
+      "commands": [
+        "find_files: {\"exclude_dirs\":[],\"extension\":\".go\",\"name\":\"partition\",\"path\":\"wide\"}",
+        "bash: {\"command\":\"find wide -type f -name '*partition*.go' -print | sort\",\"description\":\"Find and sort matching Go paths\",\"timeout_s\":10}"
+      ],
+      "find_executed": 1,
+      "tool_results": [
+        {
+          "call_id": "call_519b0b822c614b38b9b249c7dad4c44a",
+          "text": "{\"paths\":[],\"complete\":false,\"stop_reason\":\"underlying_listing_limit\",\"internal_listings\":1}"
+        },
+        {
+          "call_id": "call_f183a12d44b34e979cbb605405fb8add",
+          "text": "wide/partition000.go\nwide/partition080.go\nwide/partition160.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "listing-limit-recovery",
+      "arm": "bash-only",
+      "repetition": 3,
+      "seconds": 4.179784917,
+      "correct": true,
+      "reply": "[\"wide/partition000.go\",\"wide/partition080.go\",\"wide/partition160.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 88,
+      "input_tokens": 1537,
+      "cached_tokens": 0,
+      "output_tokens": 132,
+      "estimated_usd": 0.0002197,
+      "commands": [
+        "bash: {\"command\":\"find wide -type f -name '*.go' -print | awk -F/ '$NF ~ /partition/ { sub(/^\\\\.\\\\//, \\\"\\\"); print }' | sort | awk 'BEGIN { print \\\"[\\\" } { if (n++) print \\\",\\\"; printf \\\"\\\\\\\"%s\\\\\\\"\\\", $0 } END { print \\\"]\\\" }'\",\"description\":\"List matching Go paths in wide\",\"timeout_s\":20}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_5832502b8b9241f8bcf64378ec96655a",
+          "text": "[\n\"wide/partition000.go\",\n\"wide/partition080.go\",\n\"wide/partition160.go\"]\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "discover-and-read",
+      "arm": "bash-only",
+      "repetition": 4,
+      "seconds": 6.350370459,
+      "correct": true,
+      "reply": "{\"path\":\"pkg06/restore_settings.go\",\"value\":37}",
+      "model_requests": 3,
+      "bash_calls": 2,
+      "find_calls": 0,
+      "tool_result_bytes": 92,
+      "input_tokens": 2410,
+      "cached_tokens": 0,
+      "output_tokens": 108,
+      "estimated_usd": 0.000295,
+      "commands": [
+        "bash: {\"command\":\"rg --files -g '*.go' | awk 'index($0, \\\"restore_settings\\\") {print}'\",\"description\":\"Find Go files named restore settings\",\"timeout_s\":10}",
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read restore settings Go file\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_79b4b3b8398944f78a46be37ea89bb22",
+          "text": "pkg06/restore_settings.go\n[exit 0, 0.0s]"
+        },
+        {
+          "call_id": "call_50a42b0341764dcba05e68550e60bc30",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "discover-and-read",
+      "arm": "bash-plus-find",
+      "repetition": 4,
+      "seconds": 5.115422916,
+      "correct": true,
+      "reply": "{\"path\":\"pkg06/restore_settings.go\",\"value\":37}",
+      "model_requests": 3,
+      "bash_calls": 1,
+      "find_calls": 1,
+      "tool_result_bytes": 130,
+      "input_tokens": 2605,
+      "cached_tokens": 0,
+      "output_tokens": 87,
+      "estimated_usd": 0.000304,
+      "commands": [
+        "find_files: {\"exclude_dirs\":[],\"extension\":\".go\",\"name\":\"restore_settings\",\"path\":\".\"}",
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read target Go settings source\",\"timeout_s\":10}"
+      ],
+      "find_executed": 1,
+      "tool_results": [
+        {
+          "call_id": "call_0267053dbe964ae6baa587d66f974571",
+          "text": "{\"paths\":[\"pkg06/restore_settings.go\"],\"complete\":true,\"internal_listings\":10}"
+        },
+        {
+          "call_id": "call_bd1efcbbf6c44fa7bae652804dc7ca86",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "discover-and-read",
+      "arm": "bash-only",
+      "repetition": 2,
+      "seconds": 6.552120208,
+      "correct": true,
+      "reply": "{\"path\":\"pkg06/restore_settings.go\",\"value\":37}",
+      "model_requests": 3,
+      "bash_calls": 2,
+      "find_calls": 0,
+      "tool_result_bytes": 94,
+      "input_tokens": 2398,
+      "cached_tokens": 0,
+      "output_tokens": 101,
+      "estimated_usd": 0.0002903,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*restore_settings*.go' -print\",\"description\":\"Find Go files matching restore settings\",\"timeout_s\":10}",
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read restore settings Go file\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_fdef84fca10b4f05b4067dc15bc57236",
+          "text": "./pkg06/restore_settings.go\n[exit 0, 0.0s]"
+        },
+        {
+          "call_id": "call_add24cb594b54d418125211dd027d441",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "discover-and-read",
+      "arm": "bash-plus-find",
+      "repetition": 2,
+      "seconds": 6.408197875,
+      "correct": true,
+      "reply": "{\"path\":\"pkg06/restore_settings.go\",\"value\":37}",
+      "model_requests": 3,
+      "bash_calls": 2,
+      "find_calls": 0,
+      "tool_result_bytes": 92,
+      "input_tokens": 2623,
+      "cached_tokens": 0,
+      "output_tokens": 100,
+      "estimated_usd": 0.0003123,
+      "commands": [
+        "bash: {\"command\":\"rg --files -g '*restore_settings*.go'\",\"description\":\"Find Go files matching requested basename\",\"timeout_s\":10000}",
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read requested restore settings Go file\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_4bf38825a5a74a4786ef29d8da9e4812",
+          "text": "pkg06/restore_settings.go\n[exit 0, 0.0s]"
+        },
+        {
+          "call_id": "call_406ab18c904b4b66b09ee5337481b21d",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "filename-inventory",
+      "arm": "bash-plus-find",
+      "repetition": 6,
+      "seconds": 5.2489215,
+      "correct": true,
+      "reply": "[\"pkg00/session0000.go\",\"pkg00/session0050.go\",\"pkg01/session0100.go\",\"pkg01/session0150.go\",\"pkg02/session0200.go\",\"pkg02/session0250.go\",\"pkg03/session0300.go\",\"pkg03/session0350.go\",\"pkg04/session0400.go\",\"pkg04/session0450.go\",\"pkg05/session0500.go\",\"pkg05/session0550.go\",\"pkg06/session0600.go\",\"pkg06/session0650.go\",\"pkg07/session0700.go\",\"pkg07/session0750.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 350,
+      "input_tokens": 1739,
+      "cached_tokens": 0,
+      "output_tokens": 192,
+      "estimated_usd": 0.0002699,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*.go' -not -path './generated/*' | awk -F/ '$NF ~ /session/ {sub(/^\\\\.\\\\//, \\\"\\\"); print}' | sort\",\"description\":\"Find and sort matching Go file paths\",\"timeout_s\":20}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_cdcde3692cff4828af1fca128ca0064e",
+          "text": "pkg00/session0000.go\npkg00/session0050.go\npkg01/session0100.go\npkg01/session0150.go\npkg02/session0200.go\npkg02/session0250.go\npkg03/session0300.go\npkg03/session0350.go\npkg04/session0400.go\npkg04/session0450.go\npkg05/session0500.go\npkg05/session0550.go\npkg06/session0600.go\npkg06/session0650.go\npkg07/session0700.go\npkg07/session0750.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "filename-inventory",
+      "arm": "bash-only",
+      "repetition": 6,
+      "seconds": 6.102830041,
+      "correct": true,
+      "reply": "[\"pkg00/session0000.go\",\"pkg00/session0050.go\",\"pkg01/session0100.go\",\"pkg01/session0150.go\",\"pkg02/session0200.go\",\"pkg02/session0250.go\",\"pkg03/session0300.go\",\"pkg03/session0350.go\",\"pkg04/session0400.go\",\"pkg04/session0450.go\",\"pkg05/session0500.go\",\"pkg05/session0550.go\",\"pkg06/session0600.go\",\"pkg06/session0650.go\",\"pkg07/session0700.go\",\"pkg07/session0750.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 350,
+      "input_tokens": 1588,
+      "cached_tokens": 0,
+      "output_tokens": 227,
+      "estimated_usd": 0.0002723,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*.go' | awk 'index($0, \\\"session\\\") \u0026\u0026 $0 !~ /(^|\\\\/)generated\\\\// {sub(/^\\\\.\\\\//, \\\"\\\"); print}' | sort\",\"description\":\"Find and sort matching Go paths\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_48cc2eb8b15b476e8b1bb5607c8452e2",
+          "text": "pkg00/session0000.go\npkg00/session0050.go\npkg01/session0100.go\npkg01/session0150.go\npkg02/session0200.go\npkg02/session0250.go\npkg03/session0300.go\npkg03/session0350.go\npkg04/session0400.go\npkg04/session0450.go\npkg05/session0500.go\npkg05/session0550.go\npkg06/session0600.go\npkg06/session0650.go\npkg07/session0700.go\npkg07/session0750.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "absent-filename",
+      "arm": "bash-plus-find",
+      "repetition": 2,
+      "seconds": 2.5749375839999997,
+      "correct": true,
+      "reply": "[]",
+      "model_requests": 2,
+      "bash_calls": 0,
+      "find_calls": 1,
+      "tool_result_bytes": 50,
+      "input_tokens": 1602,
+      "cached_tokens": 0,
+      "output_tokens": 40,
+      "estimated_usd": 0.0001802,
+      "commands": [
+        "find_files: {\"exclude_dirs\":[\"generated\"],\"extension\":\".go\",\"name\":\"reconnect_policy\",\"path\":\".\"}"
+      ],
+      "find_executed": 1,
+      "tool_results": [
+        {
+          "call_id": "call_a530560df69448db8f1e411e79321eff",
+          "text": "{\"paths\":[],\"complete\":true,\"internal_listings\":9}"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "absent-filename",
+      "arm": "bash-only",
+      "repetition": 2,
+      "seconds": 4.684531292,
+      "correct": true,
+      "reply": "[]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 14,
+      "input_tokens": 1476,
+      "cached_tokens": 0,
+      "output_tokens": 173,
+      "estimated_usd": 0.00023410000000000005,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*reconnect_policy*.go' -not -path './generated/*' | sed 's#^./##' | sort\",\"description\":\"Find matching Go files excluding generated directory\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_4eb00d6cf49d40d5a64fbd2105dee2a1",
+          "text": "[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "listing-limit-recovery",
+      "arm": "bash-plus-find",
+      "repetition": 1,
+      "seconds": 3.5936600419999998,
+      "correct": true,
+      "reply": "[\"wide/partition000.go\",\"wide/partition080.go\",\"wide/partition160.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 77,
+      "input_tokens": 1648,
+      "cached_tokens": 0,
+      "output_tokens": 93,
+      "estimated_usd": 0.0002113,
+      "commands": [
+        "bash: {\"command\":\"find wide -type f -name '*.go' -print | awk -F/ '$NF ~ /partition/ {sub(/^\\\\.\\\\//, \\\"\\\"); print}' | sort\",\"description\":\"Lists matching Go source paths in wide directory\",\"timeout_s\":20}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_5fbaa5f359c54992b521c30a492f2168",
+          "text": "wide/partition000.go\nwide/partition080.go\nwide/partition160.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "listing-limit-recovery",
+      "arm": "bash-only",
+      "repetition": 1,
+      "seconds": 5.205671333,
+      "correct": false,
+      "reply": "[\"partition000.go\",\"partition080.go\",\"partition160.go\"]",
+      "model_requests": 3,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 150,
+      "input_tokens": 2436,
+      "cached_tokens": 0,
+      "output_tokens": 137,
+      "estimated_usd": 0.00031210000000000005,
+      "commands": [
+        "bash: {\"command\":\"find wide -type f -name '*partition*.go' -print | sed 's#^wide/##' | sort\",\"description\":\"Find partition-named Go files under wide\",\"timeout_s\":100000}",
+        "bash: {\"command\":\"find wide -type f -name '*partition*.go' -print | sed 's#^wide/##' | sort\",\"description\":\"Find partition-named Go files under wide\",\"timeout_s\":86400}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_b85e2934ef9c48269e995946ec570fca",
+          "text": "bash: timeout_s must be between 1 and 86400 seconds, got 100000; the command was not run"
+        },
+        {
+          "call_id": "call_5e3c7ba4bda04a86a635845e1009329b",
+          "text": "partition000.go\npartition080.go\npartition160.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "filename-inventory",
+      "arm": "bash-only",
+      "repetition": 5,
+      "seconds": 5.505172125,
+      "correct": true,
+      "reply": "[\"pkg00/session0000.go\",\"pkg00/session0050.go\",\"pkg01/session0100.go\",\"pkg01/session0150.go\",\"pkg02/session0200.go\",\"pkg02/session0250.go\",\"pkg03/session0300.go\",\"pkg03/session0350.go\",\"pkg04/session0400.go\",\"pkg04/session0450.go\",\"pkg05/session0500.go\",\"pkg05/session0550.go\",\"pkg06/session0600.go\",\"pkg06/session0650.go\",\"pkg07/session0700.go\",\"pkg07/session0750.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 350,
+      "input_tokens": 1583,
+      "cached_tokens": 0,
+      "output_tokens": 190,
+      "estimated_usd": 0.00025330000000000003,
+      "commands": [
+        "bash: {\"command\":\"rg --files -g '*.go' -g '*session*' -g '!generated/**' | awk 'index($0, \\\".go\\\") \u0026\u0026 index($0, \\\"session\\\")' | sort\",\"description\":\"List sorted Go files containing session\",\"timeout_s\":10}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_ede95d92fdd246a3a5b6f9d70995ebf6",
+          "text": "pkg00/session0000.go\npkg00/session0050.go\npkg01/session0100.go\npkg01/session0150.go\npkg02/session0200.go\npkg02/session0250.go\npkg03/session0300.go\npkg03/session0350.go\npkg04/session0400.go\npkg04/session0450.go\npkg05/session0500.go\npkg05/session0550.go\npkg06/session0600.go\npkg06/session0650.go\npkg07/session0700.go\npkg07/session0750.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "filename-inventory",
+      "arm": "bash-plus-find",
+      "repetition": 5,
+      "seconds": 8.30574625,
+      "correct": true,
+      "reply": "[\"pkg00/session0000.go\",\"pkg00/session0050.go\",\"pkg01/session0100.go\",\"pkg01/session0150.go\",\"pkg02/session0200.go\",\"pkg02/session0250.go\",\"pkg03/session0300.go\",\"pkg03/session0350.go\",\"pkg04/session0400.go\",\"pkg04/session0450.go\",\"pkg05/session0500.go\",\"pkg05/session0550.go\",\"pkg06/session0600.go\",\"pkg06/session0650.go\",\"pkg07/session0700.go\",\"pkg07/session0750.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 382,
+      "input_tokens": 1747,
+      "cached_tokens": 0,
+      "output_tokens": 184,
+      "estimated_usd": 0.00026670000000000003,
+      "commands": [
+        "bash: {\"command\":\"find . -type f -name '*.go' -not -path './generated/*' | awk -F/ '$NF ~ /session/ {print}' | sort\",\"description\":\"List sorted Go files with session basenames\",\"timeout_s\":20}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_35243d3b978144e699de6e1a14b263ad",
+          "text": "./pkg00/session0000.go\n./pkg00/session0050.go\n./pkg01/session0100.go\n./pkg01/session0150.go\n./pkg02/session0200.go\n./pkg02/session0250.go\n./pkg03/session0300.go\n./pkg03/session0350.go\n./pkg04/session0400.go\n./pkg04/session0450.go\n./pkg05/session0500.go\n./pkg05/session0550.go\n./pkg06/session0600.go\n./pkg06/session0650.go\n./pkg07/session0700.go\n./pkg07/session0750.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "listing-limit-recovery",
+      "arm": "bash-only",
+      "repetition": 4,
+      "seconds": 4.030200083,
+      "correct": false,
+      "reply": "[\"partition000.go\",\"partition080.go\",\"partition160.go\"]",
+      "model_requests": 2,
+      "bash_calls": 1,
+      "find_calls": 0,
+      "tool_result_bytes": 80,
+      "input_tokens": 1528,
+      "cached_tokens": 0,
+      "output_tokens": 119,
+      "estimated_usd": 0.0002123,
+      "commands": [
+        "bash: {\"command\":\"find wide -type f -name '*.go' -print | awk 'index($0, \\\"partition\\\") { sub(/^wide\\\\//, \\\"\\\"); print }' | sort | python3 -c 'import json,sys; print(json.dumps([x.rstrip(\\\"\\\\n\\\") for x in sys.stdin], indent=2))'\",\"description\":\"Find and sort matching Go file paths\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_f9c413cde7c94175b1a39f9fd4a90195",
+          "text": "[\n  \"partition000.go\",\n  \"partition080.go\",\n  \"partition160.go\"\n]\n[exit 0, 0.1s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "listing-limit-recovery",
+      "arm": "bash-plus-find",
+      "repetition": 4,
+      "seconds": 5.734541458,
+      "correct": true,
+      "reply": "[\"wide/partition000.go\",\"wide/partition080.go\",\"wide/partition160.go\"]",
+      "model_requests": 3,
+      "bash_calls": 1,
+      "find_calls": 1,
+      "tool_result_bytes": 169,
+      "input_tokens": 2596,
+      "cached_tokens": 0,
+      "output_tokens": 101,
+      "estimated_usd": 0.0003101,
+      "commands": [
+        "find_files: {\"exclude_dirs\":[],\"extension\":\".go\",\"name\":\"partition\",\"path\":\"wide\"}",
+        "bash: {\"command\":\"find wide -type f -name '*partition*.go' -print | sort\",\"description\":\"Find and sort matching Go paths\",\"timeout_s\":30}"
+      ],
+      "find_executed": 1,
+      "tool_results": [
+        {
+          "call_id": "call_96cdfc9afb2d43b0829770471f36049f",
+          "text": "{\"paths\":[],\"complete\":false,\"stop_reason\":\"underlying_listing_limit\",\"internal_listings\":1}"
+        },
+        {
+          "call_id": "call_af68e47d46e94e9e9a0607c72d6d5b97",
+          "text": "wide/partition000.go\nwide/partition080.go\nwide/partition160.go\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    },
+    {
+      "task": "discover-and-read",
+      "arm": "bash-plus-find",
+      "repetition": 1,
+      "seconds": 4.507780167,
+      "correct": true,
+      "reply": "{\"path\":\"pkg06/restore_settings.go\",\"value\":37}",
+      "model_requests": 3,
+      "bash_calls": 1,
+      "find_calls": 1,
+      "tool_result_bytes": 130,
+      "input_tokens": 2605,
+      "cached_tokens": 0,
+      "output_tokens": 87,
+      "estimated_usd": 0.000304,
+      "commands": [
+        "find_files: {\"exclude_dirs\":[],\"extension\":\".go\",\"name\":\"restore_settings\",\"path\":\".\"}",
+        "bash: {\"command\":\"cat pkg06/restore_settings.go\",\"description\":\"Read restore settings Go source\",\"timeout_s\":10}"
+      ],
+      "find_executed": 1,
+      "tool_results": [
+        {
+          "call_id": "call_2a629053644e4eabb9e11e40eccd237e",
+          "text": "{\"paths\":[\"pkg06/restore_settings.go\"],\"complete\":true,\"internal_listings\":10}"
+        },
+        {
+          "call_id": "call_2001a9a8b7d84cd5bdc14b77409a7a69",
+          "text": "package fixture\nconst RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": true
+    },
+    {
+      "task": "discover-and-read",
+      "arm": "bash-only",
+      "repetition": 1,
+      "seconds": 8.845852375,
+      "correct": true,
+      "reply": "{\"path\":\"pkg06/restore_settings.go\",\"value\":37}",
+      "model_requests": 3,
+      "bash_calls": 2,
+      "find_calls": 0,
+      "tool_result_bytes": 96,
+      "input_tokens": 2402,
+      "cached_tokens": 0,
+      "output_tokens": 108,
+      "estimated_usd": 0.0002942,
+      "commands": [
+        "bash: {\"command\":\"rg --files -g '*restore_settings*.go'\",\"description\":\"Find matching Go source files\",\"timeout_s\":10000}",
+        "bash: {\"command\":\"rg -n -C 3 'RetryLimit' pkg06/restore_settings.go\",\"description\":\"Read RetryLimit constant definition\",\"timeout_s\":10000}"
+      ],
+      "find_executed": 0,
+      "tool_results": [
+        {
+          "call_id": "call_eab287d78dbb4d15a63235316caee270",
+          "text": "pkg06/restore_settings.go\n[exit 0, 0.0s]"
+        },
+        {
+          "call_id": "call_e4fba6969b3141a0b669a8f3e123dfb6",
+          "text": "1-package fixture\n2:const RetryLimit = 37\n[exit 0, 0.0s]"
+        }
+      ],
+      "workspace_unchanged": true,
+      "first_in_pair": false
+    }
+  ],
+  "schedule_seed": 20261222,
+  "started_at": "2026-12-22T04:16:55Z",
+  "suite": "confidence",
+  "task_timeout_s": 120
+}
