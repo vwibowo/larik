@@ -20,6 +20,7 @@ import (
 
 	"larik-rook/internal/catalog"
 	"larik-rook/internal/config"
+	"larik-rook/internal/theme"
 )
 
 type Options struct {
@@ -67,9 +68,9 @@ type actionMsg struct {
 }
 type progressMsg string
 
-var orange = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF8A2A")).Bold(true)
-var muted = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
-var warning = lipgloss.NewStyle().Foreground(lipgloss.Color("#E5C07B"))
+var accent = theme.Accent()
+var muted = theme.Muted()
+var warning = theme.Warning()
 
 // Model's entire draft is independent of the effective runtime configuration.
 type Model struct {
@@ -373,6 +374,7 @@ func (m *Model) fieldMenu(doc config.Document, f config.Field, after func()) {
 }
 func (m *Model) input(f config.Field, value any, done func(any), cancel func()) {
 	ti := textinput.New()
+	ti.SetStyles(theme.TextInputStyles())
 	ti.Placeholder = "e.g. " + f.Example
 	ti.CharLimit = 0
 	ti.SetWidth(max(10, m.width-6))
@@ -390,6 +392,7 @@ func (m *Model) input(f config.Field, value any, done func(any), cancel func()) 
 		ti.SetValue(s)
 	}
 	area := textarea.New()
+	area.SetStyles(theme.TextAreaStyles())
 	area.Placeholder = "e.g. " + f.Example
 	area.ShowLineNumbers = true
 	area.CharLimit = 0
@@ -819,7 +822,7 @@ func (m *Model) editKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 func (m *Model) View() tea.View {
 	if m.detailView != nil {
-		v := tea.NewView(orange.Render("Details · ↑↓/PgUp/PgDn · Esc back") + "\n" + m.detailView.View())
+		v := tea.NewView(accent.Render("Details · ↑↓/PgUp/PgDn · Esc back") + "\n" + m.detailView.View())
 		v.AltScreen = true
 		return v
 	}
@@ -831,7 +834,7 @@ func (m *Model) View() tea.View {
 		padY = 1
 	}
 	available := m.height - 2*padY
-	lines := []string{clip.Render(orange.Render(m.page.title))}
+	lines := []string{clip.Render(accent.Render(m.page.title))}
 	if available >= 18 {
 		lines = append(lines, clip.Render(muted.Render(filepath.Join(m.opt.Home, "config.json"))))
 	}
@@ -858,7 +861,7 @@ func (m *Model) View() tea.View {
 	footer := "↑↓ move · Enter choose · Esc back · Ctrl+F details"
 	if m.editor != nil {
 		e := m.editor
-		lines = append(lines, clip.Render(orange.Render(e.field.Label)))
+		lines = append(lines, clip.Render(accent.Render(e.field.Label)))
 		help := strings.Split(wrap.Render(e.field.Help), "\n")
 		n := max(0, min(len(help), (available-8)/3))
 		lines = append(lines, help[:n]...)
@@ -888,8 +891,8 @@ func (m *Model) View() tea.View {
 			prefix := "  "
 			label := r.label
 			if i == sel {
-				prefix = orange.Render("› ")
-				label = orange.Render(label)
+				prefix = accent.Render("› ")
+				label = accent.Render(label)
 			}
 			line := prefix + label
 			if r.detail != "" {

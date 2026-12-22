@@ -33,6 +33,7 @@ import (
 	"larik-rook/internal/setup"
 	"larik-rook/internal/snapshots"
 	"larik-rook/internal/telemetry"
+	"larik-rook/internal/theme"
 )
 
 // Options configures the UI.
@@ -127,12 +128,12 @@ type (
 )
 
 var (
-	dim     = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
-	accent  = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF8A2A")).Bold(true)
-	warnSty = lipgloss.NewStyle().Foreground(lipgloss.Color("#E5C07B"))
-	errSty  = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF4A4A"))
-	toolSt  = lipgloss.NewStyle().Foreground(lipgloss.Color("#7AA2F7"))
-	boxSty  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("240")).Padding(0, 1)
+	dim     = theme.Muted()
+	accent  = theme.Accent()
+	warnSty = theme.Warning()
+	errSty  = theme.Error()
+	toolSt  = theme.Tool()
+	boxSty  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
 )
 
 type kind int
@@ -237,7 +238,7 @@ func newModel(root context.Context, o Options) *model {
 	ta.SetVirtualCursor(true)
 	// Enter sends; a newline is shift+enter, alt+enter or ctrl+j.
 	ta.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("shift+enter", "alt+enter", "ctrl+j"))
-	st := ta.Styles()
+	st := theme.TextAreaStyles()
 	st.Focused.CursorLine = lipgloss.NewStyle() // no highlighted line behind the text
 	st.Focused.Prompt = accent
 	ta.SetStyles(st)
@@ -382,7 +383,7 @@ func (m *model) hook() {
 
 func (m *model) resize(w, h int) {
 	m.width, m.height = max(w, 1), max(h, 1)
-	if r, err := glamour.NewTermRenderer(glamour.WithStandardStyle("dark"),
+	if r, err := glamour.NewTermRenderer(glamour.WithStyles(theme.Markdown()),
 		glamour.WithWordWrap(max(1, min(m.width-2, 100)))); err == nil {
 		m.md = r
 	}

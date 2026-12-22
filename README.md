@@ -314,6 +314,26 @@ UI reflows, uses incremental string builders and bounded output tails, and pause
 It does not silently lower reasoning effort, switch models, enable lossy compaction, disable undo/sandboxing, or parallelize
 arbitrary shell commands. Model quality/latency presets and more aggressive context/storage policies require measured trials.
 
+## Terminal-native colors
+
+The chat TUI and configuration editor follow your terminal's palette by default. Larik uses the terminal's standard
+ANSI colors (not fixed RGB values): cyan for Plan, yellow for Build/warnings, blue for tools/context, green for restricted
+shell authority, magenta for reasoning effort, and red for errors/high context usage. Your terminal theme decides the
+actual shades, whether its background is light or dark. Normal text, borders, and backgrounds inherit terminal defaults;
+selections use reverse video rather than a fixed dark fill.
+
+Markdown headings, links, and inline code use the same palette. Fenced code blocks retain terminal-default text and
+background colors instead of imposing a separate dark syntax-highlighting theme. Set a nonempty **`NO_COLOR`** before
+launching to disable the theme's color choices:
+
+```sh
+NO_COLOR=1 larik-rook
+```
+
+No separate Larik theme setting is needed. Changes to a terminal's live ANSI palette can recolor existing output;
+whether switching your terminal theme does this immediately depends on the terminal emulator. If it does not, restart
+Larik after changing the terminal theme. Mode labels, warnings, and context percentages remain readable without color.
+
 ## Plan and Build modes
 
 **Build** is the default: the model can implement changes and run commands under your existing sandbox, environment,
@@ -329,8 +349,8 @@ larik-rook --mode build                   # normal implementation mode
 
 In the TUI, press **Shift+Tab** (or **F4**) to toggle modes, or use **`/plan`** / **`/build`** between tasks.
 The shortcut preserves your draft, does not switch during a running task, and leaves dialogs/inspectors in control of
-their keys. The current mode is shown as a colored footer badge and in `/status`. Context usage turns amber at 70%
-and red at 90%; authority labels remain visible even without color.
+their keys. The current mode is shown as a colored footer badge and in `/status`. Context usage uses terminal yellow at 70%
+and terminal red at 90%; authority labels remain visible even without color.
 Switching preserves the conversation, so Build can implement the plan. Plan never automatically transitions to Build.
 The manual `!command` shortcut is also disabled in Plan; switch to Build first.
 

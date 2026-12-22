@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"larik-rook/internal/theme"
 )
 
 const maxMessageCopyBytes = 1 << 20
@@ -338,7 +339,7 @@ func (m *model) selectedMessagesView() string {
 		return view
 	}
 	lines := strings.Split(view, "\n")
-	highlight := lipgloss.NewStyle().Background(lipgloss.Color("#253447"))
+	highlight := theme.Selection()
 	for i := range lines {
 		row := m.vp.YOffset() + i
 		if row >= top && row < top+h && strings.TrimSpace(ansi.Strip(lines[i])) != "" {

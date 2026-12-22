@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"larik-rook/internal/config"
+	"larik-rook/internal/theme"
 )
 
 // statusText prevents terminal controls and multiline values from escaping a status field.
@@ -242,21 +243,21 @@ func fitStatusStyled(width int, segments []statusSegment, styleFor func(statusSe
 func (m *model) statusSegmentStyle(s statusSegment) lipgloss.Style {
 	switch {
 	case s.priority == 99: // provider/model
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#CDD6F4")).Bold(true)
+		return theme.Default().Bold(true)
 	case strings.HasPrefix(s.full, "PLAN ["):
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#89DCEB")).Background(lipgloss.Color("#16343D")).Bold(true)
+		return theme.Plan()
 	case strings.HasPrefix(s.full, "BUILD ["):
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#FFB86C")).Background(lipgloss.Color("#3B281C")).Bold(true)
+		return theme.Build()
 	case strings.HasPrefix(s.full, "ctx "):
 		return m.contextStatusStyle()
 	case s.full == "shell disabled" || s.full == "shell project" || s.full == "shell project+":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#A6D6A8"))
+		return theme.Success()
 	case strings.Contains(s.full, "unrestricted") || strings.Contains(s.full, "unconfined"):
 		return warnSty
 	case strings.HasPrefix(s.full, "effort "):
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#B4A6E8"))
+		return theme.Reasoning()
 	case strings.Contains(s.full, "$"):
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#A6ADC8"))
+		return theme.Default()
 	case strings.HasPrefix(s.full, "Ctrl+O"):
 		return toolSt
 	default:
@@ -272,11 +273,11 @@ func (m *model) contextStatusStyle() lipgloss.Style {
 	used := float64(m.meta.LastContext) / float64(*cfg.ContextWindow)
 	switch {
 	case used >= .9:
-		return errSty.Bold(true)
+		return theme.Error().Bold(true)
 	case used >= .7:
-		return warnSty
+		return theme.Warning()
 	default:
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#89B4FA"))
+		return theme.Tool()
 	}
 }
 

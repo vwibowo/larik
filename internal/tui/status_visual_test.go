@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"larik-rook/internal/theme"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 )
 
 func TestContextStatusSeverityPalette(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
 	m, _, _ := newTestModel(t)
 	window := 1000
 	m.ag.Cfg.ContextWindow = &window
@@ -17,7 +19,7 @@ func TestContextStatusSeverityPalette(t *testing.T) {
 		used  int
 		color string
 	}{
-		{1, "#89B4FA"}, {699, "#89B4FA"}, {700, "#E5C07B"}, {899, "#E5C07B"}, {900, "#FF4A4A"}, {1200, "#FF4A4A"},
+		{1, "4"}, {699, "4"}, {700, "3"}, {899, "3"}, {900, "1"}, {1200, "1"},
 	} {
 		m.meta.LastContext = tc.used
 		if got := m.contextStatusStyle().GetForeground(); !reflect.DeepEqual(got, lipgloss.Color(tc.color)) {
@@ -31,6 +33,7 @@ func TestContextStatusSeverityPalette(t *testing.T) {
 }
 
 func TestStatusModeBadgeAndNarrowWidths(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
 	m, _, _ := newTestModel(t)
 	m.opt.Title = "openai/gpt-6.1-sol"
 	window := 1100000
@@ -56,7 +59,17 @@ func TestStatusModeBadgeAndNarrowWidths(t *testing.T) {
 	}
 	plan := m.statusSegmentStyle(statusSegment{full: "PLAN [Shift+Tab]"})
 	build := m.statusSegmentStyle(statusSegment{full: "BUILD [Shift+Tab]"})
-	if reflect.DeepEqual(plan.GetBackground(), build.GetBackground()) {
-		t.Fatal("mode badges must be visually distinct")
+	if reflect.DeepEqual(plan.GetForeground(), build.GetForeground()) {
+		t.Fatal("mode badges must use distinct terminal palette entries")
+	}
+}
+
+func TestStatusBadgesDoNotForceBackgrounds(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	for _, label := range []string{"PLAN [Shift+Tab]", "BUILD [Shift+Tab]"} {
+		style := m.statusSegmentStyle(statusSegment{full: label})
+		if !reflect.DeepEqual(style.GetBackground(), theme.Default().GetBackground()) {
+			t.Fatal("badge forces a background")
+		}
 	}
 }
