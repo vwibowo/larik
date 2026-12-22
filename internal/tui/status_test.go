@@ -417,3 +417,15 @@ func TestStatusFooterRookPolicy(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestStatusShowsSavedAgentModelAfterResume(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.resize(200, 24)
+	m.opt.Title = "claude-code/opus"
+	m.runtime = provider.RuntimeInfo{Delegated: true, Permission: "ask"}
+	m.ag.Sess.Meta.AgentModel = "claude-opus-x"
+	m.captureStatus() // the provider has not reported yet in this run
+	if got := plainStatus(m.meter()); !strings.Contains(got, "claude-code/opus (claude-opus-x)") {
+		t.Fatal(got)
+	}
+}

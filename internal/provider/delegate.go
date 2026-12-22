@@ -117,3 +117,7 @@ type ModelSwitcher interface {
 	ModelList(ctx context.Context) (models []ModelChoice, current string, err error)
 	UseModel(ctx context.Context, id string) error
 }
+
+// CallContextReporter is implemented by delegating providers that report each turn's last-call prompt size in
+// Usage.Context. A session's context saved without that measurement is their summed input, not the context.
+type CallContextReporter interface{ ReportsCallContext() bool }

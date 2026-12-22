@@ -91,7 +91,25 @@ type Agent struct {
 // New builds an agent with the bash tool.
 func New(cfg config.Config, p provider.Provider, s *session.Session, prompt string) *Agent {
 	n, d, params := BashSpec("you")
-	return &Agent{Cfg: cfg, Prov: p, Sess: s, Prompt: prompt, tool: provider.Tool{Name: n, Description: d, Parameters: params}}
+	a := &Agent{Cfg: cfg, Prov: p, Sess: s, Prompt: prompt, tool: provider.Tool{Name: n, Description: d, Parameters: params}}
+	a.restoreLearned()
+	return a
+}
+
+// restoreLearned brings back what a delegated agent reported in an earlier run of the session, so a resumed
+// session shows its window before the first new turn, and drops a context figure saved before it was measured per
+// call (the turn's summed input: millions of tokens after a few tool-heavy turns). Callers hold a.mu or own a.
+func (a *Agent) restoreLearned() {
+	if !a.delegating() || a.Sess == nil {
+		return
+	}
+	m := &a.Sess.Meta
+	if r, ok := a.Prov.(provider.CallContextReporter); ok && r.ReportsCallContext() && m.ContextMeasure != "last_call" && m.LastContext > 0 {
+		m.LastContext, m.ContextSource = 0, ""
+	}
+	if w := m.ContextWindow; w > 0 && (a.Cfg.ContextWindow == nil || a.windowLearned) {
+		a.Cfg.ContextWindow, a.windowLearned = &w, true
+	}
 }
 
 // delegating reports whether the provider runs its own agent loop and tools (an ACP agent such as agy).
@@ -178,6 +196,7 @@ func (a *Agent) Switch(p provider.Provider, prices *Prices, window *int) {
 	a.mu.Lock()
 	a.Prov, a.Prices, a.Cfg.ContextWindow = p, prices, window
 	a.windowLearned = false
+	a.Sess.Meta.ContextWindow, a.Sess.Meta.AgentModel = 0, "" // reported for the model before the switch
 	a.mu.Unlock()
 }
 
@@ -300,6 +319,10 @@ func (a *Agent) Rebind(s *session.Session, prompt string, snap Snapshotter) {
 	a.mu.Lock()
 	a.Sess, a.Prompt, a.Snap, a.pending, a.pendingNotes, a.notes = s, prompt, snap, nil, nil, nil
 	a.failedCompactSize, a.failedCompactTurn = 0, 0
+	if a.windowLearned { // the previous session's agent-reported window is not this session's
+		a.Cfg.ContextWindow, a.windowLearned = nil, false
+	}
+	a.restoreLearned()
 	a.mu.Unlock()
 }
 
@@ -429,6 +452,7 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 		}
 		a.flushNotes()
 		a.learnWindow()
+		a.learnAgent()
 		if a.Cfg.StatusLine {
 			if !a.delegating() { // the meter line is for the model; a delegated agent has no use for it
 				a.Sess.Items = append(a.Sess.Items, a.Prov.User(a.StatusLine()))
@@ -537,6 +561,19 @@ func (a *Agent) learnWindow() {
 	}
 }
 
+// learnAgent records what a delegated agent reported this turn in the session, for a later resume.
+func (a *Agent) learnAgent() {
+	if !a.delegating() {
+		return
+	}
+	if w, ok := a.Prov.(interface{ ContextWindow() int }); ok && w.ContextWindow() > 0 {
+		a.Sess.Meta.ContextWindow = w.ContextWindow()
+	}
+	if m := provider.ReportedModel(a.Prov); m != "" {
+		a.Sess.Meta.AgentModel = m
+	}
+}
+
 func (a *Agent) account(u provider.Usage) {
 	m := &a.Sess.Meta
 	m.InputTokens += u.Input
@@ -544,7 +581,7 @@ func (a *Agent) account(u provider.Usage) {
 	m.OutputTokens += u.Output
 	m.LastContext = u.Input
 	if u.Context > 0 { // a delegated turn's Input sums several calls; Context is the last one's prompt
-		m.LastContext = u.Context
+		m.LastContext, m.ContextMeasure = u.Context, "last_call"
 	}
 	m.ContextSource, m.ContextTurn = "reported", m.Turn
 	if m.LastContext <= 0 {

@@ -80,6 +80,9 @@ func (p *ClaudeCode) BindSession(dir string) {
 // ContextWindow is the model's context size once Claude Code has said (0 before).
 func (p *ClaudeCode) ContextWindow() int { return int(p.window.Load()) }
 
+// ReportsCallContext: Usage.Context is the last top-level call's prompt size.
+func (p *ClaudeCode) ReportsCallContext() bool { return true }
+
 // ReportedModel is the model Claude Code says it is using ("" before it has said); safe from any goroutine.
 func (p *ClaudeCode) ReportedModel() string { s, _ := p.current.Load().(string); return s }
 

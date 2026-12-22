@@ -21,13 +21,20 @@ import (
 
 // Meta is the running meter.
 type Meta struct {
-	Turn             int       `json:"turn"`
-	InputTokens      int       `json:"input_tokens"`
-	CachedTokens     int       `json:"cached_tokens"`
-	OutputTokens     int       `json:"output_tokens"`
-	LastContext      int       `json:"last_context_tokens"`
-	ContextSource    string    `json:"context_source,omitempty"` // reported | estimated; empty: unknown legacy provenance
-	ContextTurn      int       `json:"context_turn,omitempty"`
+	Turn          int    `json:"turn"`
+	InputTokens   int    `json:"input_tokens"`
+	CachedTokens  int    `json:"cached_tokens"`
+	OutputTokens  int    `json:"output_tokens"`
+	LastContext   int    `json:"last_context_tokens"`
+	ContextSource string `json:"context_source,omitempty"` // reported | estimated; empty: unknown legacy provenance
+	ContextTurn   int    `json:"context_turn,omitempty"`
+	// ContextMeasure is "last_call" once LastContext is a delegated agent's last-call prompt size. Sessions saved
+	// before that have the turn's summed input there instead, which overstates the context.
+	ContextMeasure string `json:"context_measure,omitempty"`
+	// ContextWindow is the window a delegated agent last reported, so a resumed session shows it before a new turn.
+	ContextWindow int `json:"context_window,omitempty"`
+	// AgentModel is the model a delegated agent last said it was using (its alias may name another later).
+	AgentModel       string    `json:"agent_model,omitempty"`
 	CostSource       string    `json:"cost_source,omitempty"` // estimated | reported | mixed; empty: unknown
 	CostUSD          float64   `json:"cost_usd"`
 	CostKnown        bool      `json:"cost_known"`

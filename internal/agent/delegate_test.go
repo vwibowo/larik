@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"larik-rook/internal/config"
 	"larik-rook/internal/provider"
+	"larik-rook/internal/session"
 )
 
 // delegate is a provider that runs its own loop, like an ACP agent.
@@ -183,4 +185,83 @@ func TestDelegatedWindowFollowsReportsAndContextIsTheLastCall(t *testing.T) {
 	if *a.Cfg.ContextWindow != 1234 {
 		t.Fatalf("a configured window was replaced: %d", *a.Cfg.ContextWindow)
 	}
+}
+
+// callDelegate reports per-call context and its model, as Claude Code does.
+type callDelegate struct {
+	*delegate
+	model string
+}
+
+func (c *callDelegate) ReportsCallContext() bool { return true }
+func (c *callDelegate) ReportedModel() string    { return c.model }
+
+// A resumed session shows the agent's window and model before a new turn, and a context figure saved before it
+// was measured per call (the turn's summed input) is dropped rather than shown as millions of tokens.
+func TestResumedDelegatedSessionRestoresWindowAndDropsSummedContext(t *testing.T) {
+	d := &callDelegate{delegate: &delegate{fake: fake{script: []*provider.Response{
+		{Reply: "a", Usage: provider.Usage{Input: 900, Output: 2, Context: 120}}}}, window: 4096}, model: "claude-x"}
+	a, _ := newAgent(t, d)
+	a.Cfg.ContextWindow = nil
+	if _, err := a.Submit(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	dir := a.Sess.Dir
+	a.Sess.Unlock()
+
+	reopen := func(cfgWindow *int) *Agent {
+		s, err := session.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := config.Default()
+		cfg.ContextWindow = cfgWindow
+		return New(cfg, &callDelegate{delegate: &delegate{}}, s, "p")
+	}
+	b := reopen(nil)
+	m := b.Sess.Meta
+	if b.Cfg.ContextWindow == nil || *b.Cfg.ContextWindow != 4096 || m.AgentModel != "claude-x" || m.LastContext != 120 || m.ContextMeasure != "last_call" {
+		t.Fatalf("window %v meta %+v", b.Cfg.ContextWindow, m)
+	}
+	set := 777
+	if c := reopen(&set); *c.Cfg.ContextWindow != 777 {
+		t.Fatalf("a configured window is kept: %d", *c.Cfg.ContextWindow)
+	}
+
+	// A session saved by an older build: LastContext is the summed input.
+	legacy, err := session.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.Meta.LastContext, legacy.Meta.ContextSource = 2_900_000, "reported"
+	if err := legacy.Save(); err != nil {
+		t.Fatal(err)
+	}
+	// Moving to it drops the window learned for the other session, and its summed context.
+	b.Rebind(legacy, "p", nil)
+	if b.Cfg.ContextWindow != nil || legacy.Meta.LastContext != 0 || legacy.Meta.ContextSource != "" {
+		t.Fatalf("window %v meta %+v", b.Cfg.ContextWindow, legacy.Meta)
+	}
+	// A native provider's context is per call already: nothing is dropped.
+	native, _ := session.Open(t.TempDir())
+	native.Meta.LastContext = 50_000
+	if n := New(config.Default(), &fake{}, native, "p"); n.Sess.Meta.LastContext != 50_000 {
+		t.Fatal(n.Sess.Meta.LastContext)
+	}
+
+	// After a model switch, what was reported for the old model is not kept for a resume.
+	b.Rebind(mustOpen(t, dir), "p", nil)
+	b.Switch(d, nil, nil)
+	if b.Sess.Meta.ContextWindow != 0 || b.Sess.Meta.AgentModel != "" {
+		t.Fatalf("%+v", b.Sess.Meta)
+	}
+}
+
+func mustOpen(t *testing.T, dir string) *session.Session {
+	t.Helper()
+	s, err := session.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

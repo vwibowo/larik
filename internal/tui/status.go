@@ -38,6 +38,9 @@ func (m *model) captureStatus() {
 	m.statusInfo, m.statusDir = m.ag.Sess.Info, m.ag.Sess.Dir
 	if m.runtime.Delegated {
 		m.runtime.Reported = provider.ReportedModel(m.ag.Prov)
+		if m.runtime.Reported == "" { // resumed: what the agent said last time, until it says again
+			m.runtime.Reported = m.ag.Sess.Meta.AgentModel
+		}
 	}
 }
 
