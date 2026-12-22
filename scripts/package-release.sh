@@ -38,8 +38,6 @@ mkdir -p "$stage/artifacts" "$stage/bin"
 
 printf 'release: testing %s\n' "$version"
 go test ./...
-printf 'release: checking website links\n'
-(cd website && go run . -out "$stage/site")
 printf 'release: checking third-party notices\n'
 scripts/gen-notices.sh "$stage/THIRD_PARTY_NOTICES.txt" >/dev/null
 cmp -s "$stage/THIRD_PARTY_NOTICES.txt" THIRD_PARTY_NOTICES.txt ||
@@ -57,7 +55,6 @@ for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; d
     extension=zip
   fi
   archive="larik_${os}_${arch}.${extension}"
-  grep -Fq "\"file\": \"$archive\"" website/site.json || die "$archive is missing from website/site.json"
   printf 'release: building %s\n' "$target"
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
     go build -trimpath -ldflags "-s -w -X main.version=$binary_version" \

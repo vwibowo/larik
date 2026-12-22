@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"larik/internal/config"
 	"larik/internal/desktop"
+	"larik/internal/larikdir"
 )
 
 func runDesktop(args []string) error {
@@ -111,7 +111,7 @@ func runDesktop(args []string) error {
 	if *foreground {
 		return desktop.Run()
 	}
-	logDir := filepath.Join(config.DataDir(), "logs")
+	logDir := filepath.Join(larikdir.Data(), "logs")
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return err
 	}

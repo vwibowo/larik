@@ -3,8 +3,6 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/vwibowo/larik/main/scripts/get-larik.sh | sh
 #
-# The website serves this same file as /install.sh.
-#
 #   LARIK_VERSION      release tag such as v0.4.0 (default: latest)
 #   LARIK_INSTALL_DIR  where to put the binary (default: ~/.local/bin)
 #   LARIK_REPO         owner/name holding the releases (default: vwibowo/larik)
