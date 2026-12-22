@@ -17,6 +17,7 @@ read-only inspection (no todo tool). Native API sessions can opt into bounded, r
 go build -o bin/larik-rook ./cmd/larik-rook
 larik-rook config                # configure everything, even before signing in
 larik-rook login                 # Sign in with ChatGPT (plan usage); or: login key OPENAI_API_KEY
+larik-rook logout                # sign out of a provider
 larik-rook                       # interactive (Bubble Tea)
 larik-rook -c                    # continue the newest session in this folder
 larik-rook -p "fix the test"     # headless: activity on stderr, final reply on stdout
@@ -49,8 +50,10 @@ openai/gpt-… · eff high · shell proj · ctx 42% · est $0.12 · +
 
 - `shell project` describes the opt-in macOS sandbox for **model shell commands**, not the entire application.
   `project+` indicates configured write/read/socket exceptions. `shell unrestricted` (compact: `shell OFF`) means this
-  sandbox is off; `agent unconfined` means a delegated agent runs its own tools outside it. Your `!commands` always run
-  outside the model-shell sandbox and are identified separately while running.
+  sandbox is off; `agent unconfined` means a delegated agent runs its own tools outside it. `agent bash sandboxed` means
+  Claude Code under the default `rook` policy with the sandbox on: its Bash runs in Claude Code's own sandbox and its
+  other tools are not confined (see [Claude Code CLI](#claude-code-cli)). Your `!commands` always run outside the
+  model-shell sandbox and are identified separately while running.
 - `net all/local/none` describes sandboxed commands only, not model API traffic. Environment filtering is independent.
 - Effort is the requested adapter setting, including recognized request overrides, not a guarantee of remote support.
   Generic effort is omitted for Messages/delegated routes that do not use that setting.
@@ -145,7 +148,10 @@ printed. ↑↓ choose, Tab completes, Enter accepts, Esc closes.
 Commands: `/clear` (new chat; keep provider/model and previous sessions), `/tools` (tool chains and retained command/output details; also **Ctrl+O**), `/status` (read-only runtime details), `/config` (settings, wizards, credentials and trust), `/model [provider/model]` (a picker; same API type only), `/provider [name]` (a picker of every provider, agents
 first; it starts a **new session** on the one you choose, because a transcript cannot move between providers; `/resume`
 goes back), `/resume [N]` (a picker), `/fork`, `/undo`,
-`/trust`, `/help`, `/quit`. Ctrl+C interrupts a turn. Typing while the model works queues a message for its next call.
+`/sandbox [on|off|network all|local|none]`, `/env [inherit|filter|clean]`, `/approvals [match|ask|allow|deny]`
+(agents only; see [Claude Code CLI](#claude-code-cli)), `/reload` (restart on the same session, applying saved settings),
+`/skills`, `/trust`, `/help`, `/quit`. `/sandbox`, `/env` and `/approvals` with no argument show the running and saved
+values; with one they save to `config.json`, and the change applies after `/reload` or a restart. Ctrl+C interrupts a turn. Typing while the model works queues a message for its next call.
 
 `~/.larik-rook/AGENTS.md` is always read. A project's `AGENTS.md` is repository content, so it loads only from a
 folder you trusted with `trust` or `/trust`; trusting a folder does not trust its parents or subfolders.
@@ -386,7 +392,7 @@ as `"sandbx"`, which would otherwise leave the protection you meant to turn on s
   "bash_timeout_s": 120, "tool_output_max_chars": 40000, "max_turns": 1000, "max_cost_usd": null,
   "compaction": {"enabled": false, "threshold_tokens": null, "reserve_tokens": 16384, "keep_recent_tokens": 20000},
   "mcp_servers": {
-    "files": {"command": "npx", "args": ["-y", "some-mcp-server"], "env": {"TOKEN": "${MY_TOKEN}"}},
+    "files": {"command": "npx", "args": ["-y", "some-mcp-server"], "env": {"TOKEN": "${MY_TOKEN}"}, "cwd": "~/Code/my-project"},
     "docs":  {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ${DOCS_TOKEN}"}}
   }
 }
@@ -408,6 +414,8 @@ as `"sandbx"`, which would otherwise leave the protection you meant to turn on s
   model to read with bash. No model call is needed for that.
   `enabled: true` also compacts at the threshold. The full earlier conversation is archived under `outputs/`.
 - **MCP servers** are only read from your own config, never from a repository. HTTP redirects are not followed.
+  A local server (`command`) takes `args`, `env` and `cwd`, its working folder (`~` is expanded); a remote one (`url`)
+  takes `headers` only.
 
 ## Limiting what the model can do (opt-in)
 
@@ -421,7 +429,8 @@ do not trust, use a VM or container.
 "bash_env": {"mode": "filter", "allow": [], "deny": []}
 ```
 
-- `sandbox.mode: "project"` runs the model's commands under Seatbelt (`sandbox-exec`). Writes are allowed only in the working
+- `sandbox.mode` is `"off"` (the default) or `"project"`; these are the only two values. `/config` and `/sandbox` show them
+  as Off / On. `"project"` runs the model's commands under Seatbelt (`sandbox-exec`). Writes are allowed only in the working
   folder, the session folder, temp folders, tool caches (`~/Library/Caches`, `~/.cache`, `~/.npm`, `~/go/pkg`, `~/.cargo`)
   and anything in `write`. `~/.larik-rook` itself is not writable, so the model cannot edit `config.json` or trust a folder.
   Reads are refused for `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.config/gh`, keychains, browser profiles, shell history
@@ -429,8 +438,10 @@ do not trust, use a VM or container.
   (ssh-agent, the Docker socket) except `allow_sockets`. `network` is `all`, `local` (this machine only) or `none`; it
   does not affect the model API calls, which the harness makes. A bad value, a mistyped key, or `project` off macOS, stops
   larik-rook from starting rather than running unconfined. The model is told the limits in its first message.
-- `sandbox.allow_agents: true` lets the agents agy and Claude Code be used while these limits are on. They run their
-  own tools, which neither setting can confine; without this key, picking one (`--provider`, `/provider`) is refused.
+- `sandbox.allow_agents: true` lets agy, other ACP agents, and Claude Code with a `claude.permission` other than `rook`
+  be used while these limits are on. They run their own tools, which neither setting can confine; without this key,
+  picking one (`--provider`, `/provider`) is refused. Claude Code under the default `rook` policy does not need it when
+  `sandbox.mode` is `"project"`: it runs its Bash in its own sandbox (see [Claude Code CLI](#claude-code-cli)).
 - `bash_env.mode`: `inherit` (default), `filter` (drop names that look like credentials: `*KEY*`, `*TOKEN*`, `*SECRET*`,
   `*PASSWORD*`, `*AUTH*`, `AWS_*`, `OPENAI_*`, ...; `allow` exempts, `deny` adds) or `clean` (pass only PATH, HOME, locale and
   common toolchain variables, plus `allow`).
@@ -468,7 +479,7 @@ Start it with `larik-rook --provider agy`, or from inside larik-rook with `/prov
 - **The sandbox does not apply.** It confines larik-rook's own `bash` tool, not an agent's tools. larik-rook refuses to
   start an agent while the sandbox or `bash_env` is on, rather than pretend, unless you accept that with
   `"sandbox": {"allow_agents": true}`; the limits then stay on for model providers, the agent runs unconfined, and you
-  are told so (the `<sandbox>` note is not sent to it).
+  are told so (the `<sandbox>` note is not sent to it). Claude Code is the exception: see its section.
 - **`bash_env` does apply, to the agent's environment.** With `filter` or `clean`, the agent process starts with the
   environment `bash_env` makes, so neither it nor the tools it runs inherit your other secrets. Its own sign-in variables
   are kept (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` for Claude Code; `GEMINI_API_KEY`,
@@ -491,11 +502,26 @@ its text, shows the tools it runs, and answers its permission requests. Claude C
 does (your subscription or key); larik-rook asks for none.
 
 ```json
-{"provider": "claude-code", "model": "sonnet", "claude": {"permission": "ask", "args": ["--add-dir", "../shared"]}}
+{"provider": "claude-code", "model": "sonnet", "claude": {"permission": "rook", "args": ["--add-dir", "../shared"]}}
 ```
 
 `model` is optional (an alias such as `opus`, `sonnet`, `haiku`, or a full id); `/model` lists the aliases and switches the
 running process. `claude` has `command` (default `claude`), `args` (extra arguments for it), `env` and `permission`.
+
+**`claude.permission`** decides how Claude Code's permission requests are answered. `/approvals` changes it from the chat,
+where `rook` is shown as `match`:
+
+| Value | What happens | Status bar |
+|---|---|---|
+| `rook` (default) | Follows `sandbox.mode`, like larik-rook's own shell. **Off:** every request is approved. **`project`:** Claude Code's Bash runs in Claude Code's own sandbox, built from yours (`write`, `allow_read`, `deny_read`, `allow_sockets`, `network`), and sandboxed commands run without asking. Edits in the project are accepted (`--permission-mode acceptEdits`, unless `args` sets a mode), and anything else comes to you as a request. `sandbox.allow_agents` is not needed. | `agent unconfined` when off, `agent bash sandboxed` when on |
+| `ask` | Every request comes to you; with `-p` nobody can answer, so they are denied. | `agent unconfined` |
+| `allow` | Every request is approved, with your full permissions. | `agent unconfined` |
+| `deny` | Every request is refused. | `agent unconfined` |
+
+Even under `rook` with the sandbox on, only Claude Code's Bash is confined. Its file tools and MCP servers are not, so
+`agent bash sandboxed` is a weaker guarantee than `shell project`. larik-rook refuses to start Claude Code while the
+sandbox or `bash_env` is on unless `sandbox.allow_agents` is true. The one exception is `rook` with `sandbox.mode:
+"project"`.
 
 It is the same kind of mode as agy: **the agent runs its own loop and tools**, so the points in the agy section apply here
 too (what you keep, what does not apply, how permissions work, `-p` denies by default). What differs:

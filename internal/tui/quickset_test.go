@@ -69,6 +69,40 @@ func TestSandboxCommandSavesAndMarksRestart(t *testing.T) {
 	}
 }
 
+// Saving one setting must keep every other saved override, the sandbox above all: losing sandbox.mode would quietly
+// turn the sandbox off at the next start. Seeded with a real config.json shape, not an empty one.
+func TestQuickCommandsKeepOtherSettings(t *testing.T) {
+	m, home := quickModel(t)
+	seed := `{"bash_timeout_s": 300, "compaction": {"enabled": true}, "context_window": null, "max_output_tokens": null,
+  "reasoning_effort": "medium", "sandbox": {"mode": "project", "network": "all", "write": ["/tmp/x"]},
+  "subagents": {"enabled": true, "max_parallel": 4}}`
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.opt.APIType, m.opt.Title = "claude-code", "claude-code/opus"
+	for _, c := range []string{"/env filter", "/env inherit", "/sandbox network local", "/sandbox network all",
+		"/approvals ask", "/approvals match", "/sandbox on"} {
+		m.command(c)
+		// ask with the sandbox on would leave Claude Code unable to start, so it is refused; the file must not change.
+		if b := lastBlock(m); (b.k == kError) != (c == "/approvals ask") {
+			t.Fatalf("%s: %s", c, b.text)
+		}
+		d := saved(t, home)
+		for path, want := range map[string]any{"sandbox.mode": "project", "reasoning_effort": "medium",
+			"compaction.enabled": true, "subagents.enabled": true} {
+			if v, _ := d.Get(path); !config.Equal(v, want) {
+				t.Fatalf("after %s: %s = %v, want %v", c, path, v, want)
+			}
+		}
+		if v, _ := d.Get("sandbox.write"); len(v.([]any)) != 1 {
+			t.Fatalf("after %s: sandbox.write = %v", c, v)
+		}
+	}
+	if v, ok := saved(t, home).Get("bash_env"); ok {
+		t.Fatalf("a default must not be kept as an override: bash_env = %v", v)
+	}
+}
+
 func TestQuickCommandsRejectBadWords(t *testing.T) {
 	m, home := quickModel(t)
 	for _, c := range []string{"/sandbox maybe", "/sandbox network wifi", "/env paranoid", "/sandbox on off"} {
