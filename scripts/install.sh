@@ -7,7 +7,7 @@ die() {
   exit 1
 }
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 prefix=${PREFIX:-/usr/local}
 bindir=${BINDIR:-$prefix/bin}
 
