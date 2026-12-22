@@ -79,7 +79,7 @@ func init() {
 		sec := a.label
 		Fields = append(Fields,
 			Field{Path: a.prefix + ".command", Section: sec, Label: "Executable", Help: "Program to run (no shell expansion). Default: " + a.command + ". Does not start it while editing.", Example: a.command, Kind: "text", Effect: Restart},
-			Field{Path: a.prefix + ".args", Section: sec, Label: "Arguments", Help: "One argument per row; spaces inside an argument are preserved. ACP uses [acp] when its command is unset; Claude gets extra arguments.", Example: a.args, Kind: "list", Effect: Restart},
+			Field{Path: a.prefix + ".args", Section: sec, Label: "Arguments", Help: "One argument per row; spaces inside an argument are preserved. provider \"agy\" uses [acp] when args are omitted; Claude gets extra arguments.", Example: a.args, Kind: "list", Effect: Restart},
 			Field{Path: a.prefix + ".env", Section: sec, Label: "Agent environment", Help: "Literal key/value overrides, not MCP ${VAR} expansion. Secret values stay masked.", Example: "TOOL_MODE", Kind: "envmap", Sensitive: true, Effect: Restart},
 			permissionField(a.prefix, sec))
 	}

@@ -231,6 +231,13 @@ func (c *Client) read(out io.Reader) {
 			}
 		}
 	}
+	if err := sc.Err(); err != nil {
+		c.mu.Lock()
+		if c.stderr.Len() == 0 {
+			fmt.Fprintf(&c.stderr, "stdout scan error: %v", err)
+		}
+		c.mu.Unlock()
+	}
 }
 
 func decodeUpdate(params json.RawMessage) (string, Update) {
@@ -298,7 +305,13 @@ func (c *Client) serve(m wire) {
 	allow := false
 	if c.Ask != nil {
 		ctx, cancel := context.WithCancel(context.Background())
-		go func() { <-c.done; cancel() }()
+		go func() {
+			select {
+			case <-c.done:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
 		allow = c.Ask(ctx, req)
 		cancel()
 	}

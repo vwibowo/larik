@@ -259,6 +259,18 @@ func TestACPExplicitArgumentsSurviveDefaultCommand(t *testing.T) {
 			}
 		}
 	}
+	// Custom path to agy without explicit args still defaults to ["acp"].
+	cfg := config.Default()
+	cfg.Provider = "agy"
+	cfg.ACP.Command = "/opt/agy/agy"
+	r, e := Build(&cfg, &auth.Store{Root: t.TempDir()})
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := r.Provider.(*provider.ACP)
+	if p.Command != "/opt/agy/agy" || len(p.Args) != 1 || p.Args[0] != "acp" {
+		t.Fatalf("got command=%q args=%v, want /opt/agy/agy [acp]", p.Command, p.Args)
+	}
 }
 
 // Under the rook policy Claude Code sandboxes its own Bash, so the project sandbox does not need allow_agents for

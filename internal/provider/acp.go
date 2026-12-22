@@ -65,6 +65,7 @@ func (p *ACP) BindSession(dir string) {
 	defer p.mu.Unlock()
 	if p.dir != dir {
 		p.dir, p.sid = dir, ""
+		p.window.Store(0)
 	}
 }
 
@@ -131,11 +132,13 @@ func (p *ACP) ensure(ctx context.Context) error {
 	if saved.SessionID != "" {
 		var err error
 		if s, err = p.client.ResumeSession(ctx, saved.SessionID, p.Dir); err != nil {
+			if errors.Is(err, acp.ErrClosed) {
+				p.client.Close()
+				p.client, p.sid = nil, ""
+				return err
+			}
 			if ctx.Err() != nil {
 				return ctx.Err()
-			}
-			if errors.Is(err, acp.ErrClosed) {
-				return err
 			}
 			if n := p.observer().Notice; n != nil {
 				n("the agent no longer has this conversation (" + err.Error() + "); it starts a new one without the earlier history")
@@ -148,6 +151,11 @@ func (p *ACP) ensure(ctx context.Context) error {
 		created = true
 		var err error
 		if s, err = p.client.NewSession(ctx, p.Dir); err != nil {
+			if errors.Is(err, acp.ErrClosed) {
+				p.client.Close()
+				p.client, p.sid = nil, ""
+				return err
+			}
 			var re *acp.RPCError
 			if errors.As(err, &re) && re.Code == -32000 {
 				return fmt.Errorf("the agent is not signed in (%s); run it once yourself to sign in", re.Message)
@@ -155,19 +163,26 @@ func (p *ACP) ensure(ctx context.Context) error {
 			return err
 		}
 	}
-	p.sid, p.models, p.current = s.ID, s.Models, s.Current
+	current := s.Current
+	if p.Model != "" && p.Model != current {
+		if err := p.client.SetModel(ctx, s.ID, p.Model); err != nil {
+			if errors.Is(err, acp.ErrClosed) {
+				p.client.Close()
+				p.client, p.sid = nil, ""
+				return err
+			}
+			return fmt.Errorf("could not select model %s: %w", p.Model, err)
+		}
+		current = p.Model
+	}
+	p.sid, p.models, p.current = s.ID, s.Models, current
 	p.fresh = created
 	if p.dir != "" {
 		b, _ := json.Marshal(acpSessionFile{SessionID: s.ID})
 		if err := os.WriteFile(filepath.Join(p.dir, acpSessionName), b, 0o600); err != nil {
+			p.sid = ""
 			return err
 		}
-	}
-	if p.Model != "" && p.Model != p.current {
-		if err := p.client.SetModel(ctx, p.sid, p.Model); err != nil {
-			return fmt.Errorf("could not select model %s: %w", p.Model, err)
-		}
-		p.current = p.Model
 	}
 	return nil
 }
@@ -259,9 +274,13 @@ func (p *ACP) Send(ctx context.Context, req Request, onText func(string)) (*Resp
 	start := delStart(req.Items)
 	texts, imgs := delPrompt(req.Items[start:])
 	var blocks []acp.Block
-	if p.info != nil && p.info.Images {
-		for _, im := range imgs {
-			blocks = append(blocks, acp.Image(im.MIME, base64.StdEncoding.EncodeToString(im.Data)))
+	if len(imgs) > 0 {
+		if p.info != nil && p.info.Images {
+			for _, im := range imgs {
+				blocks = append(blocks, acp.Image(im.MIME, base64.StdEncoding.EncodeToString(im.Data)))
+			}
+		} else if n := p.observer().Notice; n != nil {
+			n("the agent does not accept images; image attachments were omitted")
 		}
 	}
 	if len(texts) == 0 && len(blocks) == 0 {

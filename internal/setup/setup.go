@@ -315,9 +315,9 @@ func buildACP(cfg *config.Config) (*Result, error) {
 			return nil, errors.New(`api_type "acp" needs acp.command (provider "agy" defaults to "agy acp")`)
 		}
 		a.Command = "agy"
-		if a.Args == nil {
-			a.Args = []string{"acp"}
-		}
+	}
+	if cfg.Provider == "agy" && a.Args == nil {
+		a.Args = []string{"acp"}
 	}
 	if a.Permission == "" {
 		a.Permission = "ask"

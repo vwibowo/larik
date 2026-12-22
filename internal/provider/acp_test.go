@@ -65,6 +65,10 @@ func fakeACP() {
 				}
 				ok(map[string]any{})
 			case "session/set_model":
+				if params["modelId"] == "bad" {
+					send(map[string]any{"jsonrpc": "2.0", "id": m["id"], "error": map[string]any{"code": -32602, "message": "unknown model"}})
+					return
+				}
 				ok(map[string]any{})
 			case "session/prompt":
 				var got []string
@@ -281,5 +285,42 @@ func TestACPCorrelatedToolEvents(t *testing.T) {
 	}
 	if len(events) != 2 || events[0].ID != "t1" || events[1].ID != "t1" || events[0].State != "running" || events[1].State != "completed" {
 		t.Fatalf("events: %+v", events)
+	}
+}
+
+func TestACPSetModelFailureDoesNotLeaveSessionOpen(t *testing.T) {
+	dir := t.TempDir()
+	p := newACP(t, dir)
+	p.Model = "bad"
+	if _, err := p.Send(context.Background(), Request{Items: []Item{p.User("hi")}}, nil); err == nil {
+		t.Fatal("expected SetModel error")
+	}
+	if p.sid != "" {
+		t.Fatalf("expected p.sid to remain empty after SetModel failure, got %q", p.sid)
+	}
+	if _, err := os.Stat(filepath.Join(dir, acpSessionName)); !os.IsNotExist(err) {
+		t.Fatalf("expected %s not to be written after SetModel failure, err=%v", acpSessionName, err)
+	}
+	// Switching to a valid model succeeds on the next attempt.
+	p.Model = "m2"
+	if _, err := p.Send(context.Background(), Request{Items: []Item{p.User("hi")}}, nil); err != nil {
+		t.Fatalf("unexpected error after fixing model: %v", err)
+	}
+	if p.current != "m2" || p.sid == "" {
+		t.Fatalf("unexpected state: sid=%q current=%q", p.sid, p.current)
+	}
+}
+
+func TestACPBindSessionResetsContextWindow(t *testing.T) {
+	p := newACP(t, t.TempDir())
+	if _, err := p.Send(context.Background(), Request{Items: []Item{p.User("hi")}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if p.ContextWindow() != 4096 {
+		t.Fatalf("expected window 4096, got %d", p.ContextWindow())
+	}
+	p.BindSession(t.TempDir())
+	if p.ContextWindow() != 0 {
+		t.Fatalf("expected window reset to 0 on BindSession, got %d", p.ContextWindow())
 	}
 }
