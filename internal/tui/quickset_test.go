@@ -1,6 +1,8 @@
 package tui
 
 import (
+	tea "charm.land/bubbletea/v2"
+
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,5 +151,24 @@ func TestSandboxOnIsRefusedWhereTheAgentCouldNotStart(t *testing.T) {
 	}
 	if d := saved(t, home2); len(d) != 0 {
 		t.Fatalf("%v", d)
+	}
+}
+
+func TestReloadQuitsOnlyWhenIdle(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.running = true
+	if cmd := m.command("/reload"); cmd != nil || m.reload {
+		t.Fatal("reloaded while a task was running")
+	}
+	m.running = false
+	if cmd := m.command("/reload now"); cmd != nil || m.reload || lastBlock(m).k != kError {
+		t.Fatalf("usage: %+v", *lastBlock(m))
+	}
+	cmd := m.command("/reload")
+	if cmd == nil || !m.reload {
+		t.Fatal("did not ask to reload")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatalf("%T", cmd())
 	}
 }

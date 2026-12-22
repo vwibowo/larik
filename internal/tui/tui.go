@@ -180,6 +180,7 @@ type model struct {
 	conf                                               *configui.Model
 	configBase                                         config.Document
 	configRestart                                      bool
+	reload                                             bool // /reload: quit, and let the caller start again
 	opt                                                Options
 	ag                                                 *agent.Agent
 	ta                                                 textarea.Model
@@ -301,7 +302,8 @@ func Run(ctx context.Context, o Options) error {
 	m.hook()
 	_, err := p.Run()
 	if o.Term != nil { // the program has stopped drawing: write straight to the terminal
-		_, _ = os.Stdout.WriteString(o.Term.Quit(err == nil && ctx.Err() == nil))
+		// A reload is not the person leaving: the terminal keeps the resume record for the session that starts next.
+		_, _ = os.Stdout.WriteString(o.Term.Quit(err == nil && ctx.Err() == nil && !m.reload))
 	}
 	if m.delivery != nil {
 		m.delivery.Close()
@@ -312,8 +314,15 @@ func Run(ctx context.Context, o Options) error {
 	if m.cancel != nil {
 		m.cancel()
 	}
+	if err == nil && m.reload {
+		return ErrReload
+	}
 	return err
 }
+
+// ErrReload is what Run returns after /reload: the program is to start again on the same session, with the saved
+// settings. The caller does that once everything has been shut down.
+var ErrReload = errors.New("reload requested")
 
 // askNext opens the next waiting permission request, when no other list is open. Closing the list without a choice
 // denies: the agent is waiting for an answer and must always get one.
@@ -996,6 +1005,15 @@ func (m *model) command(text string) tea.Cmd {
 	case "/status":
 		m.openStatus()
 		return nil
+	case "/reload":
+		if m.running {
+			return say("Wait for the current task to finish, or press Ctrl+C to stop it.")
+		}
+		if len(f) != 1 {
+			return fail("usage: /reload")
+		}
+		m.reload = true
+		return tea.Quit
 	case "/sandbox", "/env", "/approvals":
 		m.quickSet(f)
 		return nil

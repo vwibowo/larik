@@ -63,19 +63,22 @@ func (t *termReporter) Resume() string {
 	return seq
 }
 
-func (t *termReporter) argv() []string {
-	s := t.sess()
+func (t *termReporter) argv() []string { return append([]string{t.exe}, sessionArgs(t.sess())...) }
+
+// sessionArgs are the arguments that bring a session back: `-r ID` when it has a conversation (it keeps its provider
+// and model), and otherwise a fresh start on the same provider and model.
+func sessionArgs(s *session.Session) []string {
 	if len(s.Items) > 0 {
-		return []string{t.exe, "-r", filepath.Base(s.Dir)}
+		return []string{"-r", filepath.Base(s.Dir)}
 	}
-	argv := []string{t.exe}
+	var args []string
 	if s.Info.Provider != "" {
-		argv = append(argv, "--provider", s.Info.Provider)
+		args = append(args, "--provider", s.Info.Provider)
 	}
 	if s.Info.Model != "" {
-		argv = append(argv, "--model", s.Info.Model)
+		args = append(args, "--model", s.Info.Model)
 	}
-	return argv
+	return args
 }
 
 // Quit leaves the status at rest, and drops the resume record only when the person quit: a signal or a lost terminal

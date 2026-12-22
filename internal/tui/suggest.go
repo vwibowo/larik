@@ -30,6 +30,7 @@ var commands = []command{
 	{"/trust", "", "load this folder's AGENTS.md and skills"},
 	{"/quit", "", "leave"},
 	{"/config", "", "configure larik-rook"},
+	{"/reload", "", "restart larik-rook on this session, applying saved settings"},
 	{"/sandbox", "[on|off|network ..]", "limit model commands to the project (saved; restart to apply)"},
 	{"/env", "[inherit|filter|clean]", "what environment commands see (saved; restart to apply)"},
 	{"/approvals", "[match|ask|allow|deny]", "how an agent's permission requests are answered (saved)"},

@@ -6,6 +6,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -80,6 +81,10 @@ func main() {
 		default:
 			err = run(*prompt, *cont, *resumeID, *provFlag, *modelFlag, *initialPrompt, *modeFlag)
 		}
+	}
+	var reload *reloadError
+	if errors.As(err, &reload) {
+		err = execReload(reload.args) // returns only when the program could not start again
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "larik-rook:", err)
@@ -328,7 +333,7 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt, mode st
 		return nb, notice, nil
 	}
 	if prompt == "" {
-		return runTUI(a, func() *setup.Result { return built }, cfg, store, tuiHooks{
+		rerr := runTUI(a, func() *setup.Result { return built }, cfg, store, tuiHooks{
 			configSources: sources,
 			initialPrompt: initialPrompt,
 			newProvider:   newProvider,
@@ -393,6 +398,10 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt, mode st
 				return "trusted " + strings.Join(dirs, ", ") + "; its AGENTS.md and skills apply to new sessions", nil
 			},
 		})
+		if errors.Is(rerr, tui.ErrReload) { // /reload: main starts the program again once everything has shut down
+			return &reloadError{args: reloadArgs(a.Sess, a.Cfg.EffectiveMode())}
+		}
+		return rerr
 	}
 	if safety != "" {
 		fmt.Fprintln(os.Stderr, "🔒", safety)
