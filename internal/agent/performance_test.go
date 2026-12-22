@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"larik-rook/internal/provider"
-	"larik-rook/internal/telemetry"
+	"larik/internal/provider"
+	"larik/internal/telemetry"
 )
 
 type performanceProvider struct {

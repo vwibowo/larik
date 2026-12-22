@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 )
 
 const MaxFileBytes = 512 << 10

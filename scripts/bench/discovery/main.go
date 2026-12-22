@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"larik-rook/internal/agent"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/subagents"
+	"larik/internal/agent"
+	"larik/internal/provider"
+	"larik/internal/subagents"
 )
 
 type result struct {

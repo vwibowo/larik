@@ -16,7 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 )
 
 // Meta is the running meter.

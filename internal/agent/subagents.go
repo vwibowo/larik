@@ -6,10 +6,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/session"
-	"larik-rook/internal/subagents"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/session"
+	"larik/internal/subagents"
 )
 
 func (a *Agent) tools() []provider.Tool {

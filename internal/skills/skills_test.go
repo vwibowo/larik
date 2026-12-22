@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"larik-rook/internal/agentsmd"
+	"larik/internal/agentsmd"
 )
 
 func write(t *testing.T, path, body string) {

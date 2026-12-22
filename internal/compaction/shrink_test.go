@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 )
 
 func TestShrinkCutsTheMiddleKeepsJSONValidAndSavesTheFull(t *testing.T) {

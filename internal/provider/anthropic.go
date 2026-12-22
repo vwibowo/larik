@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"larik-rook/internal/telemetry"
+	"larik/internal/telemetry"
 	"strings"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"

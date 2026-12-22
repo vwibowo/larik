@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 )
 
 func fixtureWorkspace(t *testing.T) (*Workspace, string) {

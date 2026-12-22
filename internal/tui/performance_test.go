@@ -6,7 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"context"
 	"fmt"
-	"larik-rook/internal/agent"
+	"larik/internal/agent"
 	"strings"
 	"sync"
 	"testing"

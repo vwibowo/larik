@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"larik-rook/internal/provider"
-	"larik-rook/internal/telemetry"
+	"larik/internal/provider"
+	"larik/internal/telemetry"
 )
 
 var (

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/telemetry"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/telemetry"
 )
 
 func inspectedResponse(reply string) *provider.Response {

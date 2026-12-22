@@ -8,9 +8,9 @@ import (
 	"runtime"
 	"syscall"
 
-	"larik-rook/internal/auth"
-	"larik-rook/internal/config"
-	"larik-rook/internal/configui"
+	"larik/internal/auth"
+	"larik/internal/config"
+	"larik/internal/configui"
 )
 
 func configOptions(home, workdir string) configui.Options {

@@ -6,9 +6,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"larik-rook/internal/auth"
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
+	"larik/internal/auth"
+	"larik/internal/config"
+	"larik/internal/provider"
 )
 
 func TestNoAuthenticationSendsNoCredentials(t *testing.T) {

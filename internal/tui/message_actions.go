@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"larik-rook/internal/theme"
+	"larik/internal/theme"
 )
 
 const maxMessageCopyBytes = 1 << 20

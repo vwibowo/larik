@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 )
 
 // MaxBytes is the largest image sent; the strictest API limit (5 MB) is the one that matters.

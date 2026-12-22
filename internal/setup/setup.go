@@ -15,12 +15,12 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/option"
 	oaopt "github.com/openai/openai-go/v4/option"
 
-	"larik-rook/internal/agent"
-	"larik-rook/internal/auth"
-	"larik-rook/internal/catalog"
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/sandbox"
+	"larik/internal/agent"
+	"larik/internal/auth"
+	"larik/internal/catalog"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/sandbox"
 )
 
 // Result is a provider plus what the agent needs to meter it.

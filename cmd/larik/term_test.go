@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"larik-rook/internal/provider"
-	"larik-rook/internal/session"
+	"larik/internal/provider"
+	"larik/internal/session"
 )
 
 func decodedArgv(t *testing.T, seq string) []string {

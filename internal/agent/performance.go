@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"larik-rook/internal/compaction"
-	"larik-rook/internal/telemetry"
+	"larik/internal/compaction"
+	"larik/internal/telemetry"
 )
 
 // Stage contains only lifecycle metadata; never provider reasoning or payloads.

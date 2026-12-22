@@ -1,8 +1,8 @@
 package setup
 
 import (
-	"larik-rook/internal/auth"
-	"larik-rook/internal/config"
+	"larik/internal/auth"
+	"larik/internal/config"
 	"strings"
 	"testing"
 )

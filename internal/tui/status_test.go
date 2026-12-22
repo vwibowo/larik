@@ -12,12 +12,12 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"larik-rook/internal/agent"
-	"larik-rook/internal/catalog"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/sandbox"
-	"larik-rook/internal/session"
-	"larik-rook/internal/setup"
+	"larik/internal/agent"
+	"larik/internal/catalog"
+	"larik/internal/provider"
+	"larik/internal/sandbox"
+	"larik/internal/session"
+	"larik/internal/setup"
 )
 
 func plainStatus(s string) string { return ansi.Strip(s) }

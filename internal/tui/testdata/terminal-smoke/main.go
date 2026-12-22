@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"larik-rook/internal/agent"
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/session"
-	"larik-rook/internal/tui"
+	"larik/internal/agent"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/session"
+	"larik/internal/tui"
 )
 
 type fixture struct {

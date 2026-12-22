@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/subagents"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/subagents"
 )
 
 // SetMode changes tool authority between tasks. It never grants a delegated

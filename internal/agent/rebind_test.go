@@ -1,7 +1,7 @@
 package agent
 
 import (
-	"larik-rook/internal/session"
+	"larik/internal/session"
 	"testing"
 )
 

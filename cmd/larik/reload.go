@@ -5,8 +5,8 @@ import (
 	"os"
 	"syscall"
 
-	"larik-rook/internal/session"
-	"larik-rook/internal/termproto"
+	"larik/internal/session"
+	"larik/internal/termproto"
 )
 
 // reloadError is what run returns after /reload, once its defers have released the session and stopped the agent.

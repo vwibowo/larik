@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"larik-rook/internal/config"
+	"larik/internal/config"
 )
 
 // quick is a slash command that changes one saved setting without opening /config: /sandbox, /env, /approvals.

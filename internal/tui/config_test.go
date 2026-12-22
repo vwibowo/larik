@@ -6,8 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"larik-rook/internal/config"
-	"larik-rook/internal/configui"
+	"larik/internal/config"
+	"larik/internal/configui"
 )
 
 func TestConfigModalPreservesChatAndBlocksRunning(t *testing.T) {

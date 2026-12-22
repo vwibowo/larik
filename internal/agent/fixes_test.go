@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 )
 
 // lateFinish returns a complete response only once its attempt has been cancelled (the request timeout).

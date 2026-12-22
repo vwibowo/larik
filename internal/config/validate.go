@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"larik-rook/internal/catalog"
-	"larik-rook/internal/sandbox"
+	"larik/internal/catalog"
+	"larik/internal/sandbox"
 )
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

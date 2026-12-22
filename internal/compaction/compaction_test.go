@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 )
 
 var rp = provider.NewResponses("http://x", "k", "m")

@@ -18,9 +18,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"larik-rook/internal/catalog"
-	"larik-rook/internal/config"
-	"larik-rook/internal/theme"
+	"larik/internal/catalog"
+	"larik/internal/config"
+	"larik/internal/theme"
 )
 
 type Options struct {

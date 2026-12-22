@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"larik-rook/internal/provider"
-	"larik-rook/internal/telemetry"
+	"larik/internal/provider"
+	"larik/internal/telemetry"
 )
 
 // Codes that retrying cannot fix (sign-in errors-and-recovery, plus quota exhaustion).

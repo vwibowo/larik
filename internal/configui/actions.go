@@ -13,12 +13,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"larik-rook/internal/agentsmd"
-	"larik-rook/internal/auth"
-	"larik-rook/internal/catalog"
-	"larik-rook/internal/config"
-	"larik-rook/internal/mcp"
-	"larik-rook/internal/skills"
+	"larik/internal/agentsmd"
+	"larik/internal/auth"
+	"larik/internal/catalog"
+	"larik/internal/config"
+	"larik/internal/mcp"
+	"larik/internal/skills"
 )
 
 // async starts work only in a command, not during rendering. All state changes

@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"strings"
 
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 )
 
 // Settings are the "compaction" keys of config.json.

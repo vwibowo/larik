@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 )
 
 func TestNewDirNeverReusesADirectory(t *testing.T) {

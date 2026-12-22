@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"larik-rook/internal/agent"
+	"larik/internal/agent"
 )
 
 type stageMsg agent.Stage

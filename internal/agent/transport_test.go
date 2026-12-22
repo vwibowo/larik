@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/openai/openai-go/v4/option"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/telemetry"
+	"larik/internal/provider"
+	"larik/internal/telemetry"
 )
 
 func TestSSEHeartbeatBytesPreventFalseIdleTimeout(t *testing.T) {

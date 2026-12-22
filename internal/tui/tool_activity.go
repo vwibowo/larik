@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 )
 
 // Tool activity belongs to the presentation layer, never to provider context.

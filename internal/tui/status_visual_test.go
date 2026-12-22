@@ -1,7 +1,7 @@
 package tui
 
 import (
-	"larik-rook/internal/theme"
+	"larik/internal/theme"
 	"reflect"
 	"strings"
 	"testing"

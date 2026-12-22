@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/telemetry"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/telemetry"
 )
 
 const maxContextBytes = 256 << 10

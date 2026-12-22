@@ -8,7 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 )
 
 func emitTool(m *model, id, state, desc, result string) {

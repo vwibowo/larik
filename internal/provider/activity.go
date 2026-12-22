@@ -3,7 +3,7 @@ package provider
 import (
 	"context"
 	"io"
-	"larik-rook/internal/telemetry"
+	"larik/internal/telemetry"
 	"net/http"
 	"strconv"
 	"time"

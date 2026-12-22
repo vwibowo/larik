@@ -13,14 +13,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"larik-rook/internal/attach"
-	"larik-rook/internal/compaction"
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/sandbox"
-	"larik-rook/internal/session"
-	"larik-rook/internal/subagents"
-	"larik-rook/internal/telemetry"
+	"larik/internal/attach"
+	"larik/internal/compaction"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/sandbox"
+	"larik/internal/session"
+	"larik/internal/subagents"
+	"larik/internal/telemetry"
 )
 
 // Prices are USD per million tokens.

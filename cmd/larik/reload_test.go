@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"larik-rook/internal/provider"
-	"larik-rook/internal/session"
+	"larik/internal/provider"
+	"larik/internal/session"
 )
 
 func TestReloadArgsKeepTheSessionAndNeverWidenAuthority(t *testing.T) {

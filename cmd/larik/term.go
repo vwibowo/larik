@@ -11,9 +11,9 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
-	"larik-rook/internal/session"
-	"larik-rook/internal/termproto"
-	"larik-rook/internal/tui"
+	"larik/internal/session"
+	"larik/internal/termproto"
+	"larik/internal/tui"
 )
 
 // appID is how larik-rook names itself in status reports: a stable id for grouping and icons, not a label.

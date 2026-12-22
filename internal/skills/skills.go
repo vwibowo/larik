@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"larik-rook/internal/agentsmd"
+	"larik/internal/agentsmd"
 )
 
 const (

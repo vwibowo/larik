@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"larik-rook/internal/configui"
-	"larik-rook/internal/provider"
+	"larik/internal/configui"
+	"larik/internal/provider"
 )
 
 func TestModeCommandsAndShellGuard(t *testing.T) {

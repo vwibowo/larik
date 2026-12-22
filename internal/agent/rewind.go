@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"strings"
 
-	"larik-rook/internal/compaction"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/snapshots"
+	"larik/internal/compaction"
+	"larik/internal/provider"
+	"larik/internal/snapshots"
 )
 
 func sum(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }

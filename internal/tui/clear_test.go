@@ -8,8 +8,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/session"
+	"larik/internal/provider"
+	"larik/internal/session"
 )
 
 func TestClearStartsFreshChatAndResetsDisplay(t *testing.T) {

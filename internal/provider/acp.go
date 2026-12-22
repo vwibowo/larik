@@ -12,7 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"larik-rook/internal/acp"
+	"larik/internal/acp"
 )
 
 // ACP is a provider that hands each turn to an Agent Client Protocol agent (`agy acp`). The agent runs its own

@@ -14,12 +14,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/catwalk/v3/pkg/catwalk"
 
-	"larik-rook/internal/agent"
-	"larik-rook/internal/catalog"
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/session"
-	"larik-rook/internal/setup"
+	"larik/internal/agent"
+	"larik/internal/catalog"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/session"
+	"larik/internal/setup"
 )
 
 // slow answers after a delay or when released, so tests can act while a turn is running.

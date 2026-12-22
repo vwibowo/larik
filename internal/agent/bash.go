@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"larik-rook/internal/sandbox"
+	"larik/internal/sandbox"
 	"os"
 	"os/exec"
 	"strings"

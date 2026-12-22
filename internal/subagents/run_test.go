@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
+	"larik/internal/config"
+	"larik/internal/provider"
 )
 
 type fakeProvider struct{}

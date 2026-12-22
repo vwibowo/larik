@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"larik-rook/internal/agent"
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/session"
+	"larik/internal/agent"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/session"
 )
 
 type sessionProbe struct {

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/session"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/session"
 )
 
 type modeProvider struct {

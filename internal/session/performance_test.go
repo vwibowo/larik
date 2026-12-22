@@ -3,7 +3,7 @@ package session
 import (
 	"encoding/json"
 	"fmt"
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 	"strings"
 	"testing"
 )

@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"larik-rook/internal/provider"
-	"larik-rook/internal/session"
+	"larik/internal/provider"
+	"larik/internal/session"
 )
 
 func TestUsageStatusProvenance(t *testing.T) {

@@ -12,7 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"larik-rook/internal/telemetry"
+	"larik/internal/telemetry"
 	"os"
 	"os/exec"
 	"path/filepath"

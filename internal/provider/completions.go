@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"larik-rook/internal/telemetry"
+	"larik/internal/telemetry"
 	"sort"
 	"strings"
 

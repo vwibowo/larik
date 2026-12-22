@@ -16,7 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"larik-rook/internal/claudecli"
+	"larik/internal/claudecli"
 )
 
 // ClaudeCode is a provider that hands each turn to the Claude Code CLI, which runs its own loop and tools. One

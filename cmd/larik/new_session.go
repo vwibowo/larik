@@ -3,10 +3,10 @@ package main
 import (
 	"os"
 
-	"larik-rook/internal/agent"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/session"
-	"larik-rook/internal/snapshots"
+	"larik/internal/agent"
+	"larik/internal/provider"
+	"larik/internal/session"
+	"larik/internal/snapshots"
 )
 
 // freshSession creates a separate, empty conversation without rebuilding the

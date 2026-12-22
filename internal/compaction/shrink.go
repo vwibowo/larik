@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 )
 
 // Summarizing needs a point to cut at, and sometimes there is none: the whole transcript is one message and one

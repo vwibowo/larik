@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"larik-rook/internal/provider"
+	"larik/internal/provider"
 )
 
 func TestNativeToolEventsHaveCorrelatedOutcomes(t *testing.T) {

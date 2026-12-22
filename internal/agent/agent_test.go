@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/sandbox"
-	"larik-rook/internal/session"
-	"larik-rook/internal/snapshots"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/sandbox"
+	"larik/internal/session"
+	"larik/internal/snapshots"
 )
 
 // fake scripts model replies: each Send pops the next response.

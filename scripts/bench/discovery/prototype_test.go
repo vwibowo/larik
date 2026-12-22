@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"larik-rook/internal/subagents"
+	"larik/internal/subagents"
 )
 
 func fixtureWorkspace(t *testing.T, names ...string) (string, *subagents.Workspace) {

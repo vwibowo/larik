@@ -13,9 +13,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/theme"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/theme"
 )
 
 // statusText prevents terminal controls and multiline values from escaping a status field.

@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
+	"larik/internal/config"
+	"larik/internal/provider"
 )
 
 func TestSubagentToolIsOptInAndNeverGivenToDelegates(t *testing.T) {

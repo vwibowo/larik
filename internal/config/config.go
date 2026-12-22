@@ -6,9 +6,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"larik-rook/internal/compaction"
-	"larik-rook/internal/mcp"
-	"larik-rook/internal/sandbox"
+	"larik/internal/compaction"
+	"larik/internal/mcp"
+	"larik/internal/sandbox"
 )
 
 // Config mirrors FreeHand's DEFAULT_CONFIG. Zero pointers mean "unlimited" or "unset".

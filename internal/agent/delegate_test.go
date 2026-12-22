@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/session"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/session"
 )
 
 // delegate is a provider that runs its own loop, like an ACP agent.

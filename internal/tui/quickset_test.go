@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"larik-rook/internal/config"
-	"larik-rook/internal/configui"
+	"larik/internal/config"
+	"larik/internal/configui"
 )
 
 func quickModel(t *testing.T) (*model, string) {

@@ -13,14 +13,14 @@ import (
 	"sync"
 	"time"
 
-	"larik-rook/internal/agent"
-	"larik-rook/internal/auth"
-	"larik-rook/internal/config"
-	"larik-rook/internal/provider"
-	"larik-rook/internal/sandbox"
-	"larik-rook/internal/session"
-	"larik-rook/internal/setup"
-	"larik-rook/internal/subagents"
+	"larik/internal/agent"
+	"larik/internal/auth"
+	"larik/internal/config"
+	"larik/internal/provider"
+	"larik/internal/sandbox"
+	"larik/internal/session"
+	"larik/internal/setup"
+	"larik/internal/subagents"
 )
 
 type liveRow struct {
