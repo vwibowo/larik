@@ -113,6 +113,12 @@ func Home() string {
 	return larikdir.Config()
 }
 
+// StateDirs are the folders holding credentials and app state that read-only tools (plan mode, subagents) must
+// not read: Home, Larik's data dir (Desktop's browser profile, logs) and Larik Desktop's server dir (agent grants).
+func StateDirs() []string {
+	return []string{Home(), larikdir.Data(), larikdir.Desktop()}
+}
+
 // Load reads config.json from home over the defaults; a missing file is not an error.
 func Load(home string) (Config, error) {
 	cfg := Default()

@@ -40,7 +40,7 @@ func (a *Agent) instructions() string {
 
 func (a *Agent) openPlanWorkspace() (*subagents.Workspace, error) {
 	deny := append([]string(nil), a.Cfg.Sandbox.DenyRead...)
-	for _, p := range []string{config.Home(), a.Sess.Dir} {
+	for _, p := range append(config.StateDirs(), a.Sess.Dir) {
 		abs, err := filepath.Abs(p)
 		if err != nil {
 			return nil, fmt.Errorf("Plan mode: application state path could not be resolved")

@@ -48,12 +48,13 @@ func (a *Agent) runSubagents(ctx context.Context, k int, call provider.Call) str
 		return "subagents: " + e.Error()
 	}
 	deny := append([]string(nil), a.Cfg.Sandbox.DenyRead...)
-	homePath, homeErr := filepath.Abs(config.Home())
-	sessionPath, sessionErr := filepath.Abs(a.Sess.Dir)
-	if homeErr != nil || sessionErr != nil {
-		return "subagents: application state paths could not be resolved"
+	for _, p := range append(config.StateDirs(), a.Sess.Dir) {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return "subagents: application state paths could not be resolved"
+		}
+		deny = append(deny, abs)
 	}
-	deny = append(deny, homePath, sessionPath)
 	workspace, e := subagents.NewWorkspace(a.Cfg.Workdir, deny)
 	if e != nil {
 		return "subagents: " + e.Error()

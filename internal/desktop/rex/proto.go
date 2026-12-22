@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"larik/internal/larikdir"
 )
 
 // ProtocolVersion changes whenever the wire protocol does.
@@ -119,14 +121,7 @@ type Attach struct {
 
 // Dir returns the directory of the server's socket, log and state.
 func Dir() string {
-	if d := os.Getenv("LARIK_DESKTOP_DIR"); d != "" {
-		return d
-	}
-	base, err := os.UserConfigDir()
-	if err != nil {
-		base = os.TempDir()
-	}
-	return filepath.Join(base, "Larik Desktop")
+	return larikdir.Desktop()
 }
 
 // SocketPath returns the path of the server's socket: in Dir, unless that

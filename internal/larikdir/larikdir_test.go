@@ -27,3 +27,14 @@ func TestHomeDefaults(t *testing.T) {
 		t.Errorf("Data() = %q", got)
 	}
 }
+
+func TestDesktopFollowsLarikDesktopDir(t *testing.T) {
+	t.Setenv("LARIK_DESKTOP_DIR", "/x/desktop")
+	if got := Desktop(); got != "/x/desktop" {
+		t.Errorf("Desktop() = %q with LARIK_DESKTOP_DIR", got)
+	}
+	t.Setenv("LARIK_DESKTOP_DIR", "")
+	if got := Desktop(); filepath.Base(got) != "Larik Desktop" {
+		t.Errorf("Desktop() = %q by default", got)
+	}
+}

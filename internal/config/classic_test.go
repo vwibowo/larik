@@ -88,3 +88,19 @@ func TestHomeFollowsLarikHomeThenXDG(t *testing.T) {
 		t.Errorf("Home() = %q by default", got)
 	}
 }
+
+func TestStateDirsCoverDesktop(t *testing.T) {
+	t.Setenv("LARIK_HOME", "/x/home")
+	t.Setenv("XDG_DATA_HOME", "/x/data")
+	t.Setenv("LARIK_DESKTOP_DIR", "/x/desktop")
+	got := StateDirs()
+	want := []string{"/x/home", filepath.Join("/x/data", "larik"), "/x/desktop"}
+	if len(got) != len(want) {
+		t.Fatalf("StateDirs() = %q", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("StateDirs()[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
