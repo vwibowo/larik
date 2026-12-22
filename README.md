@@ -17,7 +17,7 @@ read-only inspection (no todo tool). Native API sessions can opt into bounded, r
 go build -o bin/larik-rook ./cmd/larik-rook
 larik-rook config                # configure everything, even before signing in
 larik-rook login                 # Sign in with ChatGPT (plan usage); or: login key OPENAI_API_KEY
-larik-rook logout                # sign out of a provider
+larik-rook logout                # sign out of ChatGPT
 larik-rook                       # interactive (Bubble Tea)
 larik-rook -c                    # continue the newest session in this folder
 larik-rook -p "fix the test"     # headless: activity on stderr, final reply on stdout
