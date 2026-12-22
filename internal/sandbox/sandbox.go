@@ -19,6 +19,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"larik/internal/larikdir"
 )
 
 // Settings is the "sandbox" key of config.json.
@@ -235,6 +237,18 @@ func (c *Confinement) AgentPolicy() AgentPolicy {
 	return p
 }
 
+// browserData is where browsers built into apps keep their cookies and site data, Larik Desktop's among them: on
+// macOS WebKit's folders of every app (Desktop's under dev.larik.desktop.panes), on Linux the sessions of Desktop's
+// browser panes, and the Chromium profile the classic Desktop left behind.
+func browserData(home string) []string {
+	ps := []string{real(filepath.Join(home, "Library/WebKit")), real(filepath.Join(home, "Library/HTTPStorages")),
+		real(filepath.Join(larikdir.Data(), "browser-profile")), real(filepath.Join(larikdir.Config(), "Sessions"))}
+	if cache, err := os.UserCacheDir(); err == nil {
+		ps = append(ps, real(filepath.Join(cache, "larik", "Sessions")))
+	}
+	return ps
+}
+
 // unreadable is what commands may not read: credentials, keychains, browser profiles, shell history.
 func (c *Confinement) unreadable() []string {
 	h := c.home
@@ -247,6 +261,7 @@ func (c *Confinement) unreadable() []string {
 		ps = append(ps, real(filepath.Join(h, d)))
 	}
 	ps = append(ps, real(filepath.Join(c.larik, "auth.json")), real(filepath.Join(c.larik, "auth.lock")))
+	ps = append(ps, browserData(h)...)
 	allowed := map[string]bool{}
 	for _, a := range c.s.AllowRead {
 		if r, err := c.path(a); err == nil {

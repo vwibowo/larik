@@ -144,8 +144,8 @@ func TestSandboxWritesOnlyWhereWorkHappens(t *testing.T) {
 	if out, err := sh(c, work, sess, "echo hi > a.txt && cat a.txt && echo x > "+filepath.Join(sess, "transcript.json")); err != nil || !strings.Contains(out, "hi") {
 		t.Fatalf("work and session folder must be writable: %v %s", err, out)
 	}
-	for _, target := range []string{filepath.Join(home, "stray.txt"), filepath.Join(home, ".larik", "config.json"),
-		filepath.Join(home, ".larik", "trusted.json"), filepath.Join(home, ".ssh", "authorized_keys")} {
+	for _, target := range []string{filepath.Join(home, "stray.txt"), filepath.Join(c.larik, "config.json"),
+		filepath.Join(c.larik, "trusted.json"), filepath.Join(home, ".ssh", "authorized_keys")} {
 		if out, err := sh(c, work, sess, "echo evil > "+target); err == nil {
 			t.Fatalf("a write to %s must be refused (%s)", target, out)
 		}
@@ -312,5 +312,49 @@ func TestAgentPolicyMatchesTheSandbox(t *testing.T) {
 	}
 	if has(p.Write, real(home)) {
 		t.Fatal("the home folder itself must not be writable")
+	}
+}
+
+func TestBrowserDataListsEveryBrowserFolder(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "/x/config")
+	t.Setenv("XDG_DATA_HOME", "/x/data")
+	got := strings.Join(browserData("/h"), "\n")
+	for _, want := range []string{"/h/Library/WebKit", "/h/Library/HTTPStorages", "/x/data/larik/browser-profile",
+		"/x/config/larik/Sessions"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("browserData misses %s:\n%s", want, got)
+		}
+	}
+}
+
+func TestSandboxHidesBrowserData(t *testing.T) {
+	c, work, sess := realSandbox(t, Settings{})
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(c.home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(c.home, ".local", "share"))
+	files := []string{
+		filepath.Join(c.home, "Library", "WebKit", "dev.larik.desktop.panes", "WebsiteData", "cookies.db"),
+		filepath.Join(c.home, "Library", "HTTPStorages", "dev.larik.desktop.panes.binarycookies"),
+		filepath.Join(c.home, ".local", "share", "larik", "browser-profile", "Default", "Cookies"),
+		filepath.Join(c.home, ".config", "larik", "Sessions", "id", "cookies.sqlite"),
+	}
+	for _, f := range files {
+		if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("COOKIE"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range files {
+		if out, err := sh(c, work, sess, "cat "+f); err == nil || strings.Contains(out, "COOKIE") {
+			t.Errorf("%s must be unreadable: %v %q", f, err, out)
+		}
+	}
+	// The rest of Desktop's data folder stays readable.
+	other := filepath.Join(c.home, ".local", "share", "larik", "desktop", "notes.txt")
+	os.MkdirAll(filepath.Dir(other), 0o700)
+	os.WriteFile(other, []byte("fine"), 0o600)
+	if out, err := sh(c, work, sess, "cat "+other); err != nil || out != "fine" {
+		t.Errorf("%s should stay readable: %v %q", other, err, out)
 	}
 }

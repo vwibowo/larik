@@ -462,8 +462,9 @@ do not trust, use a VM or container.
   `/sandbox` uses. `/config` and `/sandbox` show them as Off / On. `"project"` runs the model's commands under Seatbelt (`sandbox-exec`). Writes are allowed only in the working
   folder, the session folder, temp folders, tool caches (`~/Library/Caches`, `~/.cache`, `~/.npm`, `~/go/pkg`, `~/.cargo`)
   and anything in `write`. `~/.config/larik` itself is not writable, so the model cannot edit `config.json` or trust a folder.
-  Reads are refused for `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.config/gh`, keychains, browser profiles, shell history
-  and `auth.json`, plus `deny_read`; `allow_read` exempts one (say `~/.ssh` when you push over ssh). Unix sockets are refused
+  Reads are refused for `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.config/gh`, keychains, browser profiles, shell history,
+  `auth.json` and the site data of browsers built into apps (WebKit's `~/Library/WebKit` and `~/Library/HTTPStorages`,
+  Larik Desktop's browser panes on Linux, and the classic Desktop's `browser-profile`), plus `deny_read`; `allow_read` exempts one (say `~/.ssh` when you push over ssh). Unix sockets are refused
   (ssh-agent, the Docker socket) except `allow_sockets`. `network` is `all`, `local` (this machine only) or `none`; it
   does not affect the model API calls, which the harness makes. A bad value, a mistyped key, or `project` off macOS, stops
   larik from starting rather than running unconfined. The model is told the limits in its first message.

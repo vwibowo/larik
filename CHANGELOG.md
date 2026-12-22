@@ -24,6 +24,7 @@ Larik 4 replaces the earlier Larik agent with larik-rook's and keeps Larik Deskt
 ### Fixed
 
 - `scripts/install.sh` builds from the repository root.
+- With the sandbox on, the model's commands can no longer read the cookies and site data of Larik Desktop's browser panes, or of other apps' built-in WebKit browsers.
 
 ## v3.6.0
 
