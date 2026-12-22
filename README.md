@@ -429,8 +429,8 @@ do not trust, use a VM or container.
 "bash_env": {"mode": "filter", "allow": [], "deny": []}
 ```
 
-- `sandbox.mode` is `"off"` (the default) or `"project"`; these are the only two values. `/config` and `/sandbox` show them
-  as Off / On. `"project"` runs the model's commands under Seatbelt (`sandbox-exec`). Writes are allowed only in the working
+- `sandbox.mode` is `"off"` (the default) or `"project"`; `"on"` is accepted as another name for `"project"`, the word
+  `/sandbox` uses. `/config` and `/sandbox` show them as Off / On. `"project"` runs the model's commands under Seatbelt (`sandbox-exec`). Writes are allowed only in the working
   folder, the session folder, temp folders, tool caches (`~/Library/Caches`, `~/.cache`, `~/.npm`, `~/go/pkg`, `~/.cargo`)
   and anything in `write`. `~/.larik-rook` itself is not writable, so the model cannot edit `config.json` or trust a folder.
   Reads are refused for `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.config/gh`, keychains, browser profiles, shell history
@@ -509,7 +509,7 @@ does (your subscription or key); larik-rook asks for none.
 running process. `claude` has `command` (default `claude`), `args` (extra arguments for it), `env` and `permission`.
 
 **`claude.permission`** decides how Claude Code's permission requests are answered. `/approvals` changes it from the chat,
-where `rook` is shown as `match`:
+where `rook` is shown as `match`; `"match"` is accepted in `config.json` too:
 
 | Value | What happens | Status bar |
 |---|---|---|

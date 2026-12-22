@@ -27,6 +27,8 @@ func decode(b []byte) (Config, error) {
 	if err := json.Unmarshal(b, &doc); err != nil || doc == nil {
 		return cfg, errors.New("config.json: expected an object")
 	}
+	cfg.Sandbox.Mode = canonicalString("sandbox.mode", cfg.Sandbox.Mode)
+	cfg.Claude.Permission = canonicalString("claude.permission", cfg.Claude.Permission)
 	if err := ValidateMode(cfg.Mode); err != nil {
 		return cfg, err
 	}

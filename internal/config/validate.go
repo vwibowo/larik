@@ -101,6 +101,7 @@ func validURL(s string) error {
 	return nil
 }
 func validateField(f Field, v any) error {
+	v = Canonical(f.Path, v)
 	if v == nil {
 		switch f.Kind {
 		case "optional-int", "auto-int", "auto-bool", "money", "json", "list", "paths", "globs", "envmap", "map":
@@ -282,6 +283,7 @@ func Risks(before, after Document) []string {
 	var out []string
 	for _, p := range Changed(before, after) {
 		v, _ := after.Get(p)
+		v = Canonical(p, v)
 		switch p {
 		case "subagents.enabled":
 			if v == true {

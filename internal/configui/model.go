@@ -220,7 +220,7 @@ func (m *Model) sectionSummary(sec string) string {
 		return raw("provider", "default") + " / " + raw("model", "default") + " · " + raw("mode", "build")
 	case "Sandbox & environment":
 		sandbox := "off"
-		if raw("sandbox.mode", "off") == "project" {
+		if config.Canonical("sandbox.mode", raw("sandbox.mode", "off")) == "project" {
 			sandbox = "on"
 		}
 		return "sandbox " + sandbox + " · network " + raw("sandbox.network", "all") + " · env " + raw("bash_env.mode", "inherit")

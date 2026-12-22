@@ -48,7 +48,7 @@ func (m *model) savedWord(path string, q quick) string {
 	if !ok {
 		return "?"
 	}
-	v := snap.Document.Value(f)
+	v := config.Canonical(path, snap.Document.Value(f))
 	for _, w := range q.order {
 		if config.Equal(q.words[w], v) {
 			return w

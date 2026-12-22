@@ -212,6 +212,25 @@ func DefaultsDocument() Document {
 	_ = json.Unmarshal(b, &d)
 	return d
 }
+// aliases are the words /sandbox and /approvals use, accepted in config.json as well: "on" is sandbox.mode
+// "project", "match" is claude.permission "rook". The rest of the program only ever sees the stored value.
+var aliases = map[string]map[string]string{
+	"sandbox.mode":      {"on": "project"},
+	"claude.permission": {"match": "rook"},
+}
+
+// Canonical returns the stored value an alias stands for, and any other value unchanged.
+func Canonical(path string, v any) any {
+	if s, ok := v.(string); ok {
+		if c, ok := aliases[path][s]; ok {
+			return c
+		}
+	}
+	return v
+}
+
+func canonicalString(path, s string) string { return Canonical(path, s).(string) }
+
 func (d Document) Value(f Field) any {
 	if v, ok := d.Get(f.Path); ok {
 		return v
@@ -220,6 +239,7 @@ func (d Document) Value(f Field) any {
 	return v
 }
 func Summary(f Field, v any) string {
+	v = Canonical(f.Path, v)
 	if f.Kind == "deadline" && Equal(v, 0) {
 		return "Off (no elapsed deadline)"
 	}

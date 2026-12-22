@@ -278,7 +278,7 @@ func buildClaude(cfg *config.Config) (*Result, error) {
 	switch c.Permission {
 	case "", "rook", "ask", "allow", "deny":
 	default:
-		return nil, fmt.Errorf(`claude.permission %q: use "rook", "ask", "allow" or "deny"`, c.Permission)
+		return nil, fmt.Errorf(`claude.permission %q: use "rook" (or "match"), "ask", "allow" or "deny"`, c.Permission)
 	}
 	if c.Permission == "" {
 		c.Permission = "rook" // behave like larik-rook's own shell: its sandbox setting decides

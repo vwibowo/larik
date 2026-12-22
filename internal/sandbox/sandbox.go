@@ -56,7 +56,7 @@ func New(s Settings, e Env, larikHome string) (*Confinement, error) {
 	switch s.Mode {
 	case "", "off", "project":
 	default:
-		return nil, fmt.Errorf(`sandbox.mode %q: use "off" or "project"`, s.Mode)
+		return nil, fmt.Errorf(`sandbox.mode %q: use "off" or "project" (or "on")`, s.Mode)
 	}
 	switch s.Network {
 	case "", "all", "local", "none":

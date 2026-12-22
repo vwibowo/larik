@@ -117,3 +117,38 @@ func TestClaudeSandboxed(t *testing.T) {
 		}
 	}
 }
+
+// The words /sandbox and /approvals use are accepted in config.json and mean the stored values.
+func TestSlashCommandWordsAreAliases(t *testing.T) {
+	home := t.TempDir()
+	b := []byte(`{"provider":"claude-code","sandbox":{"mode":"on"},"claude":{"permission":"match"}}`)
+	if err := os.WriteFile(filepath.Join(home, "config.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Sandbox.Mode != "project" || cfg.Claude.Permission != "rook" || !cfg.ClaudeSandboxed() {
+		t.Fatalf("aliases not resolved: mode %q permission %q", cfg.Sandbox.Mode, cfg.Claude.Permission)
+	}
+	var doc Document
+	if err := DecodeDocument(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate(doc, home); err != nil {
+		t.Fatalf("aliases must validate: %v", err)
+	}
+	for path, want := range map[string]string{"sandbox.mode": "On", "claude.permission": "Match larik-rook"} {
+		f, _ := Find(path)
+		if got := Summary(f, doc.Value(f)); got != want {
+			t.Errorf("%s shown as %q, want %q", path, got, want)
+		}
+	}
+	for path, v := range map[string]string{"acp.permission": "match", "sandbox.mode": "maybe", "claude.permission": "on"} {
+		f, _ := Find(path)
+		if ValidateValue(f, v) == nil {
+			t.Errorf("%s %q must be rejected", path, v)
+		}
+	}
+}
