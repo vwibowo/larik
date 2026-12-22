@@ -5,56 +5,9 @@ import (
 	"os"
 	"runtime"
 	"strings"
-	"time"
 
-	"larik/internal/config"
 	"larik/internal/desktop/rex"
-	"larik/internal/session"
-	sessionstatus "larik/internal/status"
 )
-
-// resumableAgentSessions finds the last Larik conversation opened in each
-// Desktop terminal. A normal exit releases its status file; a machine restart
-// leaves the PID set, so only an interrupted conversation is reopened.
-type agentResume struct {
-	ID  string
-	Dir string
-}
-
-func resumableAgentSessions(dataDir string) map[string]agentResume {
-	projects, err := session.Index(dataDir, session.IndexOptions{Scratch: true})
-	if err != nil {
-		return nil
-	}
-	type candidate struct {
-		agent       agentResume
-		updated     time.Time
-		interrupted bool
-	}
-	latest := map[string]candidate{}
-	for _, project := range projects {
-		for _, info := range project.Sessions {
-			file, ok := sessionstatus.Read(info.Path)
-			if !ok || file.DesktopSession == "" || file.FrontEnd != "tui" {
-				continue
-			}
-			if prior, ok := latest[file.DesktopSession]; ok && !file.Updated.After(prior.updated) {
-				continue
-			}
-			latest[file.DesktopSession] = candidate{
-				agent: agentResume{ID: info.ID, Dir: info.Cwd}, updated: file.Updated,
-				interrupted: file.PID > 0 && !file.Running(),
-			}
-		}
-	}
-	out := map[string]agentResume{}
-	for terminal, c := range latest {
-		if c.interrupted {
-			out[terminal] = c.agent
-		}
-	}
-	return out
-}
 
 // knownResumes start again agents that don't report how (OSC 7577) but
 // can continue their latest conversation in a directory. A pane whose
@@ -108,9 +61,6 @@ func (a *App) startResume(p *Pane, argv []string, dir string, cols, rows int) {
 		return
 	}
 	a.startTerminalCommand(p, cols, rows, resumeCommand(argv))
-	// Once the program ends the pane is the user's shell, not a Larik
-	// conversation to replace.
-	p.resumedAgent = false
 }
 
 // windowsCommandLine quotes argv for a Windows shell, roughly.
@@ -128,7 +78,6 @@ func windowsCommandLine(argv []string) string {
 // What a terminal whose session a restart took starts with.
 const (
 	resumeShell   = iota // the user's shell
-	resumeLarik          // a Larik conversation, argv run directly
 	resumeProgram        // a program, argv started by startResume
 )
 
@@ -139,13 +88,10 @@ type resumeAction struct {
 }
 
 // resumer decides what the terminals of a restored layout whose sessions
-// are gone start with: the Larik conversation interrupted there, then the
-// OSC 7577 record of the program that ran there, then an agent of
-// knownResumes, else a shell.
+// are gone start with: the OSC 7577 record of the program that ran there
+// (Larik reports one), then an agent of knownResumes, else a shell.
 type resumer struct {
 	enabled bool
-	larik   map[string]agentResume
-	exe     string
 	take    func(sid string) (rex.ResumeRecord, bool)
 	// known are the agents of knownResumes started again, by directory:
 	// two panes would continue the same conversation.
@@ -157,13 +103,8 @@ type resumer struct {
 func (a *App) newResumer() *resumer {
 	r := &resumer{enabled: prefs.resumeAgentsOn(), take: a.takeResume, known: map[string]bool{}, isDir: isDir}
 	if a.isRemote() {
-		// Another machine's directories are not here to look at, and
-		// this machine's Larik conversations are not its: its programs
-		// come back from their records only.
+		// Another machine's directories are not here to look at.
 		r.isDir = func(string) bool { return true }
-	} else if r.enabled {
-		r.larik = resumableAgentSessions(config.DataDir())
-		r.exe, _ = os.Executable()
 	}
 	return r
 }
@@ -176,12 +117,6 @@ func (r *resumer) plan(s *savedNode, startDir string) resumeAction {
 	rec, recorded := r.take(s.SID)
 	if !r.enabled {
 		return resumeAction{}
-	}
-	if agent, ok := r.larik[s.SID]; ok {
-		if r.exe == "" || !r.dirOK(agent.Dir) {
-			return resumeAction{}
-		}
-		return resumeAction{kind: resumeLarik, argv: []string{r.exe, "-resume", agent.ID}, dir: agent.Dir}
 	}
 	if recorded {
 		dir := rec.Cwd

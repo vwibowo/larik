@@ -90,10 +90,7 @@ type Pane struct {
 	// restored tells that the session was made anew for a pane of a
 	// saved layout whose session was gone.
 	restored bool
-	// resumedAgent returns this pane to a shell when its recovered Larik
-	// conversation exits.
-	resumedAgent bool
-	startDir     string
+	startDir string
 }
 
 func (p *Pane) terminalState() *terminalplugin.State {
@@ -345,7 +342,6 @@ func (a *App) startTerminalCommand(p *Pane, cols, rows int, command []string) {
 		info = rex.SessionInfo{ID: "", Exited: true}
 	}
 	p.empty, p.SID, p.info = false, info.ID, info
-	p.resumedAgent = len(command) > 0 && info.ID != ""
 	if p.info.Dir == "" {
 		p.info.Dir = dir
 	}
@@ -454,14 +450,6 @@ func (a *App) attach(p *Pane, cols, rows int) {
 					return
 				}
 				a.reportClosed(p)
-				if p.resumedAgent && p.terminal() != nil {
-					cols, rows := p.terminal().Size()
-					old := p.terminal()
-					p.SID, p.instance, p.empty, p.resumedAgent = "", &terminalplugin.State{FontSize: s.FontSize}, true, false
-					old.Close()
-					a.startTerminal(p, cols, rows)
-					return
-				}
 				a.sessionEnded(p)
 			})
 		},
@@ -1150,9 +1138,6 @@ func (a *App) restore() bool {
 			}
 			cols, rows := terminalState.Cols, terminalState.Rows
 			switch act := resume.plan(s, p.startDir); act.kind {
-			case resumeLarik:
-				p.startDir = act.dir
-				a.startTerminalCommand(p, cols, rows, act.argv)
 			case resumeProgram:
 				a.startResume(p, act.argv, act.dir, cols, rows)
 			default:

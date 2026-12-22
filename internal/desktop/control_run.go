@@ -83,8 +83,7 @@ func (a *App) startRun(p *Pane, run string) {
 		}
 		return
 	}
+	// When the program ends the pane stays a shell, and when that ends
+	// the pane closes.
 	a.startTerminalCommand(p, 0, 0, runCommand(run))
-	// The pane is not a restored Larik conversation: when the program
-	// ends it stays a shell, and when that ends the pane closes.
-	p.resumedAgent = false
 }

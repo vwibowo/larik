@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"larik/internal/config"
 	"larik/internal/desktop/integration"
+	"larik/internal/larikdir"
 )
 
 // CleanupClassic removes only classic integrations carrying Larik ownership markers.
@@ -151,7 +151,7 @@ type classicHostTab struct {
 }
 
 func classicHost(op string) ([]classicHostTab, bool, error) {
-	sum := sha256.Sum256([]byte(config.DataDir()))
+	sum := sha256.Sum256([]byte(larikdir.Data()))
 	name := "larik-desktop-host-" + hex.EncodeToString(sum[:6]) + ".sock"
 	dir := os.TempDir()
 	if len(filepath.Join(dir, name)) > 100 && runtime.GOOS != "windows" {

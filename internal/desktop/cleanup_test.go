@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"larik/internal/config"
+	"larik/internal/larikdir"
 )
 
 func TestCleanupClassicOwnershipAndReport(t *testing.T) {
@@ -65,7 +65,7 @@ func TestCleanupClassicActiveHostRefusal(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	// Match the classic host socket name without starting a host process.
-	path := classicHostPathForTest(config.DataDir())
+	path := classicHostPathForTest(larikdir.Data())
 	_ = os.Remove(path)
 	ln, err := net.Listen("unix", path)
 	if err != nil {

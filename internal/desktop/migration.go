@@ -7,12 +7,14 @@ import (
 	"os"
 	"path/filepath"
 
-	"larik/internal/config"
 	database "larik/internal/desktop/plugins/database/data"
 	"larik/internal/desktop/rex"
+	"larik/internal/larikdir"
 )
 
-func classicDatabasePath() string { return config.DesktopDatabasePath() }
+func classicDatabasePath() string {
+	return filepath.Join(larikdir.Config(), "desktop-databases.json")
+}
 func classicMigrationMarker() string {
 	return filepath.Join(rex.Dir(), "classic-database-import-v1")
 }
