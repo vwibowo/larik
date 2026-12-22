@@ -410,7 +410,7 @@ func TestStatusFooterRookPolicy(t *testing.T) {
 	}
 	m.runtime = provider.RuntimeInfo{Delegated: true, Policy: "rook", Permission: "ask", AgentSandboxed: true, AgentPermissionMode: "acceptEdits"}
 	got := plainStatus(m.meter())
-	if !strings.Contains(got, "agent bash sandboxed") || !strings.Contains(got, "requests auto · sandboxed") || strings.Contains(got, "unconfined") {
+	if !strings.Contains(got, "agent bash sandboxed") || !strings.Contains(got, "requests auto") || strings.Contains(got, "auto · sandboxed") || strings.Contains(got, "unconfined") {
 		t.Fatal(got)
 	}
 	if d := m.statusDetails(); !strings.Contains(d, "match larik-rook (sandbox on)") {

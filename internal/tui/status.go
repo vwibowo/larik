@@ -49,10 +49,10 @@ func (m *model) permissionLabel() string {
 	switch {
 	case m.runtime.Bypassed():
 		return "bypass"
-	case m.runtime.Policy == "rook" && m.runtime.AgentSandboxed:
-		return "auto · sandboxed" // project edits and sandboxed Bash approved; the rest is asked
 	case m.runtime.Policy == "rook":
-		return "auto" // as larik-rook's own shell with the sandbox off: everything approved
+		// Sandbox off: everything approved. On: project edits and sandboxed Bash approved, the rest asked; the
+		// shell label beside it ("agent bash sandboxed") already says which, so it is not repeated here.
+		return "auto"
 	case m.runtime.AgentPermissionMode != "":
 		return m.runtime.Permission + " · " + m.runtime.AgentPermissionMode
 	}
