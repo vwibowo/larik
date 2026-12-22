@@ -32,6 +32,8 @@ var commands = []command{
 	{"/messages", "", "select messages for review, copy and actions (ctrl+g / F6)"},
 	{"/tools", "", "inspect tool chains and retained command output (ctrl+o)"},
 	{"/status", "", "inspect active settings, authority, usage and pending changes"},
+	{"/plan", "", "switch to read-only planning (native providers only)"},
+	{"/build", "", "switch to implementation and command execution"},
 }
 
 // item is one line of the suggestion list. insert replaces the token being completed.

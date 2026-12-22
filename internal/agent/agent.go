@@ -19,6 +19,7 @@ import (
 	"larik-rook/internal/provider"
 	"larik-rook/internal/sandbox"
 	"larik-rook/internal/session"
+	"larik-rook/internal/subagents"
 	"larik-rook/internal/telemetry"
 )
 
@@ -62,6 +63,8 @@ type Agent struct {
 	mu           sync.Mutex // guards pending and Prov/Prices, which the UI touches from another goroutine
 	tool         provider.Tool
 	User         string
+
+	planWorkspace *subagents.Workspace // pinned only during a Plan task
 	// Sleep replaces time-based waiting; tests set it to avoid real delays.
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Snap, when set, checkpoints the files at the start of each Submit and records its end.
@@ -196,17 +199,43 @@ func (a *Agent) Submit(ctx context.Context, text string) (reply string, err erro
 	if err = ctx.Err(); err != nil {
 		return "", err
 	}
+	// Claim the task before opening a workspace or invoking callbacks, so an
+	// idle-time SetMode cannot race with task preparation or finalization.
+	a.mu.Lock()
+	if a.taskContext != nil {
+		a.mu.Unlock()
+		return "", errors.New("an agent task is already running")
+	}
+	if err = config.ValidateMode(a.Cfg.Mode); err != nil {
+		a.mu.Unlock()
+		return "", err
+	}
+	if a.planning() && a.delegating() {
+		a.mu.Unlock()
+		return "", errors.New("Plan mode is not supported by delegated agents")
+	}
+	a.taskContext = ctx
+	a.mu.Unlock()
+	defer func() { a.mu.Lock(); a.taskContext = nil; a.mu.Unlock() }()
+	if a.planning() {
+		w, e := a.openPlanWorkspace()
+		if e != nil {
+			return "", fmt.Errorf("Plan mode: %w", e)
+		}
+		a.planWorkspace = w
+		defer func() { w.Close(); a.planWorkspace = nil }()
+	}
 	ctx, taskDone := a.beginTask(ctx)
 	a.mu.Lock()
 	a.taskContext = ctx
 	a.mu.Unlock()
-	defer func() { taskDone(err); a.mu.Lock(); a.taskContext = nil; a.mu.Unlock() }()
+	defer func() { taskDone(err) }()
 	a.stage("starting", 0)
 	a.wire()
 	if a.Sess.Info.Title == "" {
 		a.Sess.Info.Title = clip(strings.Join(strings.Fields(text), " "), 80)
 	}
-	if a.Snap != nil {
+	if a.Snap != nil && !a.planning() {
 		a.stage("preparing_undo", 0)
 		// The checkpoint runs while the model is first called, so it does not hold the model up; the first
 		// command waits for it, so it can never run before the files are recorded.
@@ -310,7 +339,7 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 			} // a failed compaction is told and the call goes on with the context as it is
 		}
 		ctx = telemetry.Scope(ctx, a.Sess.Meta.Turn, 0)
-		req := provider.Request{Instructions: a.Prompt, Items: a.Sess.Items, Tools: a.tools(),
+		req := provider.Request{Instructions: a.instructions(), Items: a.Sess.Items, Tools: a.tools(),
 			SessionID: a.Sess.Meta.SessionID}
 		if a.delegating() {
 			req.Tools = nil
@@ -425,6 +454,12 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 }
 
 func (a *Agent) runCall(ctx context.Context, k int, c provider.Call) string {
+	if a.planning() {
+		if c.ID == "" {
+			c.ID = fmt.Sprintf("plan-%d-%d", a.Sess.Meta.Turn, k)
+		}
+		return a.runPlanCall(ctx, c)
+	}
 	if c.Name == "subagents" {
 		return a.runSubagents(ctx, k, c)
 	}

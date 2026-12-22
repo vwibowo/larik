@@ -25,6 +25,8 @@ func stageLabel(name string) string {
 		return "receiving response"
 	case "running_subagents":
 		return "running read-only subagents"
+	case "inspecting_workspace":
+		return "inspecting workspace (read-only)"
 	case "running_command":
 		return "running command"
 	case "awaiting_permission":

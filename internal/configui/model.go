@@ -221,7 +221,7 @@ func (m *Model) section(sec string) {
 		s.help = "Wizard: sandbox → network/paths → environment → agent exceptions. Changes require restart; current protection does not change."
 	}
 	if sec == "Provider & model" {
-		s.help = "Wizard: provider → model → authentication. Use Advanced connection for endpoint/protocol overrides. Saving does not switch this conversation."
+		s.help = "Wizard: provider → model → authentication → startup mode. Use Advanced connection for endpoint/protocol overrides. Saving does not switch this conversation."
 	}
 	s.rows = append(s.rows, row{label: "Guided setup wizard…", action: func() { m.wizard(sec) }})
 	for _, f := range config.SectionFields(sec) {

@@ -345,6 +345,7 @@ func TestProviderWizardClearsDependentConnectionOverrides(t *testing.T) {
 	choose(t, m, "Claude Code")
 	choose(t, m, "Next step")
 	choose(t, m, "Next step")
+	choose(t, m, "Next step") // startup mode follows authentication
 	choose(t, m, "Finish (update draft)")
 	for _, path := range []string{"api_base", "api_type", "model"} {
 		if _, ok := m.draft.Get(path); ok {

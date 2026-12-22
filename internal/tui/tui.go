@@ -260,7 +260,7 @@ func newModel(root context.Context, o Options) *model {
 	m.hi = len(m.hist)
 	m.checkTrust()
 	m.resize(80, 24)
-	m.add(kInfo, fmt.Sprintf("larik-rook · %s%s\nenter send · shift+enter newline · click messages · ctrl+g select · /help",
+	m.add(kInfo, fmt.Sprintf("larik-rook · %s%s\nenter send · shift+enter newline · shift+tab mode · /help",
 		o.Title, map[bool]string{true: " · " + o.Cwd}[o.Cwd != ""]))
 	if o.Safety != "" {
 		safety := strings.SplitN(o.Safety, "\n", 2)[0]
@@ -792,6 +792,18 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
+	// Mode switching is an idle composer action, not completion or submission.
+	// Pickers above and review/inspector routing retain ownership of their keys.
+	if msg.String() == "shift+tab" || msg.String() == "f4" {
+		if m.messages != nil {
+			return nil
+		}
+		mode := "plan"
+		if m.statusConfig().EffectiveMode() == "plan" {
+			mode = "build"
+		}
+		return m.command("/" + mode)
+	}
 	if c, ok := m.sugKey(msg); ok {
 		return c
 	}
@@ -951,6 +963,28 @@ func (m *model) command(text string) tea.Cmd {
 	switch f[0] {
 	case "/quit", "/exit":
 		return tea.Quit
+	case "/plan", "/build":
+		if m.running {
+			return say("Wait for the current task to finish before switching modes.")
+		}
+		if len(f) != 1 {
+			return fail("usage: " + f[0])
+		}
+		mode := strings.TrimPrefix(f[0], "/")
+		if err := m.ag.SetMode(mode); err != nil {
+			return fail(err.Error())
+		}
+		if m.opt.Config != nil {
+			if m.opt.Config.Sources == nil {
+				m.opt.Config.Sources = map[string]string{}
+			}
+			m.opt.Config.Sources["mode"] = "session " + f[0] + " switch"
+		}
+		m.captureStatus()
+		if mode == "plan" {
+			return say("Plan mode · read-only workspace tools only. Use /build when you are ready to implement.")
+		}
+		return say("Build mode · implementation and commands enabled under existing permissions and limits.")
 	case "/status":
 		m.openStatus()
 		return nil
@@ -1019,6 +1053,7 @@ func (m *model) command(text string) tea.Cmd {
 		}
 		sb.WriteString("@path                    name a file or folder (type @ to search)\n" +
 			"!command                 run a shell command yourself; the model is told its output\n" +
+			"shift+tab / F4 toggle Plan/Build (idle only)\n" +
 			"ctrl+g / F6 select messages · click message for actions\n" +
 			"ctrl+o tool activity · ctrl+c interrupts · ↑/↓ earlier input · pgup/pgdn scroll\n" +
 			"While the model works, anything you type is queued and delivered before its next call.")
@@ -1427,6 +1462,10 @@ func (m *model) accept(it item) {
 
 // shell runs a command the person typed after "!", shows what it printed, and tells the model about it.
 func (m *model) shell(cmd string) tea.Cmd {
+	if m.statusConfig().EffectiveMode() == "plan" {
+		m.add(kInfo, "Plan mode does not execute commands. Switch to /build first.")
+		return nil
+	}
 	if cmd == "" {
 		m.add(kInfo, "usage: !<command>  runs it in "+m.cwd()+" and tells the model what it printed")
 		return nil

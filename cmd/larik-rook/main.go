@@ -41,6 +41,7 @@ var promptTmpl string
 
 func main() {
 	provFlag := flag.String("provider", "", "provider id: a catalog provider, or the agents agy and claude-code (see `larik-rook providers`)")
+	modeFlag := flag.String("mode", "", "startup mode: plan (read-only) or build (default)")
 	modelFlag := flag.String("model", "", "model id")
 	prompt := flag.String("p", "", "run headless: activity on stderr, final reply on stdout")
 	initialPrompt := flag.String("prompt", "", "open the TUI and send this as the first message")
@@ -77,7 +78,7 @@ func main() {
 		case *cont && *resumeID != "":
 			err = fmt.Errorf("use -c for the newest session here or -r ID for one session, not both")
 		default:
-			err = run(*prompt, *cont, *resumeID, *provFlag, *modelFlag, *initialPrompt)
+			err = run(*prompt, *cont, *resumeID, *provFlag, *modelFlag, *initialPrompt, *modeFlag)
 		}
 	}
 	if err != nil {
@@ -86,7 +87,7 @@ func main() {
 	}
 }
 
-func run(prompt string, cont bool, resumeID, prov, model, initialPrompt string) error {
+func run(prompt string, cont bool, resumeID, prov, model, initialPrompt, mode string) error {
 	sources := map[string]string{}
 	if prov != "" {
 		sources["provider"] = "CLI --provider"
@@ -98,6 +99,13 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt string) 
 	cfg, err := config.Load(home)
 	if err != nil {
 		return err
+	}
+	if mode != "" {
+		if err := config.ValidateMode(mode); err != nil {
+			return err
+		}
+		cfg.Mode = mode
+		sources["mode"] = "CLI --mode"
 	}
 	if cfg.Workdir != "" {
 		cfg.Workdir = config.ExpandPath(cfg.Workdir)
@@ -258,6 +266,7 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt string) 
 	// first provider's own format.
 	newProvider := func(spec string) (*setup.Result, string, error) {
 		c := cfg.WithoutOverrides("api_type", "api_base", "api_key_env")
+		c.Mode = a.Cfg.Mode // mode switches are runtime authority, not the launch default
 		d := config.Default()
 		c.Provider, c.Model, c.ContextWindow = spec, "", nil
 		c.APIType, c.APIBase, c.APIKeyEnv = d.APIType, d.APIBase, d.APIKeyEnv // those belong to the first provider

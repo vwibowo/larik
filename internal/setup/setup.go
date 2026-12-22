@@ -34,6 +34,12 @@ type Result struct {
 // Build resolves cfg.Provider/cfg.Model. Credentials: the ChatGPT sign-in for OpenAI's own address when there is
 // one (auth auto|chatgpt), otherwise the key from the environment or auth.json.
 func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
+	if err := config.ValidateMode(cfg.Mode); err != nil {
+		return nil, err
+	}
+	if cfg.EffectiveMode() == "plan" && (IsClaude(cfg) || IsACP(cfg)) {
+		return nil, errors.New("Plan mode is not supported by delegated agents; use Build or a native model provider")
+	}
 	if IsClaude(cfg) {
 		return buildClaude(cfg)
 	}

@@ -43,6 +43,9 @@ func (m *model) statusConfig() config.Config {
 }
 
 func (m *model) shellLabel() string {
+	if m.statusConfig().EffectiveMode() == "plan" && !m.bang {
+		return "shell disabled"
+	}
 	if m.bang {
 		return "user shell unrestricted"
 	}
@@ -146,6 +149,12 @@ type statusSegment struct {
 // fitStatus selects by priority, then renders in the supplied reading order. Every
 // segment is independently measured; marker space is reserved only if fields must be omitted.
 func fitStatus(width int, segments []statusSegment) string {
+	return fitStatusStyled(width, segments, nil)
+}
+
+// Style only after choosing and measuring plain text. Themes must not add
+// padding/borders: terminal cell widths and narrow-screen priorities stay exact.
+func fitStatusStyled(width int, segments []statusSegment, styleFor func(statusSegment) lipgloss.Style) string {
 	if width <= 0 {
 		return ""
 	}
@@ -215,6 +224,8 @@ func fitStatus(width int, segments []statusSegment) string {
 		}
 		if segments[i].warning {
 			text = warnSty.Render(text)
+		} else if styleFor != nil {
+			text = styleFor(segments[i]).Render(text)
 		} else {
 			text = dim.Render(text)
 		}
@@ -226,6 +237,49 @@ func fitStatus(width int, segments []statusSegment) string {
 	return strings.Join(out, dim.Render(" · "))
 }
 
+// statusSegmentStyle gives the footer a small semantic palette rather than
+// coloring everything equally. Literal labels retain meaning without color.
+func (m *model) statusSegmentStyle(s statusSegment) lipgloss.Style {
+	switch {
+	case s.priority == 99: // provider/model
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("#CDD6F4")).Bold(true)
+	case strings.HasPrefix(s.full, "PLAN ["):
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("#89DCEB")).Background(lipgloss.Color("#16343D")).Bold(true)
+	case strings.HasPrefix(s.full, "BUILD ["):
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("#FFB86C")).Background(lipgloss.Color("#3B281C")).Bold(true)
+	case strings.HasPrefix(s.full, "ctx "):
+		return m.contextStatusStyle()
+	case s.full == "shell disabled" || s.full == "shell project" || s.full == "shell project+":
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("#A6D6A8"))
+	case strings.Contains(s.full, "unrestricted") || strings.Contains(s.full, "unconfined"):
+		return warnSty
+	case strings.HasPrefix(s.full, "effort "):
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("#B4A6E8"))
+	case strings.Contains(s.full, "$"):
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("#A6ADC8"))
+	case strings.HasPrefix(s.full, "Ctrl+O"):
+		return toolSt
+	default:
+		return dim
+	}
+}
+
+func (m *model) contextStatusStyle() lipgloss.Style {
+	cfg := m.statusConfig()
+	if m.meta.LastContext <= 0 || cfg.ContextWindow == nil || *cfg.ContextWindow <= 0 {
+		return dim
+	}
+	used := float64(m.meta.LastContext) / float64(*cfg.ContextWindow)
+	switch {
+	case used >= .9:
+		return errSty.Bold(true)
+	case used >= .7:
+		return warnSty
+	default:
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("#89B4FA"))
+	}
+}
+
 // meter always occupies one row; overflow remains available in /status.
 func (m *model) meter() string {
 	title := statusText(m.opt.Title)
@@ -233,7 +287,11 @@ func (m *model) meter() string {
 		title = statusText(m.runtime.Model)
 	}
 	shortTitle := ansi.Truncate(title, max(6, min(24, m.width/4)), "…")
-	runtime := []statusSegment{{title, shortTitle, 60, false}}
+	mode := strings.ToUpper(m.statusConfig().EffectiveMode())
+	runtime := []statusSegment{
+		{title, shortTitle, 99, false},
+		{mode + " [Shift+Tab]", mode, 98, false},
+	}
 	if m.runtime.Effort != "" {
 		runtime = append(runtime, statusSegment{"effort " + m.runtime.Effort, "eff " + m.runtime.Effort, 80, false})
 	}
@@ -277,10 +335,10 @@ func (m *model) meter() string {
 		elapsedText = fmt.Sprintf("session %.1fm", time.Since(m.meta.T0).Minutes())
 	}
 	if m.hasToolActivity() {
-		usage = append(usage, statusSegment{"Ctrl+O details", "Ctrl+O", 75, false})
+		usage = append(usage, statusSegment{"Ctrl+O details", "Ctrl+O", 97, false})
 	}
 	usage = append(usage, statusSegment{elapsedText, "", 40, false}, statusSegment{"/status", "", 30, false})
-	return fitStatus(m.width, append(runtime, usage...))
+	return fitStatusStyled(m.width, append(runtime, usage...), m.statusSegmentStyle)
 }
 
 func (m *model) openStatus() {
@@ -369,10 +427,12 @@ func (m *model) statusDetails() string {
 		field("Delegated tools", "not confined by the model-shell sandbox")
 		field("Permission requests", m.runtime.Permission+" (only requests the external agent makes)")
 		field("Agent environment", "agent-specific sign-in variables are retained when filtering")
-	} else {
+	} else if cfg.EffectiveMode() != "plan" {
 		field("Native shell approvals", "none; model commands do not ask first")
 	}
-	if m.shellPolicy.Mode == "project" && !m.runtime.Delegated {
+	if cfg.EffectiveMode() == "plan" {
+		field("Model-shell network", "no model shell is exposed; model API traffic is still permitted")
+	} else if m.shellPolicy.Mode == "project" && !m.runtime.Delegated {
 		field("Model-shell network", m.shellPolicy.Network+"; does not restrict harness model API traffic")
 		field("Shell writes", "project, session, temporary and tool-cache folders, plus configured exceptions")
 		field("Shell reads/sockets", "credential folders and Unix sockets restricted, subject to exceptions")
@@ -388,7 +448,13 @@ func (m *model) statusDetails() string {
 	paths("Configured extra denied reads", m.shellPolicy.DenyRead)
 	paths("Configured read exceptions", m.shellPolicy.AllowRead)
 	paths("Configured socket exceptions", m.shellPolicy.AllowSockets)
-	field("User !commands", "always outside the model-shell sandbox")
+	field("Mode", cfg.EffectiveMode())
+	if cfg.EffectiveMode() == "plan" {
+		field("Plan authority", "scoped read_file, list_files, search_files only; no shell, MCP or subagents")
+		field("User !commands", "disabled in Plan mode; switch to /build first")
+	} else {
+		field("User !commands", "always outside the model-shell sandbox")
+	}
 	field("Boundary", "sandbox/environment filtering is not a strong security boundary; use a VM for untrusted code")
 	field("Environment caveat", "commands may still see parent environment secrets through process listings; keep keys in auth.json and launch without exported secrets")
 	b.WriteString("\nUSAGE & LIMITS\n")
@@ -436,7 +502,7 @@ func (m *model) statusDetails() string {
 		}
 	}
 	field("Session token totals", fmt.Sprintf("in %d; cached %d; out %d", m.meta.InputTokens, m.meta.CachedTokens, m.meta.OutputTokens))
-	field("Read-only subagents", fmt.Sprintf("enabled %t; parallel %d; task allowance %d; session workers %d / requests %d", cfg.Subagents.Enabled && !m.runtime.Delegated, cfg.Subagents.MaxParallel, cfg.Subagents.MaxTasks, m.meta.SubagentCalls, m.meta.SubagentRequests))
+	field("Read-only subagents", fmt.Sprintf("enabled %t; parallel %d; task allowance %d; session workers %d / requests %d", cfg.Subagents.Enabled && !m.runtime.Delegated && cfg.EffectiveMode() != "plan", cfg.Subagents.MaxParallel, cfg.Subagents.MaxTasks, m.meta.SubagentCalls, m.meta.SubagentRequests))
 	b.WriteString("\nWORKSPACE / SESSION\n")
 	field("Workdir", cfg.Workdir)
 	field("Session", filepath.Base(m.statusDir))

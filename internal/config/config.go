@@ -13,6 +13,8 @@ import (
 
 // Config mirrors FreeHand's DEFAULT_CONFIG. Zero pointers mean "unlimited" or "unset".
 type Config struct {
+	Mode string `json:"mode"` // build (default) or read-only plan
+
 	// explicit distinguishes a saved default-valued connection override from an omitted one.
 	explicit           map[string]bool
 	Model              string   `json:"model"`
@@ -78,7 +80,7 @@ type ClaudeSettings struct {
 // Default returns the built-in settings.
 func Default() Config {
 	return Config{
-		Model: "", Provider: "openai", APIType: "responses", APIBase: "https://api.openai.com/v1",
+		Mode: "build", Model: "", Provider: "openai", APIType: "responses", APIBase: "https://api.openai.com/v1",
 		APIKeyEnv: "OPENAI_API_KEY", Auth: "auto", Stream: true, ReasoningEffort: "high",
 		BashTimeoutS: 120, ToolOutputMaxChars: 40000, StatusLine: true, MaxTurns: 1000, RequestMaxRetries: 4,
 		RequestTimeoutS: 600, StreamIdleTimeoutS: 120, ConnectionMaxRetries: 4, RetryTimeoutS: 120, SnapshotTimeoutS: 30,

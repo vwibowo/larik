@@ -13,6 +13,9 @@ import (
 )
 
 func (a *Agent) tools() []provider.Tool {
+	if a.planning() {
+		return subagents.FileTools()
+	}
 	tools := []provider.Tool{a.tool}
 	if a.Cfg.Subagents.Enabled && !a.delegating() {
 		remaining := a.Cfg.Subagents.MaxTasks - a.subagentStarted

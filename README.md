@@ -2,8 +2,8 @@
 
 A Go port of the ideas in [microsoft/FreeHand](https://github.com/microsoft/FreeHand): an agent harness that leaves
 the decisions to the model. One `bash` tool, a ~100-word runtime prompt, a context the model edits itself
-(`transcript.json`), and a meter after every turn. No plan mode or todo tool. Native API sessions can opt into bounded,
-read-only parallel analysis workers; the coordinator still owns edits and command execution.
+(`transcript.json`), and a meter after every turn. Build mode keeps the minimal tool loop; Plan mode provides enforced
+read-only inspection (no todo tool). Native API sessions can opt into bounded, read-only parallel analysis workers; the coordinator still owns edits and command execution.
 
 > **No sandbox by default.** The model's commands run with your permissions and nothing asks first. An opt-in macOS
 > sandbox and environment filter narrow that (see [Limiting what the model can do](#limiting-what-the-model-can-do-opt-in));
@@ -314,6 +314,42 @@ UI reflows, uses incremental string builders and bounded output tails, and pause
 It does not silently lower reasoning effort, switch models, enable lossy compaction, disable undo/sandboxing, or parallelize
 arbitrary shell commands. Model quality/latency presets and more aggressive context/storage policies require measured trials.
 
+## Plan and Build modes
+
+**Build** is the default: the model can implement changes and run commands under your existing sandbox, environment,
+and task limits. **Plan** is read-only workspace inspection for native model providers, including compatible local LLM
+endpoints. It can read files, search, ask questions, and propose an implementation and verification plan, but cannot
+execute commands or make changes through tools.
+
+```sh
+larik-rook --mode plan                    # start the TUI in Plan mode
+larik-rook --mode plan -p "Plan a fix for the failing tests"  # headless planning
+larik-rook --mode build                   # normal implementation mode
+```
+
+In the TUI, press **Shift+Tab** (or **F4**) to toggle modes, or use **`/plan`** / **`/build`** between tasks.
+The shortcut preserves your draft, does not switch during a running task, and leaves dialogs/inspectors in control of
+their keys. The current mode is shown as a colored footer badge and in `/status`. Context usage turns amber at 70%
+and red at 90%; authority labels remain visible even without color.
+Switching preserves the conversation, so Build can implement the plan. Plan never automatically transitions to Build.
+The manual `!command` shortcut is also disabled in Plan; switch to Build first.
+
+Plan is enforced in both tool advertisement and execution: only **`read_file`**, **`list_files`**, and **`search_files`**
+are exposed. Shell, MCP, subagents, and unknown/stale tool calls are rejected, even if a model requests them.
+The readers reuse the bounded subagent workspace implementation: workspace-relative paths only, no symlinks, special
+or multiply-linked files, known credential paths, application/session state, or configured `sandbox.deny_read` paths.
+Plan refuses a workspace rooted at the filesystem root, the entire home directory, or a protected application path.
+It does not checkpoint workspace files for undo. Session transcripts and harness state are still saved normally;
+read-only does not mean no model API traffic or no application-state writes. Credential-path filtering is not a guarantee
+that source files contain no secrets.
+
+Set **`"mode": "plan"`** or **`"mode": "build"`** in `config.json` for the startup default (also editable in `/config`;
+restart to apply the saved default). `--mode` overrides that default. `/plan` and `/build` affect only the running agent;
+resuming a session uses the startup mode, not the mode from its previous run.
+
+Delegated agents (**agy/ACP and Claude Code**) manage their own tools, so Plan is rejected for them rather than
+pretending to enforce read-only behavior. Use Build with those integrations or choose a native model provider.
+
 ## config.json
 
 All keys are optional, but an unknown key is an error: larik-rook will not start, and names the key. This catches typos such
@@ -331,7 +367,7 @@ as `"sandbx"`, which would otherwise leave the protection you meant to turn on s
 }
 ```
 
-- **All keys** (defaults in brackets). `provider` ["openai"], `model` [""], `api_type` ["responses"; `responses`, `completions`
+- **All keys** (defaults in brackets). `mode` ["build"; `plan` or `build`], `provider` ["openai"], `model` [""], `api_type` ["responses"; `responses`, `completions`
   or `messages`], `api_base` ["https://api.openai.com/v1"], `api_key_env` ["OPENAI_API_KEY"], `auth` ["auto"; `auto`, `chatgpt`,
   `api_key` or `none`], `stream` [true], `reasoning_effort` ["high"], `max_output_tokens` [unset], `workdir` [the current
   folder], `bash_timeout_s` [120], `tool_output_max_chars` [40000], `status_line` [true], `max_turns` [1000, per message],

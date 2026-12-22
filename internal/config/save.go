@@ -27,6 +27,9 @@ func decode(b []byte) (Config, error) {
 	if err := json.Unmarshal(b, &doc); err != nil || doc == nil {
 		return cfg, errors.New("config.json: expected an object")
 	}
+	if err := ValidateMode(cfg.Mode); err != nil {
+		return cfg, err
+	}
 	cfg.explicit = map[string]bool{}
 	for p := range doc {
 		cfg.explicit[p] = true
