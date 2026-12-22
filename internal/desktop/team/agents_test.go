@@ -12,6 +12,7 @@ func TestLaunchBuildsEachAgentsCommand(t *testing.T) {
 		env  []string
 	}{
 		{Role{Agent: "claude"}, `claude "$LARIK_TASK_PROMPT"`, nil},
+		{Role{Agent: "larik", Model: "gpt-5.5"}, `larik --model "$LARIK_TASK_MODEL" --prompt "$LARIK_TASK_PROMPT"`, []string{"LARIK_TASK_MODEL=gpt-5.5"}},
 		{Role{Agent: "claude", Model: "opus", Args: "--permission-mode acceptEdits"},
 			`claude --model "$LARIK_TASK_MODEL" --permission-mode acceptEdits "$LARIK_TASK_PROMPT"`, []string{"LARIK_TASK_MODEL=opus"}},
 		{Role{Agent: "codex", Model: "gpt-6-sol"}, `codex --model "$LARIK_TASK_MODEL" "$LARIK_TASK_PROMPT"`, []string{"LARIK_TASK_MODEL=gpt-6-sol"}},

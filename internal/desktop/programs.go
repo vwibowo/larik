@@ -53,6 +53,7 @@ var (
 	emptyTile = program{Glyph: "larik", TileBg: ui.Hex(larikIconBackground), TileFg: ui.Hex(larikIconForeground)}
 
 	programs = map[string]program{
+		"larik":     {Name: "Larik", Glyph: "larik", TileBg: ui.Hex(larikIconBackground), TileFg: ui.Hex(larikIconForeground)},
 		"codex":     {Name: "Codex", Glyph: "brand:openai", TileBg: ui.Hex("#f7f7f7"), TileFg: ui.Hex("#1a1a1a"), TileBorder: true},
 		"claude":    {Name: "Claude Code", Glyph: "brand:claude", TileBg: ui.Hex("#d97757"), TileFg: ui.Hex("#ffffff")},
 		"node":      {Name: "Node", Glyph: "node-hex", TileBg: ui.Hex("#5fa04e"), TileFg: ui.Hex("#ffffff"), TileGlyph: "brand:nodedotjs"},

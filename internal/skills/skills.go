@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"larik/internal/agentsmd"
+	desktopskill "larik/internal/desktop/skill"
 )
 
 const (
@@ -24,7 +25,7 @@ const (
 // Skill is one skill found on disk.
 type Skill struct {
 	Name, Description, Path string // Path is the SKILL.md file
-	Owner                   string // "yours" or "project"
+	Owner                   string // "yours", "project" or "built-in"
 }
 
 // Result is the skills to offer, and a project folder with skills that was left out for lack of trust.
@@ -36,11 +37,14 @@ type Result struct {
 // ProjectDir is where a project keeps its skills.
 func ProjectDir(workdir string) string { return filepath.Join(workdir, ".larik", "skills") }
 
-// Load lists the person's skills and, if workdir is trusted, the project's. A project skill replaces a personal one
-// of the same name, since it is the more specific.
+// Load lists the built-in skills, the person's and, if workdir is trusted, the project's. A project skill replaces a
+// personal one of the same name, since it is the more specific, and either replaces a built-in one.
 func Load(home, workdir string) Result {
 	var res Result
 	byName := map[string]Skill{}
+	for _, s := range builtin(home) {
+		byName[s.Name] = s
+	}
 	for _, s := range scan(filepath.Join(home, "skills"), "yours") {
 		byName[s.Name] = s
 	}
@@ -61,6 +65,20 @@ func Load(home, workdir string) Result {
 		res.Skills = res.Skills[:maxSkills]
 	}
 	return res
+}
+
+// builtin are the skills larik ships: larik-desktop, to drive Larik Desktop's panes. The model reads a skill from
+// disk, so each is kept up to date under home/builtin-skills; one that cannot be written is left out.
+func builtin(home string) []Skill {
+	path := filepath.Join(home, "builtin-skills", desktopskill.Name, "SKILL.md")
+	text := desktopskill.Text("larik")
+	if b, err := os.ReadFile(path); err != nil || string(b) != text {
+		if os.MkdirAll(filepath.Dir(path), 0o700) != nil || os.WriteFile(path, []byte(text), 0o600) != nil {
+			return nil
+		}
+	}
+	_, desc := parseHeader([]byte(text))
+	return []Skill{{Name: desktopskill.Name, Description: desc, Path: path, Owner: "built-in"}}
 }
 
 func isDir(p string) bool { st, err := os.Stat(p); return err == nil && st.IsDir() }

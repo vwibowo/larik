@@ -24,6 +24,7 @@ const CustomAgent = "custom"
 
 // Agents are the CLI agents Desktop knows how to start.
 var Agents = []Agent{
+	{ID: "larik", Name: "Larik", ModelHint: "a model of its saved provider"},
 	{ID: "claude", Name: "Claude Code", ModelHint: "its default",
 		Models: []string{"opus", "sonnet", "haiku", "fable", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"}},
 	{ID: "codex", Name: "Codex", ModelHint: "its default",
@@ -81,6 +82,8 @@ func (r Role) Launch() (command string, env []string) {
 		args = " " + a
 	}
 	switch agent {
+	case "larik":
+		command = "larik" + model + args + ` --prompt "$LARIK_TASK_PROMPT"`
 	case "codex":
 		command = "codex" + model + args + ` "$LARIK_TASK_PROMPT"`
 	case "gemini":
