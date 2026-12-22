@@ -184,6 +184,7 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt, mode st
 	}
 	snap := snapshots.New(home, dir, cfg.Workdir)
 	a := agent.New(cfg, built.Provider, sess, render(dir))
+	defer func() { a.Sess.Unlock() }() // /clear, /resume and /provider may replace the initial session
 	a.Prices, a.Snap, a.Vision = built.Prices, snap, built.Vision
 	// A person who asked for limits must never get none: a bad setting stops the program here.
 	conf, err := sandbox.New(cfg.Sandbox, cfg.BashEnv, home)
@@ -331,8 +332,15 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt, mode st
 			configSources: sources,
 			initialPrompt: initialPrompt,
 			newProvider:   newProvider,
-			undo:          func() (*snapshots.Result, error) { return snap.Undo() },
-			sessions:      func() []session.Listed { return sameFolder(home, cfg.Workdir, a.Sess.Dir) },
+			newSession: func() error {
+				next, err := freshSession(home, a, render, firstContext)
+				if err == nil {
+					snap = next
+				}
+				return err
+			},
+			undo:     func() (*snapshots.Result, error) { return snap.Undo() },
+			sessions: func() []session.Listed { return sameFolder(home, cfg.Workdir, a.Sess.Dir) },
 			resume: func(l session.Listed) error {
 				if l.Info.APIType != "" && l.Info.APIType != apiType {
 					return fmt.Errorf("that session speaks %s; this one %s. Start larik-rook with --provider/--model for it",
@@ -519,6 +527,7 @@ type tuiHooks struct {
 	configRefresh func()
 	initialPrompt string
 	newProvider   func(spec string) (*setup.Result, string, error)
+	newSession    func() error
 	undo          func() (*snapshots.Result, error)
 	sessions      func() []session.Listed
 	resume        func(session.Listed) error
@@ -556,6 +565,7 @@ func runTUI(a *agent.Agent, current func() *setup.Result, cfg config.Config, sto
 		Config:        &configOpt,
 		Providers:     func() []tui.Choice { return providerChoices(&cfg) },
 		NewProvider:   h.newProvider,
+		NewSession:    h.newSession,
 		Undo:          h.undo, Sessions: h.sessions, Resume: h.resume, ShowHistory: h.history,
 		Cwd: cfg.Workdir, History: loadHistory(), SaveHistory: saveHistory, Startup: h.startup, Trust: h.trust, Fork: h.fork, Models: h.models, Skills: h.skills, Safety: h.safety, Untrusted: h.untrusted, Rename: h.rename, Delete: h.delete,
 		Term: h.term,

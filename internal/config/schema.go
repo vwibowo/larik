@@ -193,9 +193,6 @@ func (d Document) Config() (Config, error) {
 func DefaultsDocument() Document {
 	c := Default()
 	c.Compaction = c.Compaction.Fill()
-	c.Sandbox.Mode = "off"
-	c.Sandbox.Network = "all"
-	c.BashEnv.Mode = "inherit"
 	c.ACP.Command = "agy"
 	c.ACP.Args = []string{"acp"}
 	c.ACP.Permission = "ask"

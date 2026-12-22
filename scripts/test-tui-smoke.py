@@ -324,6 +324,13 @@ def smoke(t):
     assert 'scrolled up' not in t.text(), 'Page Down did not restore follow mode'
     t.expect('Waiting for cancellation')
     t.snapshot('12-interrupted-transcript')
+    t.send('/clear\r')
+    t.expect('new chat on local smoke fixture')
+    assert 'History anchor' not in t.text() and 'Inspection complete:' not in t.text(), 'Clear left old conversation visible'
+    t.snapshot('17-clear-new-chat')
+    t.send('fresh\r')
+    t.expect('Fresh context: 1 user messages.')
+    t.snapshot('18-clear-fresh-context')
     t.send('\x04')
     t.process.wait(timeout=5)
     assert t.process.returncode == 0, 'Fixture did not exit cleanly'

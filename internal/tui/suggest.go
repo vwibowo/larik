@@ -25,6 +25,7 @@ var commands = []command{
 	{"/delete", "", "delete an earlier session of this folder"},
 	{"/undo", "", "take back the last turn's file changes"},
 	{"/rewind", "", "go back to an earlier message (also: esc esc)"},
+	{"/clear", "", "start a new chat; keep provider/model and retain earlier sessions"},
 	{"/skills", "", "list the skills you can run as /name"},
 	{"/trust", "", "load this folder's AGENTS.md and skills"},
 	{"/quit", "", "leave"},

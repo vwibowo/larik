@@ -98,7 +98,12 @@ terminal, and the file goes to the model as an image (png, jpeg, gif or webp, up
 `transcript.json` in the API's own format. If the catalog says the model has no vision the path is sent as text instead;
 set `"vision": true` in config.json for a model the catalog does not know. Works with `-p` too.
 
-Sessions: `/rename <title>` retitles the current one (a bare `/rename` starts from the current title). `/delete` lists the
+Sessions: **`/clear` starts a new chat session** on the current provider/model, keeping the current Plan/Build mode and
+runtime settings. It resets the conversation and usage display without deleting the previous chat or changing workspace
+files; use `/resume` to return to it. If work is running, finish it or press Ctrl+C and wait for it to stop before clearing.
+Local input history remains available with ↑/↓, but is not sent as context to the new chat.
+
+`/rename <title>` retitles the current one (a bare `/rename` starts from the current title). `/delete` lists the
 other sessions of this folder and asks before removing one; keep is the default answer. It deletes the session's
 conversation and outputs only, never project files; the folder's undo history is shared and stays. From the shell:
 `larik-rook sessions` lists this folder's sessions by id, `sessions rename ID TITLE`, `sessions delete ID`.
@@ -137,7 +142,7 @@ Typing helps you along: `/` lists the commands (and `/model ` lists models), `@`
 working folder (or complete a path like `@src/`), and `!cmd` runs a shell command yourself and tells the model what it
 printed. ↑↓ choose, Tab completes, Enter accepts, Esc closes.
 
-Commands: `/tools` (tool chains and retained command/output details; also **Ctrl+O**), `/status` (read-only runtime details), `/config` (settings, wizards, credentials and trust), `/model [provider/model]` (a picker; same API type only), `/provider [name]` (a picker of every provider, agents
+Commands: `/clear` (new chat; keep provider/model and previous sessions), `/tools` (tool chains and retained command/output details; also **Ctrl+O**), `/status` (read-only runtime details), `/config` (settings, wizards, credentials and trust), `/model [provider/model]` (a picker; same API type only), `/provider [name]` (a picker of every provider, agents
 first; it starts a **new session** on the one you choose, because a transcript cannot move between providers; `/resume`
 goes back), `/resume [N]` (a picker), `/fork`, `/undo`,
 `/trust`, `/help`, `/quit`. Ctrl+C interrupts a turn. Typing while the model works queues a message for its next call.

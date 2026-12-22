@@ -61,6 +61,14 @@ func (f *fixture) Send(ctx context.Context, req provider.Request, onText func(st
 	}
 	reply := ""
 	switch strings.TrimSpace(prompt) {
+	case "fresh":
+		users := 0
+		for _, it := range req.Items {
+			if role, _ := f.Text(it); role == "user" {
+				users++
+			}
+		}
+		reply = fmt.Sprintf("Fresh context: %d user messages.", users)
 	case "chain":
 		onText("Inspecting the synthetic project.\n\n")
 		for i := 0; i < 12; i++ {
@@ -138,7 +146,21 @@ func main() {
 	a := agent.New(cfg, &fixture{}, s, "")
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	if err := tui.Run(ctx, tui.Options{Agent: a, Title: "local smoke fixture", APIType: "fixture", Startup: "Synthetic only · no credentials, network, or real tools"}); err != nil {
+	if err := tui.Run(ctx, tui.Options{Agent: a, NewSession: func() error {
+		dir, err := session.NewDir(root)
+		if err != nil {
+			return err
+		}
+		next, err := session.Open(dir)
+		if err != nil {
+			return err
+		}
+		if err = next.Save(); err != nil {
+			return err
+		}
+		a.Rebind(next, "", nil)
+		return nil
+	}, Title: "local smoke fixture", APIType: "fixture", Startup: "Synthetic only · no credentials, network, or real tools"}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

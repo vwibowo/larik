@@ -63,3 +63,38 @@ func TestAllowAgentsIsAKnownSandboxKey(t *testing.T) {
 		t.Fatalf("%+v %v", cfg.Sandbox, err)
 	}
 }
+
+func TestUnrestrictedDefaults(t *testing.T) {
+	check := func(t *testing.T, cfg Config) {
+		t.Helper()
+		if cfg.Sandbox.Mode != "off" || cfg.Sandbox.Network != "all" || cfg.BashEnv.Mode != "inherit" {
+			t.Fatalf("expected unrestricted defaults, got sandbox=%+v bash_env=%+v", cfg.Sandbox, cfg.BashEnv)
+		}
+	}
+	t.Run("built-in", func(t *testing.T) { check(t, Default()) })
+	t.Run("missing config", func(t *testing.T) {
+		cfg, err := Load(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, cfg)
+	})
+	t.Run("empty config", func(t *testing.T) {
+		home := t.TempDir()
+		if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, cfg)
+	})
+	t.Run("editor defaults", func(t *testing.T) {
+		cfg, err := DefaultsDocument().Config()
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, cfg)
+	})
+}

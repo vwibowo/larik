@@ -55,6 +55,8 @@ type Options struct {
 	// Sessions lists resumable sessions for this folder, newest first; Resume switches to one.
 	Sessions func() []session.Listed
 	Resume   func(session.Listed) error
+	// NewSession starts a separate empty conversation on the current provider/model.
+	NewSession func() error
 	// Rename retitles the running session; Delete removes another one (never the running one).
 	Rename func(title string) error
 	Delete func(session.Listed) error
@@ -1112,6 +1114,8 @@ func (m *model) command(text string) tea.Cmd {
 		// The model must know its edits are gone, or its next command works from files that no longer exist.
 		m.ag.Note("[harness] the person undid your last turn (" + clipText(res.Label, 60) + "): " + undoFacts(res))
 		return say(undoMessage(res))
+	case "/clear":
+		return m.clearChat(f[1:])
 	case "/resume":
 		return m.resume(f[1:])
 	case "/provider":

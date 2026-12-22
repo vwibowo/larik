@@ -84,6 +84,9 @@ func Default() Config {
 		APIKeyEnv: "OPENAI_API_KEY", Auth: "auto", Stream: true, ReasoningEffort: "high",
 		BashTimeoutS: 120, ToolOutputMaxChars: 40000, StatusLine: true, MaxTurns: 1000, RequestMaxRetries: 4,
 		RequestTimeoutS: 600, StreamIdleTimeoutS: 120, ConnectionMaxRetries: 4, RetryTimeoutS: 120, SnapshotTimeoutS: 30,
+		// Match FreeHand: commands run with user permissions and the full environment.
+		Sandbox:   sandbox.Settings{Mode: "off", Network: "all"},
+		BashEnv:   sandbox.Env{Mode: "inherit"},
 		Subagents: DefaultSubagents(),
 	}
 }

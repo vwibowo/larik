@@ -17,7 +17,9 @@
     "09-live-80",
     "10-scrolled-up",
     "11-cancel-in-inspector",
-    "12-interrupted-transcript"
+    "12-interrupted-transcript",
+    "17-clear-new-chat",
+    "18-clear-fresh-context"
   ],
   "provider": "synthetic; no credentials, model requests, or real tool execution",
   "clipboard": "OSC52 payload verified; actual OS clipboard support is terminal-dependent"

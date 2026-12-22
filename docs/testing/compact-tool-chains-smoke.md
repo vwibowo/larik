@@ -18,7 +18,7 @@ python3 -m venv /tmp/rook-tui-smoke-venv
 
 The runner builds `internal/tui/testdata/terminal-smoke` into a temporary directory,
 starts it on a pseudo-terminal, sends real key sequences, resizes the terminal,
-and records 17 screen snapshots, `report.json`, and `terminal.raw` in the artifact
+and records 19 screen snapshots, `report.json`, and `terminal.raw` in the artifact
 directory. The fixture uses a temporary session and deletes it on clean exit.
 The synthetic permission prompt does not authorize any real execution.
 
@@ -46,6 +46,8 @@ The synthetic permission prompt does not authorize any real execution.
 | Edit & resend with unsent input | Confirmation protects draft; Keep current draft is the default |
 | Ctrl+G selection | Keyboard selection/actions preserve the draft |
 | Approval during message Review | Review closes and approval takes priority |
+| `/clear` after a conversation | Old messages/tool groups disappear; a new-chat notice is shown |
+| First prompt after `/clear` | Scripted provider receives one fresh user message, not the old chat |
 | Ctrl+D at idle | Application exits cleanly |
 
 Representative compact transcript:
@@ -121,3 +123,15 @@ resize-invalidated presses, menu/review layouts at narrow widths, keyboard navig
 copy-size limits, full retained command/output separation, cancellation, live-edit
 guards, session-reference cleanup, paused auto-follow, and Esc/rewind isolation.
 Tool Review is a snapshot at opening; View tool details remains the live inspector.
+
+## Fresh chat command
+
+The runner ends by invoking `/clear`, recording `17-clear-new-chat`, sending a
+fresh prompt, and recording `18-clear-fresh-context`. The synthetic provider
+checks that the request contains only the new user message. Production session
+creation is additionally covered by CLI-layer tests: distinct persisted session
+IDs, zeroed context/usage, unchanged old transcript, old-session resume listing,
+new writer lock/old lock release, pending-message isolation, preserved runtime
+settings (including Plan mode), and failure atomicity. Local ACP/Claude Code
+fixture tests verify that rebinding starts fresh conversations while retaining
+the selected model and old remote-session records.

@@ -295,6 +295,7 @@ func (a *Agent) Note(text string) {
 func (a *Agent) Rebind(s *session.Session, prompt string, snap Snapshotter) {
 	a.mu.Lock()
 	a.Sess, a.Prompt, a.Snap, a.pending, a.pendingNotes, a.notes = s, prompt, snap, nil, nil, nil
+	a.failedCompactSize, a.failedCompactTurn = 0, 0
 	a.mu.Unlock()
 }
 
