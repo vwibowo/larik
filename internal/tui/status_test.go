@@ -351,8 +351,11 @@ func TestStatusFooterDelegatedAgent(t *testing.T) {
 	m.opt.Title = "claude-code/opus"
 	m.runtime = provider.RuntimeInfo{Delegated: true, Permission: "ask", Auth: "agent-managed", Reported: "claude-opus-x[1m]"}
 	got := plainStatus(m.meter())
-	if strings.Contains(got, "Shift+Tab") || !strings.Contains(got, "BUILD") {
-		t.Fatalf("no Plan toggle to offer a delegated agent: %s", got)
+	if strings.Contains(got, "Shift+Tab") || strings.Contains(got, "BUILD") {
+		t.Fatalf("no Plan toggle or static BUILD for a delegated agent: %s", got)
+	}
+	if strings.Contains(got, "cost unknown") {
+		t.Fatalf("hide permanent cost unknown from delegated agent footer: %s", got)
 	}
 	if !strings.Contains(got, "claude-code/opus (claude-opus-x[1m])") || !strings.Contains(got, "requests ask") {
 		t.Fatal(got)
@@ -375,6 +378,9 @@ func TestStatusFooterDelegatedAgent(t *testing.T) {
 	m.resize(70, 24) // narrow: a bypass still shows, ahead of usage fields
 	if got := plainStatus(m.meter()); !strings.Contains(got, "requests bypass") {
 		t.Fatal(got)
+	}
+	if got := plainStatus(m.meter()); !strings.Contains(got, "agent open") && !strings.Contains(got, "agent unconfined") {
+		t.Fatalf("expected agent unconfined/open on narrow footer: %s", got)
 	}
 
 	// The reported model refreshes from the provider between tasks; an alias-only title stays as asked.

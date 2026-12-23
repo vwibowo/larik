@@ -327,13 +327,11 @@ func (m *model) meter() string {
 	}
 	shortTitle := ansi.Truncate(base, max(6, min(24, m.width/4)), "…")
 	mode := strings.ToUpper(m.statusConfig().EffectiveMode())
-	modeFull := mode + " [Shift+Tab]"
-	if m.runtime.Delegated { // Plan mode is refused for agents that run their own tools: no toggle to offer
-		modeFull = mode
-	}
 	runtime := []statusSegment{
 		{title, shortTitle, 99, false},
-		{modeFull, mode, 98, false},
+	}
+	if !m.runtime.Delegated { // Plan mode is refused for agents that run their own tools: BUILD is always static
+		runtime = append(runtime, statusSegment{mode + " [Shift+Tab]", mode, 98, false})
 	}
 	if m.runtime.Effort != "" {
 		runtime = append(runtime, statusSegment{"effort " + m.runtime.Effort, "eff " + m.runtime.Effort, 80, false})
@@ -350,6 +348,8 @@ func (m *model) meter() string {
 		shellCompact = "user shell open"
 	case "agent bash sandboxed":
 		shellCompact = "agent sbx"
+	case "agent unconfined":
+		shellCompact = "agent open"
 	}
 	runtime = append(runtime, statusSegment{m.shellLabel(), shellCompact, 95, (m.runtime.Delegated && !m.runtime.AgentSandboxed) || m.bang})
 	if m.shellPolicy.Mode == "project" && !m.runtime.Delegated && !m.bang {
@@ -382,7 +382,11 @@ func (m *model) meter() string {
 		runtime = append([]statusSegment{{text, compact, 100, true}}, runtime...)
 	}
 	ctx, compactCtx := m.contextLabel()
-	usage := []statusSegment{{ctx, compactCtx, 90, false}, {m.costLabel(), "", 70, false}}
+	costText := m.costLabel()
+	if m.runtime.Delegated && costText == "cost unknown" {
+		costText = ""
+	}
+	usage := []statusSegment{{ctx, compactCtx, 90, false}, {costText, "", 70, false}}
 	elapsedText := ""
 	if m.running && !m.taskStarted.IsZero() {
 		elapsedText = "task " + elapsed(time.Since(m.taskStarted))
