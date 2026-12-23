@@ -1,0 +1,18 @@
+goos: darwin
+goarch: arm64
+pkg: larik/internal/tui
+cpu: Apple M3
+BenchmarkComposerTyping/history=0/draft=80-8         	    1680	    214809 ns/op	   46230 B/op	     541 allocs/op
+BenchmarkComposerTyping/history=0/draft=80-8         	    1638	    213992 ns/op	   46095 B/op	     541 allocs/op
+BenchmarkComposerTyping/history=0/draft=80-8         	    1656	    213706 ns/op	   46252 B/op	     541 allocs/op
+BenchmarkComposerTyping/history=0/draft=4096-8       	     202	   1738017 ns/op	  423708 B/op	    1397 allocs/op
+BenchmarkComposerTyping/history=0/draft=4096-8       	     204	   1733756 ns/op	  422528 B/op	    1397 allocs/op
+BenchmarkComposerTyping/history=0/draft=4096-8       	     202	   1735372 ns/op	  423901 B/op	    1397 allocs/op
+BenchmarkComposerTyping/history=2000/draft=80-8      	    1257	    281165 ns/op	   83601 B/op	     550 allocs/op
+BenchmarkComposerTyping/history=2000/draft=80-8      	    1252	    281409 ns/op	   83607 B/op	     550 allocs/op
+BenchmarkComposerTyping/history=2000/draft=80-8      	    1256	    282566 ns/op	   83826 B/op	     550 allocs/op
+BenchmarkComposerTyping/history=2000/draft=4096-8    	     196	   1786862 ns/op	  441782 B/op	    1404 allocs/op
+BenchmarkComposerTyping/history=2000/draft=4096-8    	     196	   1788741 ns/op	  442093 B/op	    1404 allocs/op
+BenchmarkComposerTyping/history=2000/draft=4096-8    	     196	   1790358 ns/op	  443229 B/op	    1404 allocs/op
+PASS
+ok  	larik/internal/tui	8.121s

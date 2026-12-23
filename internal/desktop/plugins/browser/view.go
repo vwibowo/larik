@@ -43,7 +43,8 @@ func View(c *ui.Context, options ViewOptions) {
 	if b.View != nil {
 		page = b.View.Page()
 	}
-	if page != nil && b.URL != "" && !page.IsLoading() {
+	loading := page != nil && page.IsLoading()
+	if page != nil && b.URL != "" && !loading {
 		// A hash link or history.pushState changes the address without a
 		// navigation event: follow the page's own address.
 		if u := page.URL(); u != "" {
@@ -70,7 +71,7 @@ func View(c *ui.Context, options ViewOptions) {
 				page.GoForward()
 			}
 			glyph := "↻"
-			if page != nil && page.IsLoading() {
+			if loading {
 				glyph = "×"
 			}
 			if button(c, options.Colors, glyph, "Reload or Stop", page == nil).Clicked() {

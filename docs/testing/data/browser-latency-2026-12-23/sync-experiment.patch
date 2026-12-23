@@ -1,0 +1,72 @@
+--- a/internal/gpu/metal/metal.go
++++ b/internal/gpu/metal/metal.go
+@@ -17,6 +17,7 @@
+ 	"image"
+ 	"os"
+ 	"runtime"
++"slices"
+ 	"strings"
+ 	"sync"
+ 	"time"
+@@ -457,6 +458,7 @@
+ 	// under it). pre fetches the drawables of frames following each
+ 	// other, and pending is a frame waiting for its drawable (present.go).
+ 	synced, holes bool
++ holeOps []scene.Op
+ 	pre           presenter
+ 	pending       pendingFrame
+ 	// post runs a function on the main thread (SetPost), fetched has the
+@@ -1745,6 +1747,19 @@
+ 	return false
+ }
+ 
++// holeLayout records holes and clipping, independent of terminal glyphs.
++func holeLayout(s *scene.Scene, dst []scene.Op) []scene.Op {
++ dst = dst[:0]
++ if !hasHoles(s) { return dst }
++ for _, op := range s.Ops {
++  switch op.Kind {
++  case scene.OpHole, scene.OpPushClip, scene.OpPopClip:
++   dst = append(dst, op)
++  }
++ }
++ return dst
++}
++
+ // Ready reports whether a frame following the last one can draw at once,
+ // as none waits for its drawable (present.go); otherwise wake runs, on the
+ // main thread, once it has.
+@@ -1792,11 +1807,16 @@
+ 		scale /= float64(s.Zoom)
+ 	}
+ 	changes := r.layerChanges(s, scale)
++ // Synchronize native view changes, not unrelated terminal updates beside
++ // stationary webviews. Preserve clip ops as well as the holes themselves.
++ nextHoleOps := holeLayout(s, nil)
++ holeChanged := !slices.Equal(r.holeOps, nextHoleOps)
++
+ 	if r.pending.cb != 0 {
+ 		// A frame not paced by the display, as a resize's, draws after
+ 		// the one waiting for its drawable, which fetches none for it
+ 		// when it takes its own.
+-		if err := r.finishPending(!changes && !hasHoles(s) && !r.holes); err != nil {
++		if err := r.finishPending(!changes && !holeChanged); err != nil {
+ 			return err
+ 		}
+ 	}
+@@ -1816,13 +1836,14 @@
+ 	// Others present as soon as the GPU has them, sparing a commit of the
+ 	// transaction for each.
+ 	holes := hasHoles(s)
+-	sync := changed || holes || r.holes
++	sync := changed || holeChanged
+ 	if runtime.GOOS == "ios" {
+ 		// The frames draw on Go's thread, apart from UIKit's, which has
+ 		// no run loop to commit a transaction they would present with.
+ 		sync = false
+ 	}
+ 	r.holes = holes
++ r.holeOps = append(r.holeOps[:0], nextHoleOps...)
+ 	if sync {
+ 		// A drawable fetched before the layer changed, or to present
+ 		// on its own, is not this frame's.

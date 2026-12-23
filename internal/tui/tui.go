@@ -184,6 +184,7 @@ type model struct {
 	opt                                                Options
 	ag                                                 *agent.Agent
 	ta                                                 textarea.Model
+	composerWidth                                      int // last requested textarea width; avoid duplicate height recalculation
 	vp                                                 viewport.Model
 	sp                                                 spinner.Model
 	md                                                 *glamour.TermRenderer
@@ -405,7 +406,11 @@ func (m *model) resize(w, h int) {
 
 // layout sizes the parts: the input box grows with its text, the message view takes what is left.
 func (m *model) layout() {
-	m.ta.SetWidth(max(1, m.width-6)) // border and padding
+	width := max(1, m.width-6) // border and padding
+	if width != m.composerWidth {
+		m.ta.SetWidth(width)
+		m.composerWidth = width
+	}
 	box := m.ta.Height() + 2
 	if m.messages != nil && m.messages.menu {
 		box = m.messageMenuHeight()

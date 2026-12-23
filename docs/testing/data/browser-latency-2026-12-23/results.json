@@ -1,0 +1,302 @@
+[
+  {
+    "repetition": 1,
+    "page": "none",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=27.235 p50=26.416 p90=34.626 p99=45.122 queue=0.137 handle=0.754 toPresent=1.892 toScreen=24.452 mainWait=0.000 blocked=0.000 newFrames=16.854 notShown=0.000\nplacement calls=0 geometry=0\n",
+    "stderr": "",
+    "elapsed": 8.021778916,
+    "cpu": 0.563476
+  },
+  {
+    "repetition": 1,
+    "page": "none",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=28.951 p50=28.788 p90=34.866 p99=49.349 queue=0.122 handle=0.755 toPresent=2.013 toScreen=26.061 mainWait=0.000 blocked=0.000 newFrames=16.014 notShown=0.000\nplacement calls=0 geometry=0\n",
+    "stderr": "",
+    "elapsed": 7.68918025,
+    "cpu": 0.5283319999999999
+  },
+  {
+    "repetition": 1,
+    "page": "blank",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=34.390 p50=34.157 p90=41.398 p99=47.605 queue=0.119 handle=0.746 toPresent=1.755 toScreen=31.770 mainWait=0.104 blocked=0.000 newFrames=22.464 notShown=13.889\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.642706208000002,
+    "cpu": 0.6591400000000001
+  },
+  {
+    "repetition": 1,
+    "page": "blank",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=32.648 p50=33.246 p90=41.098 p99=43.915 queue=0.117 handle=0.749 toPresent=1.768 toScreen=30.016 mainWait=0.119 blocked=0.000 newFrames=23.048 notShown=13.889\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.4981990419999995,
+    "cpu": 0.64286
+  },
+  {
+    "repetition": 1,
+    "page": "static",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=33.563 p50=32.763 p90=42.524 p99=46.608 queue=0.126 handle=0.783 toPresent=1.788 toScreen=30.865 mainWait=0.099 blocked=0.000 newFrames=22.140 notShown=10.606\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.412594082999998,
+    "cpu": 0.6261950000000001
+  },
+  {
+    "repetition": 1,
+    "page": "static",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=32.524 p50=31.094 p90=41.316 p99=48.181 queue=0.110 handle=0.734 toPresent=1.757 toScreen=29.923 mainWait=0.107 blocked=0.000 newFrames=22.464 notShown=10.145\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.533330290999999,
+    "cpu": 0.6384670000000003
+  },
+  {
+    "repetition": 1,
+    "page": "busy",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=57.620 p50=56.250 p90=64.329 p99=65.851 queue=0.031 handle=0.244 toPresent=0.602 toScreen=56.743 mainWait=0.024 blocked=0.000 newFrames=17.625 notShown=36.111\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.130459791,
+    "cpu": 0.6373699999999998
+  },
+  {
+    "repetition": 1,
+    "page": "busy",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=41.080 p50=40.847 p90=47.171 p99=48.773 queue=0.073 handle=0.256 toPresent=0.610 toScreen=40.140 mainWait=0.027 blocked=0.000 newFrames=16.487 notShown=36.486\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.657612749999998,
+    "cpu": 0.6777519999999999
+  },
+  {
+    "repetition": 1,
+    "page": "hidden",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=28.680 p50=27.521 p90=34.589 p99=48.360 queue=0.114 handle=0.738 toPresent=2.490 toScreen=25.339 mainWait=0.000 blocked=0.000 newFrames=15.254 notShown=0.000\nplacement calls=0 geometry=0\n",
+    "stderr": "",
+    "elapsed": 7.786331292,
+    "cpu": 0.6118230000000002
+  },
+  {
+    "repetition": 1,
+    "page": "hidden",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=45.655 p50=43.135 p90=52.167 p99=67.098 queue=0.117 handle=0.818 toPresent=2.850 toScreen=41.870 mainWait=0.000 blocked=0.000 newFrames=16.917 notShown=0.000\nplacement calls=0 geometry=0\n",
+    "stderr": "",
+    "elapsed": 7.4194875000000025,
+    "cpu": 0.6660399999999997
+  },
+  {
+    "repetition": 2,
+    "page": "none",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=47.042 p50=46.378 p90=52.266 p99=66.198 queue=0.123 handle=0.831 toPresent=3.107 toScreen=42.981 mainWait=0.000 blocked=0.000 newFrames=16.484 notShown=0.000\nplacement calls=0 geometry=0\n",
+    "stderr": "",
+    "elapsed": 7.294330916999996,
+    "cpu": 0.5689320000000002
+  },
+  {
+    "repetition": 2,
+    "page": "none",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=29.476 p50=27.556 p90=41.952 p99=49.593 queue=0.129 handle=0.798 toPresent=3.113 toScreen=25.435 mainWait=0.000 blocked=0.000 newFrames=17.442 notShown=0.000\nplacement calls=0 geometry=0\n",
+    "stderr": "",
+    "elapsed": 7.10805683400001,
+    "cpu": 0.5464019999999996
+  },
+  {
+    "repetition": 2,
+    "page": "blank",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=31.552 p50=31.546 p90=40.662 p99=44.449 queue=0.118 handle=0.720 toPresent=1.727 toScreen=28.988 mainWait=0.126 blocked=0.000 newFrames=20.833 notShown=9.091\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.6966429170000055,
+    "cpu": 0.6263790000000009
+  },
+  {
+    "repetition": 2,
+    "page": "blank",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=34.029 p50=33.848 p90=42.977 p99=48.988 queue=0.140 handle=0.685 toPresent=1.667 toScreen=31.537 mainWait=0.099 blocked=0.000 newFrames=23.420 notShown=12.329\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.4071861660000025,
+    "cpu": 0.6265049999999999
+  },
+  {
+    "repetition": 2,
+    "page": "static",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=32.340 p50=32.081 p90=41.456 p99=47.578 queue=0.111 handle=0.738 toPresent=1.659 toScreen=29.832 mainWait=0.096 blocked=0.000 newFrames=22.989 notShown=13.043\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.310357042000007,
+    "cpu": 0.6194030000000001
+  },
+  {
+    "repetition": 2,
+    "page": "static",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=32.350 p50=32.531 p90=44.906 p99=49.304 queue=0.116 handle=0.757 toPresent=1.779 toScreen=29.698 mainWait=0.099 blocked=0.000 newFrames=22.761 notShown=11.594\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.262163292000011,
+    "cpu": 0.6311529999999994
+  },
+  {
+    "repetition": 2,
+    "page": "busy",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=42.111 p50=41.489 p90=47.896 p99=49.583 queue=0.030 handle=0.254 toPresent=0.628 toScreen=41.200 mainWait=0.029 blocked=0.000 newFrames=17.164 notShown=36.111\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.341128249999997,
+    "cpu": 0.6831510000000005
+  },
+  {
+    "repetition": 2,
+    "page": "busy",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=41.111 p50=40.570 p90=47.948 p99=49.514 queue=0.038 handle=0.273 toPresent=0.626 toScreen=40.173 mainWait=0.027 blocked=0.000 newFrames=16.084 notShown=32.836\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.579809416000003,
+    "cpu": 0.6638819999999992
+  },
+  {
+    "repetition": 2,
+    "page": "hidden",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=26.501 p50=24.831 p90=32.831 p99=37.996 queue=0.125 handle=0.805 toPresent=1.775 toScreen=23.796 mainWait=0.000 blocked=0.000 newFrames=17.308 notShown=0.000\nplacement calls=0 geometry=0\n",
+    "stderr": "",
+    "elapsed": 7.290826624999994,
+    "cpu": 0.6074900000000003
+  },
+  {
+    "repetition": 2,
+    "page": "hidden",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=28.559 p50=26.510 p90=35.092 p99=49.883 queue=0.114 handle=0.768 toPresent=2.602 toScreen=25.074 mainWait=0.000 blocked=0.000 newFrames=16.423 notShown=0.000\nplacement calls=0 geometry=0\n",
+    "stderr": "",
+    "elapsed": 7.442801500000002,
+    "cpu": 0.6121869999999987
+  },
+  {
+    "repetition": 3,
+    "page": "none",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=43.720 p50=44.138 p90=49.322 p99=51.565 queue=0.140 handle=0.776 toPresent=1.383 toScreen=41.422 mainWait=0.000 blocked=0.000 newFrames=16.667 notShown=0.000\nplacement calls=0 geometry=0\n",
+    "stderr": "",
+    "elapsed": 7.3753934160000085,
+    "cpu": 0.5516400000000008
+  },
+  {
+    "repetition": 3,
+    "page": "none",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=44.205 p50=43.278 p90=50.049 p99=65.726 queue=0.126 handle=0.765 toPresent=1.951 toScreen=41.363 mainWait=0.000 blocked=0.000 newFrames=17.510 notShown=0.000\nplacement calls=0 geometry=0\n",
+    "stderr": "",
+    "elapsed": 7.145026917000024,
+    "cpu": 0.544293999999999
+  },
+  {
+    "repetition": 3,
+    "page": "blank",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=49.159 p50=48.621 p90=58.932 p99=61.687 queue=0.132 handle=0.752 toPresent=1.813 toScreen=46.461 mainWait=0.108 blocked=0.000 newFrames=21.708 notShown=11.765\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.512635375000002,
+    "cpu": 0.6707409999999996
+  },
+  {
+    "repetition": 3,
+    "page": "blank",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=33.191 p50=30.947 p90=44.576 p99=48.181 queue=0.103 handle=0.672 toPresent=1.578 toScreen=30.839 mainWait=0.100 blocked=0.000 newFrames=21.691 notShown=10.606\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.525140499999992,
+    "cpu": 0.6040160000000014
+  },
+  {
+    "repetition": 3,
+    "page": "static",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=49.654 p50=49.719 p90=55.993 p99=65.626 queue=0.126 handle=0.789 toPresent=1.800 toScreen=46.939 mainWait=0.102 blocked=0.000 newFrames=20.415 notShown=9.231\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.528766542,
+    "cpu": 0.6424909999999997
+  },
+  {
+    "repetition": 3,
+    "page": "static",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=34.637 p50=34.558 p90=44.252 p99=48.236 queue=0.110 handle=0.740 toPresent=1.797 toScreen=31.990 mainWait=0.101 blocked=0.000 newFrames=24.701 notShown=16.216\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.172091125000009,
+    "cpu": 0.6412620000000011
+  },
+  {
+    "repetition": 3,
+    "page": "busy",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=41.969 p50=42.425 p90=46.904 p99=48.730 queue=0.043 handle=0.253 toPresent=0.623 toScreen=41.050 mainWait=0.029 blocked=0.000 newFrames=16.071 notShown=30.769\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.608966082999984,
+    "cpu": 0.6691319999999976
+  },
+  {
+    "repetition": 3,
+    "page": "busy",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=41.255 p50=41.454 p90=48.097 p99=48.964 queue=0.040 handle=0.243 toPresent=0.602 toScreen=40.370 mainWait=0.025 blocked=0.000 newFrames=18.008 notShown=30.435\nplacement calls=1 geometry=1\n",
+    "stderr": "",
+    "elapsed": 7.230203082999992,
+    "cpu": 0.6463390000000011
+  },
+  {
+    "repetition": 3,
+    "page": "hidden",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=41.250 p50=40.664 p90=51.520 p99=65.012 queue=0.122 handle=0.801 toPresent=2.434 toScreen=37.894 mainWait=0.000 blocked=0.000 newFrames=16.854 notShown=0.000\nplacement calls=0 geometry=0\n",
+    "stderr": "",
+    "elapsed": 7.334318208000013,
+    "cpu": 0.6254310000000025
+  },
+  {
+    "repetition": 3,
+    "page": "hidden",
+    "variant": "optimized",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=28.877 p50=28.656 p90=35.107 p99=47.123 queue=0.116 handle=0.751 toPresent=2.311 toScreen=25.698 mainWait=0.000 blocked=0.000 newFrames=16.854 notShown=0.000\nplacement calls=0 geometry=0\n",
+    "stderr": "",
+    "elapsed": 7.341862375000005,
+    "cpu": 0.627482999999998
+  }
+]

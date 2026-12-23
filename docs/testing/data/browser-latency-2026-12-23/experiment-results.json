@@ -1,0 +1,98 @@
+[
+  {
+    "repetition": 1,
+    "page": "static",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=48.394 p50=46.809 p90=60.342 p99=65.908 queue=0.114 handle=0.719 toPresent=1.733 toScreen=45.829 mainWait=0.111 blocked=0.000 newFrames=22.628 notShown=11.429\nterminalInputVerified=true\nplacement calls=1 geometry=1\n",
+    "stderr": ""
+  },
+  {
+    "repetition": 1,
+    "page": "static",
+    "variant": "sync-experiment",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=34.624 p50=34.624 p90=47.381 p99=49.726 queue=0.107 handle=0.645 toPresent=3.252 toScreen=30.621 mainWait=0.094 blocked=0.000 newFrames=16.245 notShown=0.000\nterminalInputVerified=true\nplacement calls=1 geometry=1\n",
+    "stderr": ""
+  },
+  {
+    "repetition": 1,
+    "page": "busy",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=40.975 p50=41.458 p90=48.217 p99=49.306 queue=0.026 handle=0.240 toPresent=0.574 toScreen=40.134 mainWait=0.028 blocked=0.000 newFrames=17.490 notShown=29.851\nterminalInputVerified=true\nplacement calls=1 geometry=1\n",
+    "stderr": ""
+  },
+  {
+    "repetition": 1,
+    "page": "busy",
+    "variant": "sync-experiment",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=40.517 p50=41.535 p90=46.460 p99=48.404 queue=0.050 handle=0.246 toPresent=0.574 toScreen=39.646 mainWait=0.024 blocked=0.000 newFrames=16.729 notShown=0.000\nterminalInputVerified=true\nplacement calls=1 geometry=1\n",
+    "stderr": ""
+  },
+  {
+    "repetition": 2,
+    "page": "static",
+    "variant": "sync-experiment",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=47.327 p50=46.952 p90=55.685 p99=58.400 queue=0.116 handle=0.813 toPresent=1.793 toScreen=44.605 mainWait=0.102 blocked=0.000 newFrames=17.717 notShown=0.000\nterminalInputVerified=true\nplacement calls=1 geometry=1\n",
+    "stderr": ""
+  },
+  {
+    "repetition": 2,
+    "page": "static",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=32.462 p50=33.872 p90=39.702 p99=47.198 queue=0.108 handle=0.708 toPresent=1.751 toScreen=29.896 mainWait=0.119 blocked=0.000 newFrames=22.727 notShown=11.594\nterminalInputVerified=true\nplacement calls=1 geometry=1\n",
+    "stderr": ""
+  },
+  {
+    "repetition": 2,
+    "page": "busy",
+    "variant": "sync-experiment",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=56.866 p50=56.008 p90=63.303 p99=65.629 queue=0.055 handle=0.242 toPresent=0.604 toScreen=55.965 mainWait=0.028 blocked=0.000 newFrames=16.304 notShown=0.000\nterminalInputVerified=true\nplacement calls=1 geometry=1\n",
+    "stderr": ""
+  },
+  {
+    "repetition": 2,
+    "page": "busy",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=42.488 p50=43.083 p90=47.998 p99=48.637 queue=0.043 handle=0.259 toPresent=0.613 toScreen=41.574 mainWait=0.027 blocked=0.000 newFrames=17.037 notShown=30.882\nterminalInputVerified=true\nplacement calls=1 geometry=1\n",
+    "stderr": ""
+  },
+  {
+    "repetition": 3,
+    "page": "static",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=32.874 p50=32.923 p90=43.259 p99=46.383 queue=0.121 handle=0.760 toPresent=1.713 toScreen=30.280 mainWait=0.103 blocked=0.000 newFrames=21.898 notShown=11.765\nterminalInputVerified=true\nplacement calls=1 geometry=1\n",
+    "stderr": ""
+  },
+  {
+    "repetition": 3,
+    "page": "static",
+    "variant": "sync-experiment",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=35.075 p50=34.180 p90=49.095 p99=49.802 queue=0.130 handle=0.728 toPresent=3.777 toScreen=30.440 mainWait=0.100 blocked=0.000 newFrames=16.245 notShown=0.000\nterminalInputVerified=true\nplacement calls=1 geometry=1\n",
+    "stderr": ""
+  },
+  {
+    "repetition": 3,
+    "page": "busy",
+    "variant": "baseline",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=41.916 p50=42.070 p90=48.170 p99=49.199 queue=0.044 handle=0.254 toPresent=0.601 toScreen=41.017 mainWait=0.026 blocked=0.000 newFrames=16.854 notShown=19.298\nterminalInputVerified=true\nplacement calls=1 geometry=1\n",
+    "stderr": ""
+  },
+  {
+    "repetition": 3,
+    "page": "busy",
+    "variant": "sync-experiment",
+    "code": 0,
+    "output": "figures refresh=60.000 events=45.000 mean=39.947 p50=38.863 p90=46.801 p99=48.531 queue=0.029 handle=0.237 toPresent=0.559 toScreen=39.122 mainWait=0.023 blocked=0.000 newFrames=18.293 notShown=0.000\nterminalInputVerified=true\nplacement calls=1 geometry=1\n",
+    "stderr": ""
+  }
+]

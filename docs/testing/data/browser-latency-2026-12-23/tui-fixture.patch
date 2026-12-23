@@ -1,0 +1,37 @@
+--- a/internal/inputlatency/measure_darwin.go
++++ b/internal/inputlatency/measure_darwin.go
+@@ -306,7 +306,7 @@
+ 	mygo.App.SetName("Larik Browser Performance Fixture")
+ 	var terminalErr error
+ 	benchTerminal, terminalErr = termplugin.New(termplugin.Options{
+-		Command: []string{"/bin/sh", "-c", "i=0; while [ $i -lt 400 ]; do printf 'Fixture terminal row %s\\n' $i; i=$((i+1)); done; exec /bin/cat"},
++		Command: []string{"/usr/bin/env", "-i", "HOME=" + os.Getenv("LARIK_BENCH_USER_HOME"), "PATH=/usr/bin:/bin", "TERM=xterm-256color", "COLORTERM=truecolor", "LARIK_HOME=" + os.Getenv("LARIK_BENCH_TUI_HOME"), "/tmp/larik-browser-perf"},
+ 		Dir:     os.TempDir(), NoBlink: true,
+ 	})
+ 	if terminalErr != nil {
+@@ -348,10 +348,21 @@
+ 		objc.ID(nsWindow).Send(sel("orderFrontRegardless"))
+ 		go func() {
+ 			errResult = run(events, warmup)
+-   received := strings.NewReplacer("\n", "", "\r", "").Replace(benchTerminal.Text())
+-   verified := strings.Contains(received, strings.Repeat("a", events+warmup))
+-   fmt.Printf("terminalInputVerified=%v\n", verified)
+-   if !verified && errResult == nil { errResult = fmt.Errorf("injected input missing from terminal") }
++			screenText := benchTerminal.Text()
++			if path := os.Getenv("LARIK_BENCH_SCREEN"); path != "" {
++				_ = os.WriteFile(path, []byte(screenText), 0600)
++			}
++			received := strings.Map(func(r rune) rune {
++				if strings.ContainsRune(" \n\r\t│╭╮╰╯─›", r) {
++					return -1
++				}
++				return r
++			}, screenText)
++			verified := strings.Contains(received, strings.Repeat("a", events+warmup))
++			fmt.Printf("terminalInputVerified=%v\n", verified)
++			if !verified && errResult == nil {
++				errResult = fmt.Errorf("injected input missing from terminal")
++			}
+ 			mygo.RunOnMain(func() { fmt.Printf("placement calls=%d geometry=%d\n", native.BenchPlacements, native.BenchGeometry) })
+ 			mygo.App.Quit()
+ 		}()

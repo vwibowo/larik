@@ -592,6 +592,14 @@ larik conversation comes back as `larik -r ID` in its folder. It also restarts C
 
 Browser panes share one browser session with normal navigation, cookies, storage, and downloads. On macOS, each Browser
 pane can hold multiple page tabs, including pages opened by websites; those tabs return when the app reopens.
+The embedded browser uses the system webview (WebKit on macOS), not a full Safari or Chrome profile. Some sites may
+show additional sign-in checks or CAPTCHAs; Larik cannot guarantee their removal. If a site rejects the embedded
+browser, open its address in your regular browser.
+
+If a website makes a terminal sluggish, compare a blank page with that site, then hide or close the Browser pane.
+Note whether the lag stops, and whether it persists after the site finishes loading; these details help distinguish
+page resource usage from window-rendering latency. See the [macOS browser performance investigation](docs/testing/browser-terminal-latency-2026-12-23.md)
+for controlled local measurements and their limitations.
 
 Files panes explore the focused session's folder beside your work. Choose **Files** from the new-tab chooser (`f` or
 `5`) or **New Files Tab** from the File menu. The explorer searches file and folder names and can reveal hidden and

@@ -30,3 +30,9 @@ Reproduce the local benchmarks with:
 ```bash
 go test ./internal/desktop -run '^$' -bench 'Benchmark(SidebarFrame|SearchMatches|ChangesIdle|ChangesProbeIdle)$' -benchmem -count=3 -benchtime=300ms
 ```
+
+## Browser / terminal follow-up — 2026-12-23
+
+See the [macOS browser / terminal latency investigation](testing/browser-terminal-latency-2026-12-23.md) for
+42 controlled native-fixture runs, the unshipped presentation experiment, and limitations. Those measurements
+did not validate the proposed geometry cache or establish a fix for full-Desktop browser-related lag.

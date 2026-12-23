@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"larik/internal/agent"
+	"larik/internal/config"
+	"larik/internal/session"
 	"strings"
 	"sync"
 	"testing"
@@ -105,6 +107,80 @@ func BenchmarkStreamRefresh(b *testing.B) {
 					m.refresh()
 				}
 			})
+		}
+	}
+}
+
+// BenchmarkComposerTyping includes the real Update + View path, not just the
+// textarea widget: typing must remain responsive after a long conversation.
+func BenchmarkComposerTyping(b *testing.B) {
+	for _, lines := range []int{0, 2000} {
+		for _, chars := range []int{80, 4096} {
+			b.Run(fmt.Sprintf("history=%d/draft=%d", lines, chars), func(b *testing.B) {
+				s, err := session.Open(b.TempDir())
+				if err != nil {
+					b.Fatal(err)
+				}
+				cfg := config.Default()
+				cfg.Workdir = b.TempDir()
+				a := agent.New(cfg, &slow{release: make(chan struct{})}, s, "fixture")
+				m := newModel(context.Background(), Options{Agent: a, Title: "fixture/model", APIType: "responses"})
+				m.resize(100, 30)
+				if lines > 0 {
+					m.add(kInfo, strings.Repeat("Prior synthetic history line.\n", lines))
+				}
+				m.ta.SetValue(strings.Repeat("x", chars))
+				m.layout()
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					key := tea.KeyPressMsg{Code: tea.KeyBackspace}
+					if i%2 != 0 {
+						key = tea.KeyPressMsg{Code: 'x', Text: "x"}
+					}
+					m.Update(key)
+					_ = m.View()
+				}
+			})
+		}
+	}
+}
+
+func TestComposerLayoutMatchesRepeatedWidthCalculation(t *testing.T) {
+	cached, _, _ := newTestModel(t)
+	repeated, _, _ := newTestModel(t)
+	msgs := []tea.Msg{
+		tea.PasteMsg{Content: strings.Repeat("wide 世界 and emoji 😀 ", 12)},
+		tea.KeyPressMsg{Code: tea.KeyLeft},
+		tea.KeyPressMsg{Code: tea.KeyBackspace},
+		tea.PasteMsg{Content: "\nsecond line\nthird line"},
+		tea.BlurMsg{}, tea.FocusMsg{},
+		tea.KeyPressMsg{Code: 'x', Text: "x"},
+	}
+	for _, width := range []int{100, 40, 18, 80} {
+		cached.resize(width, 24)
+		repeated.resize(width, 24)
+		for _, msg := range msgs {
+			// The reference retains the old behavior: SetWidth after every
+			// message, even when neither the terminal nor composer resized.
+			repeated.composerWidth = 0
+			cached.Update(msg)
+			repeated.Update(msg)
+			if cached.ta.Value() != repeated.ta.Value() || cached.ta.Height() != repeated.ta.Height() || cached.ta.View() != repeated.ta.View() || cached.vp.Height() != repeated.vp.Height() {
+				t.Fatalf("width %d, %T: cached layout differs from repeated sizing", width, msg)
+			}
+		}
+		// Programmatic draft changes (history, slash commands and reset)
+		// also recalculate their own dynamic height without a width change.
+		for _, value := range []string{"draft", "", strings.Repeat("line\n", 12)} {
+			cached.ta.SetValue(value)
+			repeated.ta.SetValue(value)
+			repeated.composerWidth = 0
+			cached.layout()
+			repeated.layout()
+			if cached.ta.Height() != repeated.ta.Height() || cached.ta.View() != repeated.ta.View() || cached.vp.Height() != repeated.vp.Height() {
+				t.Fatalf("width %d, draft reset: cached layout differs", width)
+			}
 		}
 	}
 }
