@@ -310,15 +310,32 @@ func editBoard(t *testing.T) (*App, *Tab, *Pane, team.Task) {
 }
 
 func boardTester(a *App, tab *Tab, p *Pane) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) { a.tasksView(c, &lightColors, tab, p) }, 1400, 900)
+	return ui.NewTester(func(c *ui.Context) { a.runPosted(); a.tasksView(c, &lightColors, tab, p) }, 1400, 900)
 }
 
 func clickOrFail(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
+	// Tests may change a draft directly; settle its layout and role lookup
+	// before locating the button, just as typing does in the real view.
+	tt.Frame()
+	waitTaskEditRoles(t, tt)
 	if err := tt.Click(name); err != nil {
 		t.Fatalf("click %q: %v\n%q", name, err, tt.Texts())
 	}
 	tt.Frame()
+	waitTaskEditRoles(t, tt)
+}
+
+func waitTaskEditRoles(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for tt.HasText("Loading roles…") {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out loading editor roles")
+		}
+		time.Sleep(time.Millisecond)
+		tt.Frame()
+	}
 }
 
 func TestTaskBoardEditsAQueuedTask(t *testing.T) {

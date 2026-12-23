@@ -523,6 +523,9 @@ func (a *App) taskActions(c *ui.Context, k *colors, p *Pane, task team.Task) {
 		case team.Open:
 			if s := p.tasksState(); s != nil && toolButton(c.Key("edit"), k, "pencil", "Edit: change its title, instructions, role or folder", nil, false) {
 				startTaskEdit(s, task)
+				if neverStarted(task) {
+					a.loadTaskEditRoles(s)
+				}
 			}
 		case team.Review:
 			do("approve", "check", "Approve: the work is ready; its branch stays for you to merge", &green)
@@ -567,7 +570,7 @@ func (a *App) taskDetails(c *ui.Context, k *colors, s *tasksplugin.State, cfg te
 			field("Queued", task.Queue.Message, false)
 		}
 		if s.EditID == task.ID {
-			a.taskEditor(c, k, s, cfg, task)
+			a.taskEditor(c, k, s, task)
 		} else {
 			field("Asked", task.Instructions, false)
 			field("Folder", task.Dir, false)
@@ -598,10 +601,14 @@ func (a *App) taskDetails(c *ui.Context, k *colors, s *tasksplugin.State, cfg te
 func startTaskEdit(s *tasksplugin.State, task team.Task) {
 	s.EditID, s.EditTitle, s.EditText, s.EditRole, s.EditDir, s.EditErr = task.ID, task.Title, task.Instructions, task.Role, task.Dir, ""
 	s.Open = task.ID
+	s.EditRoles, s.EditRolesErr, s.EditRolesLoading = nil, "", false
+	s.EditRolesGeneration++
 }
 
 func clearTaskEdit(s *tasksplugin.State) {
 	s.EditID, s.EditTitle, s.EditText, s.EditRole, s.EditDir, s.EditErr = 0, "", "", "", "", ""
+	s.EditRoles, s.EditRolesErr, s.EditRolesLoading = nil, "", false
+	s.EditRolesGeneration++
 }
 
 // neverStarted tells a task whose role and folder may still change: it has
@@ -614,7 +621,7 @@ func neverStarted(t team.Task) bool {
 
 // taskEditor edits a queued task in place of what it was asked: its
 // title, instructions and, until it first starts, its role and folder.
-func (a *App) taskEditor(c *ui.Context, k *colors, s *tasksplugin.State, cfg team.Config, task team.Task) {
+func (a *App) taskEditor(c *ui.Context, k *colors, s *tasksplugin.State, task team.Task) {
 	label := func(text string) {
 		ui.Text(c, text).FontSize(11).FontWeight(600).TextColor(k.textFaint).Width(64).Shrink(0)
 	}
@@ -640,14 +647,10 @@ func (a *App) taskEditor(c *ui.Context, k *colors, s *tasksplugin.State, cfg tea
 		if neverStarted(task) {
 			row("Role", func() {
 				ui.Row(c).Grow(1).MinWidth(0).Gap(5).Wrap().Children(func() {
-					handles := make([]string, 0, len(cfg.Roles)+1)
-					for _, r := range cfg.Roles {
-						handles = append(handles, r.Handle)
+					if s.EditRolesLoading {
+						ui.Text(c, "Loading roles…").FontSize(11.5).TextColor(k.textMuted)
 					}
-					if !slices.Contains(handles, task.Role) {
-						handles = append(handles, task.Role)
-					}
-					for _, h := range handles {
+					for _, h := range s.EditRoles {
 						on := s.EditRole == h
 						b := ui.Box(c.Key("edit-role-"+h)).Padding(2, 8).Radius(9).Role(ui.RoleButton).Label("Role @" + h).
 							Selected(on).Cursor(ui.CursorPointer)
@@ -667,9 +670,18 @@ func (a *App) taskEditor(c *ui.Context, k *colors, s *tasksplugin.State, cfg tea
 				})
 			})
 			row("Folder", func() {
-				ui.TextInput(c.Key("edit-dir"), &s.EditDir).Grow(1).MinWidth(0).Label("Task folder").
+				in := ui.TextInput(c.Key("edit-dir"), &s.EditDir).Grow(1).MinWidth(0).Label("Task folder").
 					Placeholder("A folder; a relative one is inside " + shortDir(s.Dir))
+				if in.Changed() {
+					s.EditErr = ""
+					a.loadTaskEditRoles(s)
+				}
 			})
+			if s.EditRolesErr != "" {
+				ui.Text(c, s.EditRolesErr).FontSize(11.5).TextColor(k.attention)
+			} else if !s.EditRolesLoading && !slices.Contains(s.EditRoles, s.EditRole) {
+				ui.Text(c, "Choose a role from this folder's team; @"+s.EditRole+" is not available here.").FontSize(11.5).TextColor(k.attention)
+			}
 		} else {
 			row("Role", func() { ui.Text(c, "@"+task.Role).FontSize(11.5).TextColor(k.textMuted) })
 			row("Folder", func() { ui.Text(c, task.Dir).FontSize(11.5).TextColor(k.textMuted).Selectable().Grow(1).MinWidth(0) })
@@ -689,21 +701,53 @@ func (a *App) taskEditor(c *ui.Context, k *colors, s *tasksplugin.State, cfg tea
 	})
 }
 
-// saveTaskEdit saves the editor's draft of task. Only here, on a click,
-// does it look at the folder, and only if it changed.
+// taskEditFolder is shared by background role discovery and Save, so relative
+// folders and symlinks select the same project configuration in both paths.
+func taskEditFolder(base, draft string) (string, error) {
+	dir := strings.TrimSpace(draft)
+	if dir == "" {
+		return "", fmt.Errorf("a task needs a folder")
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(base, dir)
+	}
+	return existingDirectory(dir)
+}
+
+// loadTaskEditRoles runs only on editor/folder changes. The render loop reads
+// cached handles; all directory and project-file I/O happens in the worker.
+func (a *App) loadTaskEditRoles(s *tasksplugin.State) {
+	s.EditRolesGeneration++
+	generation, id, draft, base := s.EditRolesGeneration, s.EditID, s.EditDir, s.Dir
+	s.EditRoles, s.EditRolesErr, s.EditRolesLoading = nil, "", true
+	go func() {
+		dir, err := taskEditFolder(base, draft)
+		var roles []string
+		if err == nil {
+			for _, role := range teamFor(dir).Roles {
+				roles = append(roles, role.Handle)
+			}
+		}
+		a.onMain(func() {
+			if s.EditID != id || s.EditRolesGeneration != generation {
+				return
+			}
+			s.EditRoles, s.EditRolesLoading = roles, false
+			if err != nil {
+				s.EditRolesErr = err.Error()
+			}
+		})
+	}()
+}
+
+// saveTaskEdit revalidates a changed folder on Save; the board checks the
+// current team again rather than trusting the editor's cached role choices.
 func (a *App) saveTaskEdit(s *tasksplugin.State, task team.Task) {
 	role, dir := task.Role, task.Dir
 	if neverStarted(task) {
 		role = s.EditRole
 		if d := strings.TrimSpace(s.EditDir); d != task.Dir {
-			if d == "" {
-				s.EditErr = "a task needs a folder"
-				return
-			}
-			if !filepath.IsAbs(d) {
-				d = filepath.Join(s.Dir, d)
-			}
-			resolved, err := existingDirectory(d)
+			resolved, err := taskEditFolder(s.Dir, d)
 			if err != nil {
 				s.EditErr = err.Error()
 				return

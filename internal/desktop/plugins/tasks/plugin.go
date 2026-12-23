@@ -49,6 +49,12 @@ type State struct {
 	EditID                                 int
 	EditTitle, EditText, EditRole, EditDir string
 	EditErr                                string
+	// EditRoles caches the effective team of the editor's draft folder.
+	// Its generation rejects asynchronous results from canceled/older drafts.
+	EditRoles           []string
+	EditRolesErr        string
+	EditRolesLoading    bool
+	EditRolesGeneration uint64
 }
 
 func (*State) Kind() string { return "tasks" }
