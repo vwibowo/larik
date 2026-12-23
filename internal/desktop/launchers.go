@@ -70,6 +70,14 @@ func (l launcher) glyph() string {
 	return "square-terminal"
 }
 
+// tile is the tile of the pane the launcher opens.
+func (l launcher) tile() program {
+	if l.isBrowser() {
+		return kindTile("browser")
+	}
+	return shellTile
+}
+
 // validLaunchers keeps the launchers that validate, at most maxLaunchers,
 // and returns the first error of those it dropped.
 func validLaunchers(list []launcher) ([]launcher, error) {

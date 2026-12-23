@@ -303,13 +303,13 @@ func paneProgram(p *Pane) program {
 		return emptyTile
 	}
 	if p.browserState() != nil {
-		return program{Name: "Browser", Glyph: "globe", TileBg: ui.Hex("#17324d"), TileFg: ui.Hex("#6cb2ff")}
+		return kindTile("browser")
 	}
 	if p.databaseState() != nil {
-		return program{Name: "Database", Glyph: "database", TileBg: ui.Hex("#2d2450"), TileFg: ui.Hex("#a98cff")}
+		return kindTile("database")
 	}
 	if p.filesState() != nil {
-		return program{Name: "Files", Glyph: "folder-open", TileBg: ui.Hex("#183b34"), TileFg: ui.Hex("#75d6b3")}
+		return kindTile("files")
 	}
 	if p.tasksState() != nil {
 		return boardProgram
@@ -318,6 +318,22 @@ func paneProgram(p *Pane) program {
 		return programOf(p.info.Shell)
 	}
 	return programOf(p.info.Program)
+}
+
+// kindTile is the tile a pane of a kind shows in tabs and the sidebar;
+// a terminal's is its shell's.
+func kindTile(kind string) program {
+	switch kind {
+	case "browser":
+		return program{Name: "Browser", Glyph: "globe", TileBg: ui.Hex("#17324d"), TileFg: ui.Hex("#6cb2ff")}
+	case "database":
+		return program{Name: "Database", Glyph: "database", TileBg: ui.Hex("#2d2450"), TileFg: ui.Hex("#a98cff")}
+	case "files":
+		return program{Name: "Files", Glyph: "folder-open", TileBg: ui.Hex("#183b34"), TileFg: ui.Hex("#75d6b3")}
+	case "tasks":
+		return boardProgram
+	}
+	return shellTile
 }
 
 // drawTile draws a program's tile: a rounded card of its color with a

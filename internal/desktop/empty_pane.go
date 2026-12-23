@@ -47,7 +47,7 @@ func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 								continue
 							}
 							kind := choice.Kind
-							a.paneChoice(c.Key(i), k, t, p, choice.Name, choice.Detail, choice.Glyph, choice.Shortcut, choice.Default,
+							a.paneChoice(c.Key(i), k, t, p, choice.Name, choice.Detail, kindTile(choice.Kind), choice.Shortcut, choice.Default,
 								func() { a.startRegisteredPane(p, kind) })
 						}
 					})
@@ -99,7 +99,7 @@ func (a *App) launcherChoices(c *ui.Context, k *colors, t *Tab, p *Pane, launche
 				heading(filepath.Base(root))
 			}
 			l := l
-			a.paneChoice(c.Key(fmt.Sprintf("launcher-%d", i)), k, t, p, l.Name, l.detail(), l.glyph(), launcherKey(i), false,
+			a.paneChoice(c.Key(fmt.Sprintf("launcher-%d", i)), k, t, p, l.Name, l.detail(), l.tile(), launcherKey(i), false,
 				func() { a.openLauncher(p, l) })
 		}
 		if err != nil {
@@ -110,7 +110,7 @@ func (a *App) launcherChoices(c *ui.Context, k *colors, t *Tab, p *Pane, launche
 
 // paneChoice is a row of the empty pane: a built-in pane or a launcher,
 // which open opens.
-func (a *App) paneChoice(c *ui.Context, k *colors, t *Tab, p *Pane, name, detail, glyph, shortcut string, isDefault bool, open func()) {
+func (a *App) paneChoice(c *ui.Context, k *colors, t *Tab, p *Pane, name, detail string, tile program, shortcut string, isDefault bool, open func()) {
 	available := true
 	label := name + " coming soon"
 	if available {
@@ -131,7 +131,10 @@ func (a *App) paneChoice(c *ui.Context, k *colors, t *Tab, p *Pane, name, detail
 		}
 	}
 	row.Children(func() {
-		ui.Icon(c, icon(glyph)).Size(17, 17).TextColor(k.accent).Shrink(0)
+		// The same tile the pane will show in its tab and the sidebar.
+		ui.Box(c).Size(tileW+2, tileH+4).Shrink(0).Draw(func(painter *ui.Painter, r ui.Rect) {
+			drawTile(painter, k, ui.Rect{X: r.X + 1, Y: r.Y + 2, W: tileW, H: tileH}, tile, true)
+		})
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 			ui.Text(c, name).FontSize(12.5).FontWeight(650).TextColor(k.text).
 				SingleLine().Ellipsis("…")
