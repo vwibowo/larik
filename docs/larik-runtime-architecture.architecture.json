@@ -1,0 +1,465 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Larik runtime architecture",
+    "locale": "en",
+    "output": "larik-runtime-architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/vwibowo/larik",
+      "revision": "24be401fcc18ebb251bf685c79cf1f65cc6bc062"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "entry",
+      "type": "frontend",
+      "label": "Larik CLI",
+      "sublabel": "One binary · command dispatch",
+      "sources": [
+        {
+          "path": "cmd/larik/main.go",
+          "line": 44,
+          "end_line": 57
+        },
+        {
+          "path": "cmd/larik/desktop.go",
+          "line": 17,
+          "end_line": 20
+        }
+      ]
+    },
+    {
+      "id": "surface",
+      "type": "frontend",
+      "label": "TUI / headless",
+      "sublabel": "Interactive or -p request",
+      "sources": [
+        {
+          "path": "cmd/larik/main.go",
+          "line": 610,
+          "end_line": 633
+        },
+        {
+          "path": "cmd/larik/main.go",
+          "line": 115,
+          "end_line": 122
+        }
+      ]
+    },
+    {
+      "id": "config",
+      "type": "backend",
+      "label": "Config & setup",
+      "sublabel": "Resolve model, auth and provider",
+      "sources": [
+        {
+          "path": "cmd/larik/main.go",
+          "line": 145,
+          "end_line": 179
+        },
+        {
+          "path": "internal/setup/setup.go",
+          "line": 36,
+          "end_line": 60
+        },
+        {
+          "path": "internal/setup/setup.go",
+          "line": 72,
+          "end_line": 90
+        }
+      ]
+    },
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "Agent loop",
+      "sublabel": "Prompt → response → tool calls",
+      "sources": [
+        {
+          "path": "internal/agent/agent.go",
+          "line": 221,
+          "end_line": 255
+        },
+        {
+          "path": "internal/agent/agent.go",
+          "line": 364,
+          "end_line": 384
+        },
+        {
+          "path": "internal/agent/agent.go",
+          "line": 485,
+          "end_line": 529
+        }
+      ]
+    },
+    {
+      "id": "provider",
+      "type": "backend",
+      "label": "Provider adapters",
+      "sublabel": "Responses · Completions · Messages · delegated agents",
+      "sources": [
+        {
+          "path": "internal/setup/setup.go",
+          "line": 115,
+          "end_line": 122
+        }
+      ]
+    },
+    {
+      "id": "model",
+      "type": "external",
+      "label": "Model / agent service",
+      "sublabel": "Configured API endpoint or local agent CLI",
+      "sources": [
+        {
+          "path": "internal/setup/setup.go",
+          "line": 58,
+          "end_line": 64
+        },
+        {
+          "path": "internal/setup/setup.go",
+          "line": 115,
+          "end_line": 122
+        }
+      ]
+    },
+    {
+      "id": "bash",
+      "type": "security",
+      "label": "Bash execution",
+      "sublabel": "Project commands · optional confinement",
+      "sources": [
+        {
+          "path": "internal/agent/agent.go",
+          "line": 485,
+          "end_line": 529
+        },
+        {
+          "path": "cmd/larik/main.go",
+          "line": 475,
+          "end_line": 501
+        }
+      ]
+    },
+    {
+      "id": "workspace",
+      "type": "database",
+      "label": "Project workspace",
+      "sublabel": "User files · working directory",
+      "sources": [
+        {
+          "path": "internal/agent/agent.go",
+          "line": 513,
+          "end_line": 529
+        }
+      ]
+    },
+    {
+      "id": "session",
+      "type": "database",
+      "label": "Agent session store",
+      "sublabel": "Transcript · metadata · snapshots",
+      "sources": [
+        {
+          "path": "cmd/larik/main.go",
+          "line": 183,
+          "end_line": 211
+        },
+        {
+          "path": "internal/agent/agent.go",
+          "line": 412,
+          "end_line": 415
+        }
+      ]
+    },
+    {
+      "id": "desktop",
+      "type": "frontend",
+      "label": "Larik Desktop",
+      "sublabel": "MyGo native panes and browser",
+      "sources": [
+        {
+          "path": "internal/desktop/main.go",
+          "line": 38,
+          "end_line": 55
+        }
+      ]
+    },
+    {
+      "id": "rex",
+      "type": "backend",
+      "label": "Rex session server",
+      "sublabel": "Persistent terminal/session owner",
+      "sources": [
+        {
+          "path": "internal/desktop/rex/server.go",
+          "line": 47,
+          "end_line": 76
+        },
+        {
+          "path": "internal/desktop/rex/server.go",
+          "line": 152,
+          "end_line": 228
+        }
+      ]
+    },
+    {
+      "id": "db",
+      "type": "external",
+      "label": "Database services",
+      "sublabel": "User-configured connections",
+      "sources": [
+        {
+          "path": "internal/desktop/plugins/database/runtime.go",
+          "line": 77,
+          "end_line": 92
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Larik-owned process · CLI / Agent",
+      "wraps": [
+        "entry",
+        "surface",
+        "config",
+        "agent",
+        "provider",
+        "bash",
+        "session"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Larik-owned Desktop runtime",
+      "wraps": [
+        "desktop",
+        "rex"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "User-controlled local machine and project",
+      "wraps": [
+        "workspace",
+        "session"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "start",
+      "from": "entry",
+      "to": "surface",
+      "label": "agent run",
+      "variant": "emphasis",
+      "citations": [
+        {
+          "path": "cmd/larik/main.go",
+          "line": 115,
+          "end_line": 122
+        }
+      ]
+    },
+    {
+      "id": "resolve",
+      "from": "surface",
+      "to": "config",
+      "label": "load settings / choose mode",
+      "citations": [
+        {
+          "path": "cmd/larik/main.go",
+          "line": 145,
+          "end_line": 179
+        }
+      ]
+    },
+    {
+      "id": "configure",
+      "from": "config",
+      "to": "agent",
+      "label": "built provider + session",
+      "variant": "emphasis",
+      "citations": [
+        {
+          "path": "cmd/larik/main.go",
+          "line": 180,
+          "end_line": 211
+        }
+      ]
+    },
+    {
+      "id": "request",
+      "from": "agent",
+      "to": "provider",
+      "label": "instructions + transcript",
+      "variant": "emphasis",
+      "citations": [
+        {
+          "path": "internal/agent/agent.go",
+          "line": 364,
+          "end_line": 384
+        }
+      ]
+    },
+    {
+      "id": "remote",
+      "from": "provider",
+      "to": "model",
+      "label": "model request / response",
+      "variant": "emphasis",
+      "citations": [
+        {
+          "path": "internal/setup/setup.go",
+          "line": 115,
+          "end_line": 122
+        }
+      ]
+    },
+    {
+      "id": "toolcall",
+      "from": "agent",
+      "to": "bash",
+      "label": "Bash tool call",
+      "variant": "security",
+      "citations": [
+        {
+          "path": "internal/agent/agent.go",
+          "line": 485,
+          "end_line": 529
+        }
+      ]
+    },
+    {
+      "id": "edit",
+      "from": "bash",
+      "to": "workspace",
+      "label": "read / write project",
+      "variant": "security",
+      "citations": [
+        {
+          "path": "internal/agent/agent.go",
+          "line": 513,
+          "end_line": 529
+        }
+      ]
+    },
+    {
+      "id": "toolresult",
+      "from": "bash",
+      "to": "agent",
+      "label": "Tool result",
+      "citations": [
+        {
+          "path": "internal/agent/agent.go",
+          "line": 533,
+          "end_line": 543
+        }
+      ]
+    },
+    {
+      "id": "persist",
+      "from": "agent",
+      "to": "session",
+      "label": "append transcript / save",
+      "citations": [
+        {
+          "path": "internal/agent/agent.go",
+          "line": 412,
+          "end_line": 415
+        }
+      ]
+    },
+    {
+      "id": "return",
+      "from": "surface",
+      "to": "entry",
+      "label": "final reply",
+      "citations": [
+        {
+          "path": "cmd/larik/main.go",
+          "line": 55,
+          "end_line": 56
+        }
+      ]
+    },
+    {
+      "id": "desktoplaunch",
+      "from": "entry",
+      "to": "desktop",
+      "label": "larik desktop",
+      "citations": [
+        {
+          "path": "cmd/larik/main.go",
+          "line": 44,
+          "end_line": 50
+        }
+      ]
+    },
+    {
+      "id": "sessioncontrol",
+      "from": "desktop",
+      "to": "rex",
+      "label": "local Unix socket control",
+      "variant": "emphasis",
+      "citations": [
+        {
+          "path": "internal/desktop/main.go",
+          "line": 38,
+          "end_line": 44
+        },
+        {
+          "path": "internal/desktop/rex/server.go",
+          "line": 62,
+          "end_line": 76
+        }
+      ]
+    },
+    {
+      "id": "dbconnect",
+      "from": "desktop",
+      "to": "db",
+      "label": "Database pane connection",
+      "citations": [
+        {
+          "path": "internal/desktop/plugins/database/runtime.go",
+          "line": 77,
+          "end_line": 92
+        }
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Trust boundary",
+      "items": [
+        "The model is an external service (or delegated local CLI); Bash runs with the user's permissions unless configured confinement applies.",
+        "Delegated agents run their own tools; setup.CheckAgents blocks them when sandbox limits are active unless explicitly allowed."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Desktop is a separate runtime",
+      "items": [
+        "Desktop uses MyGo and Rex; it does not call into the agent loop.",
+        "Rex owns durable terminal sessions; its local Unix socket is permission-restricted (0600)."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Path shown",
+      "items": [
+        "Primary path follows one agent request through provider call, possible Bash execution, tool result, transcript persistence and final reply.",
+        "Only core components are drawn; feature panes, MCP, auth transports and platform libraries are omitted."
+      ]
+    }
+  ]
+}
