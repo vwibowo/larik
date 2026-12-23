@@ -68,7 +68,7 @@ func (a *App) sidebarView(c *ui.Context, k *colors) {
 		var search ui.Element
 		ui.Row(c).FillWidth().Padding(10, 10, 10, 10).Children(func() {
 			search = ui.SearchField(c.Key("sidebar-search"), &a.sidebarSearch).
-				FillWidth().Height(30).Label("Search tabs and panes").Placeholder("Search tabs and panes").
+				FillWidth().Height(30).Background(ui.Transparent).Label("Search tabs and panes").Placeholder("Search tabs and panes").
 				OnShortcut(0, ui.KeyEscape, func() {
 					// Escape clears the search, and then gives the focus
 					// back to the pane.

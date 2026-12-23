@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"image/color"
 	"os"
 	"runtime"
@@ -54,6 +55,41 @@ func TestSidebarMaterialAndOpaqueFallback(t *testing.T) {
 	}
 	if got := tt.Image().RGBAAt(2, 2); got != (color.RGBA{R: 24, G: 24, B: 27, A: 255}) {
 		t.Fatalf("dark opaque Desktop = %v, want existing dark canvas", got)
+	}
+}
+
+// The search has an outline, but its face stays the sidebar's material.
+func TestSidebarSearchTransparent(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, vibrant := range []bool{false, true} {
+			t.Run(fmt.Sprintf("dark=%v/vibrant=%v", dark, vibrant), func(t *testing.T) {
+				sidebarTestPrefs(t)
+				a := &App{}
+				tt := ui.NewTester(a.view, 1000, 600)
+				tt.SetDark(dark)
+				tt.SetVibrancy(vibrant)
+				search, ok := tt.Find("Search tabs and panes")
+				if !ok {
+					t.Fatal("missing sidebar search")
+				}
+				check := func() {
+					t.Helper()
+					img := tt.Image()
+					x := int(search.X + search.W/2)
+					got := img.RGBAAt(x, int(search.Y+4))
+					want := img.RGBAAt(x, 550)
+					if got != want {
+						t.Fatalf("search face = %v, sidebar face = %v", got, want)
+					}
+				}
+				check()
+				if err := tt.Click("Search tabs and panes"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				check()
+			})
+		}
 	}
 }
 
