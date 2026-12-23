@@ -573,8 +573,8 @@ panes; the layout and pane choices return when the app reopens. Terminal session
 background service on macOS, and keep running after a normal Quit. After a computer restart, Desktop recreates shells in
 their saved directories and starts again the programs that report how to restart them over OSC 7577 (the
 [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume)), larik among them: an interrupted
-larik conversation comes back as `larik -r ID` in its folder. It also restarts Claude Code (`claude --continue`) and Codex
-(`codex resume --last`). Other running programs and terminal scrollback cannot survive a restart.
+larik conversation comes back as `larik -r ID` in its folder. It also restarts Claude Code (`claude --continue`), Codex
+(`codex resume --last`) and OpenCode (`opencode --continue`). Other running programs and terminal scrollback cannot survive a restart.
 
 - **Launcher.** `larik desktop --install` creates a **Larik Desktop** launcher in `~/Applications` on macOS or the
   applications menu on Linux; `--uninstall` removes it. `larik desktop doctor` checks optional Linux libraries.

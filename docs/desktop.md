@@ -56,10 +56,26 @@ A program that exits, and a pane closed with `larik desktop control workspace cl
 When a computer restart takes a terminal pane's session, Desktop starts it again in the same pane and decides what to run, in this order:
 
 1. A program that reported **how to start it again** with the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume) (OSC 7577) runs that command again, in the folder it gave. The session server gives each session its own `OSC7577_TOKEN`. It accepts only reports signed with that token and sent within the last minute, and it saves them, readable only by you, as they arrive. A report is forgotten when the program clears it, when its process has been gone for 3 seconds, when you close the pane, or when you choose Quit and End All Sessions. A command is never tried twice. larik reports `larik -r ID` in its folder once its session has an id, so an interrupted larik conversation comes back where it was.
-2. **Claude Code** or **Codex**, if one was running there when Desktop last saved the layout, continues its latest conversation in that folder with `claude --continue` or `codex resume --last`. Only the first pane per agent and folder does this, so two panes don't open the same conversation.
+2. **Claude Code**, **Codex** or **OpenCode**, if one was running there when Desktop last saved the layout, continues its latest conversation in that folder with `claude --continue`, `codex resume --last` or `opencode --continue`. Only the first pane per agent and folder does this, so two panes don't open the same conversation.
 3. Otherwise the pane starts your shell in its saved folder.
 
 The command runs through your login shell, so your `PATH` finds it, but its arguments are passed as they are and never run as shell code. When the program ends, the pane stays open as your shell. Turn this off in Settings › Terminal › Resume agents after a restart.
+
+### Making your own program resumable
+
+The list in step 2 is a fallback that guesses "the latest conversation in this folder". A program that reports its own command resumes exactly the session it had, and needs no change in Desktop. To report one:
+
+1. At start, read `OSC7577_TOKEN` and remove it from your environment, so no child process can report in your place. Without the variable, or with one that is not 22–64 characters of `A–Z a–z 0–9 _ -`, send nothing.
+2. Once you know how to come back (for an agent, when its session has an id), write to the terminal:
+
+   ```
+   ESC ] 7577 ; pid=PID:time=UNIX:argv=B64,B64,…:cwd=B64:mac=HEX ESC \
+   ```
+
+   `argv` is your command, each element base64 (standard, padded); the first is a bare name found on `PATH` or an absolute path. `cwd` is an absolute folder, base64, and may be left out. `mac` is the lowercase hex SHA-256 of everything before `:mac=`, then `:`, then the token. Send it again when the command changes; a report older than a minute is refused.
+3. When the person ends the program on purpose, send `pid=PID:time=UNIX:clear=1:mac=HEX`, signed the same way. Don't clear on SIGHUP, SIGTERM or a lost terminal: those are the cases a restart should bring back.
+
+larik's own reports are built by `Resume` and `ResumeClear` in [internal/termproto](../internal/termproto/termproto.go); the protocol is the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume). Report status with OSC 7501 as well, and the pane shows working, blocked and done too.
 
 ## Menu bar
 

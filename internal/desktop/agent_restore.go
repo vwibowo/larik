@@ -14,6 +14,9 @@ import (
 var knownResumes = map[string][]string{
 	"claude": {"claude", "--continue"},
 	"codex":  {"codex", "resume", "--last"},
+	// opencode's binary is opencode.exe behind an opencode link; the
+	// process is still known as opencode.
+	"opencode": {"opencode", "--continue"},
 }
 
 // paneAgent is the agent of knownResumes running in a pane now, or "".

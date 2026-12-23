@@ -43,8 +43,9 @@ func TestResumerPlansRecordThenKnownAgent(t *testing.T) {
 	check(&savedNode{SID: "c2", Agent: "claude", Dir: work}, work, resumeShell, "", "")
 	check(&savedNode{SID: "c3", Agent: "claude", Dir: other}, other, resumeProgram, "claude --continue", other)
 	check(&savedNode{SID: "x1", Agent: "codex", Dir: work}, work, resumeProgram, "codex resume --last", work)
+	check(&savedNode{SID: "o1", Agent: "opencode", Dir: work}, work, resumeProgram, "opencode --continue", work)
 	check(&savedNode{SID: "x2", Dir: work}, work, resumeShell, "", "")
-	if len(taken) != 8 {
+	if len(taken) != 9 {
 		t.Errorf("asked the server for %d records, want every gone session's", len(taken))
 	}
 
