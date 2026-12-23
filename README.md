@@ -99,7 +99,7 @@ and output: **[ / ]** selects a group, **Enter** expands/collapses it in the tra
 captured for the current run; resuming a session keeps the existing message-only replay. Unknown outcomes are marked
 neutral rather than successful. Approval requests always take precedence over the inspector.
 
-**Message actions:** click a committed message to highlight it and open its menu, or press **Ctrl+G / F6**
+**Message actions:** double-click a committed message to highlight it and open its menu (a single click does nothing, so selecting text stays safe; clicking an action in the menu is a single click), or press **Ctrl+G / F6**
 (**`/messages`** also works), use **↑/↓** to select a message, and **Enter** for actions. **Esc** returns to your input.
 The input draft is preserved while selecting, reviewing, and copying; selection pauses auto-follow during live output.
 Mouse drags, wheel scrolling, and modified clicks do not activate actions. In-progress assistant text becomes selectable

@@ -34,6 +34,7 @@ func messageClickBlock(t *testing.T, m *model, b *block) {
 	for y := 0; y < m.vp.Height(); y++ {
 		if m.messageAt(y) == b {
 			messageClick(m, 3, y)
+			messageClick(m, 3, y) // opening the menu takes a double click
 			return
 		}
 	}
@@ -150,6 +151,7 @@ func TestMessageHitTestingSoftWrapAndScroll(t *testing.T) {
 	m.vp.SetYOffset(top)
 	for y := 0; y < m.vp.Height(); y++ {
 		if m.messageAt(y) == second {
+			messageClick(m, 2, y)
 			messageClick(m, 2, y)
 			break
 		}
@@ -316,5 +318,24 @@ func TestMessageSelectionPausesLiveAutoFollow(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(m.View().Content), "Full response") {
 		t.Fatal("selected message was pushed off screen")
+	}
+}
+
+func TestMessageSingleClickDoesNotOpenMenu(t *testing.T) {
+	m, _, assistant := messageTestModel(t)
+	top, _, _ := m.messageSpan(assistant)
+	y := top - m.vp.YOffset()
+	messageClick(m, 4, y)
+	if m.messages != nil {
+		t.Fatal("single click opened the menu")
+	}
+	m.messageTap.at = m.messageTap.at.Add(-time.Second) // too slow to pair
+	messageClick(m, 4, y)
+	if m.messages != nil {
+		t.Fatal("slow second click opened the menu")
+	}
+	messageClick(m, 4, y)
+	if m.messages == nil || !m.messages.menu || m.messages.block != assistant {
+		t.Fatal("double click did not open the menu")
 	}
 }

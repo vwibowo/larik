@@ -25,6 +25,15 @@ type messageReview struct {
 	renderedWidth     int
 }
 type messageAction struct{ id, label, detail string }
+
+// messageDoubleClick is the longest gap between two clicks that open a message's menu.
+const messageDoubleClick = 500 * time.Millisecond
+
+// messageTap remembers the last completed click on a message, so a second click on it can open the menu.
+type messageTap struct {
+	block *block
+	at    time.Time
+}
 type messagePress struct {
 	x, y, offset, width, height int
 	block                       *block
@@ -563,6 +572,12 @@ func (m *model) messageMouse(msg tea.MouseMsg) (tea.Cmd, bool) {
 				return m.activateMessageAction(action), true
 			}
 		} else if b := m.messageAt(mouse.Y); b != nil && b == p.block {
+			now := time.Now()
+			if m.messageTap.block != b || now.Sub(m.messageTap.at) > messageDoubleClick {
+				m.messageTap = messageTap{block: b, at: now}
+				return nil, true
+			}
+			m.messageTap = messageTap{}
 			m.messages = &messageSelection{block: b, menu: true}
 			m.layout()
 			m.revealMessage()

@@ -175,6 +175,7 @@ type model struct {
 	messages                                           *messageSelection
 	messageReview                                      *messageReview
 	messagePress                                       *messagePress
+	messageTap                                         messageTap
 	restartFields                                      []string
 	lastActivity                                       time.Time
 	conf                                               *configui.Model
