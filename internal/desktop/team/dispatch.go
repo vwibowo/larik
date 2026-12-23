@@ -340,10 +340,12 @@ func judge(t Task, s Session, ok bool) verdict {
 }
 
 // update changes a task if it is still as t was: in the same state, with
-// the same session.
+// the same session, asking the same work of the same role in the same
+// folder. A queued task edited after t was read is stale, so a plan made
+// from t never starts it with an old title, role or folder.
 func (d *Dispatcher) update(t Task, fn func(*Task, time.Time)) bool {
 	_, err := d.opts.Board.update(t.ID, func(cur *Task, now time.Time) error {
-		if cur.State != t.State || cur.SID != t.SID {
+		if cur.State != t.State || cur.SID != t.SID || !sameWork(cur, t) {
 			return errStale
 		}
 		fn(cur, now)
@@ -353,6 +355,12 @@ func (d *Dispatcher) update(t Task, fn func(*Task, time.Time)) bool {
 }
 
 var errStale = errors.New("the task changed meanwhile")
+
+// sameWork tells that cur still asks what t did: the fields an edit of a
+// queued task changes.
+func sameWork(cur *Task, t Task) bool {
+	return cur.Title == t.Title && cur.Instructions == t.Instructions && cur.Role == t.Role && cur.Dir == t.Dir
+}
 
 // ended moves on a task whose run is over. A task on a branch waits for
 // review, and the team's reviewer is given it; one without, as a plan,
@@ -700,6 +708,15 @@ func (d *Dispatcher) Add(n NewTask) (Task, error) {
 	return t, err
 }
 
+// Edit changes a queued task's title, instructions, role or folder; the
+// role must be one of the team of its (new) folder. The next tick plans
+// it afresh.
+func (d *Dispatcher) Edit(id int, e TaskEdit) (Task, error) {
+	t, err := d.opts.Board.Edit(d.opts.Config(e.Dir), id, e)
+	d.Poke()
+	return t, err
+}
+
 // Do applies one of the board's actions to a task: done, fail, approve,
 // reopen, retry or cancel.
 func (d *Dispatcher) Do(id int, action, text string) (Task, error) {
@@ -811,7 +828,7 @@ func (d *Dispatcher) Claim(handle, agent string) (Task, bool) {
 			}
 		}
 		claimed, err := d.opts.Board.update(t.ID, func(cur *Task, now time.Time) error {
-			if cur.State != Open || cur.SID != t.SID {
+			if cur.State != Open || cur.SID != t.SID || !sameWork(cur, t) {
 				return errStale
 			}
 			if repo != "" && d.opts.Board.holder(repo, t.ID) != nil {

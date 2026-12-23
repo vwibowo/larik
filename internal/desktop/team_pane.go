@@ -175,7 +175,7 @@ func (a *App) tasksView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 		a.tasksHeader(c, k, w, cfg, tasks)
 		a.tasksComposer(c, k, t, s, cfg)
 		if prefs.TaskBoardKanban && len(tasks) > 0 {
-			a.tasksKanban(c, k, p, s, tasks)
+			a.tasksKanban(c, k, p, s, cfg, tasks)
 			return
 		}
 		ui.Scroll(c.Key("tasks-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
@@ -192,7 +192,7 @@ func (a *App) tasksView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 						}
 					}
 					if len(group) > 0 {
-						a.taskSection(c.Key(string(state)), k, p, s, state, group)
+						a.taskSection(c.Key(string(state)), k, p, s, cfg, state, group)
 					}
 				}
 			})
@@ -374,7 +374,7 @@ func (a *App) tasksEmpty(c *ui.Context, k *colors, cfg team.Config) {
 
 // taskSection is the card of the tasks in one state, under a header that
 // folds it. Done and canceled ones start folded.
-func (a *App) taskSection(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, state team.State, group []team.Task) {
+func (a *App) taskSection(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, cfg team.Config, state team.State, group []team.Task) {
 	if s.Folded == nil {
 		s.Folded = map[string]bool{string(team.Done): true, string(team.Canceled): true}
 	}
@@ -400,14 +400,14 @@ func (a *App) taskSection(c *ui.Context, k *colors, p *Pane, s *tasksplugin.Stat
 		}
 		for _, task := range group {
 			ui.Box(c).FillWidth().Height(1).Background(k.cardBorder)
-			a.taskRow(c.Key(task.ID), k, p, s, task)
+			a.taskRow(c.Key(task.ID), k, p, s, cfg, task)
 		}
 	})
 }
 
 // taskRow is a task: what, who, where, its note, and icons for what can be
 // done with it; its details open below when its title is clicked.
-func (a *App) taskRow(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, task team.Task) {
+func (a *App) taskRow(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, cfg team.Config, task team.Task) {
 	open := s.Open == task.ID
 	ui.Column(c).FillWidth().Padding(9, 10, 9, 12).Gap(6).Children(func() {
 		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
@@ -441,7 +441,7 @@ func (a *App) taskRow(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, t
 			ui.Text(c, note).FontSize(11.5).TextColor(color).MaxLines(2).Ellipsis("…")
 		}
 		if open {
-			a.taskDetails(c, k, s, task)
+			a.taskDetails(c, k, s, cfg, task)
 		}
 	})
 }
@@ -520,6 +520,10 @@ func (a *App) taskActions(c *ui.Context, k *colors, p *Pane, task team.Task) {
 			}
 		}
 		switch task.State {
+		case team.Open:
+			if s := p.tasksState(); s != nil && toolButton(c.Key("edit"), k, "pencil", "Edit: change its title, instructions, role or folder", nil, false) {
+				startTaskEdit(s, task)
+			}
 		case team.Review:
 			do("approve", "check", "Approve: the work is ready; its branch stays for you to merge", &green)
 		case team.NeedsYou, team.Failed, team.Canceled:
@@ -544,7 +548,7 @@ func (a *App) taskActions(c *ui.Context, k *colors, p *Pane, task team.Task) {
 
 // taskDetails shows what a task was asked, what it did and what happened
 // to it, and lets the user send work in review back.
-func (a *App) taskDetails(c *ui.Context, k *colors, s *tasksplugin.State, task team.Task) {
+func (a *App) taskDetails(c *ui.Context, k *colors, s *tasksplugin.State, cfg team.Config, task team.Task) {
 	ui.Column(c).FillWidth().Padding(10, 12).Gap(8).Radius(8).Background(k.hover).Children(func() {
 		field := func(label, value string, faint bool) {
 			if strings.TrimSpace(value) == "" {
@@ -562,8 +566,12 @@ func (a *App) taskDetails(c *ui.Context, k *colors, s *tasksplugin.State, task t
 		if task.State == team.Open && task.Queue != nil {
 			field("Queued", task.Queue.Message, false)
 		}
-		field("Asked", task.Instructions, false)
-		field("Folder", task.Dir, false)
+		if s.EditID == task.ID {
+			a.taskEditor(c, k, s, cfg, task)
+		} else {
+			field("Asked", task.Instructions, false)
+			field("Folder", task.Dir, false)
+		}
 		if task.Branch != "" {
 			field("Branch", task.Branch+"  ← "+task.Base, false)
 		}
@@ -584,6 +592,130 @@ func (a *App) taskDetails(c *ui.Context, k *colors, s *tasksplugin.State, task t
 			})
 		}
 	})
+}
+
+// startTaskEdit opens the editor of a queued task, with its current values.
+func startTaskEdit(s *tasksplugin.State, task team.Task) {
+	s.EditID, s.EditTitle, s.EditText, s.EditRole, s.EditDir, s.EditErr = task.ID, task.Title, task.Instructions, task.Role, task.Dir, ""
+	s.Open = task.ID
+}
+
+func clearTaskEdit(s *tasksplugin.State) {
+	s.EditID, s.EditTitle, s.EditText, s.EditRole, s.EditDir, s.EditErr = 0, "", "", "", "", ""
+}
+
+// neverStarted tells a task whose role and folder may still change: it has
+// no run, branch or repository behind it, and reviews nothing. The board
+// checks the same when it saves.
+func neverStarted(t team.Task) bool {
+	return t.Started.IsZero() && t.SID == "" && t.Claimed == "" && t.Repo == "" && t.Branch == "" && t.Base == "" &&
+		t.Prev == "" && t.Attempts == 0 && t.Rounds == 0 && t.ReviewOf == 0
+}
+
+// taskEditor edits a queued task in place of what it was asked: its
+// title, instructions and, until it first starts, its role and folder.
+func (a *App) taskEditor(c *ui.Context, k *colors, s *tasksplugin.State, cfg team.Config, task team.Task) {
+	label := func(text string) {
+		ui.Text(c, text).FontSize(11).FontWeight(600).TextColor(k.textFaint).Width(64).Shrink(0)
+	}
+	row := func(name string, body func()) {
+		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+			label(name)
+			body()
+		})
+	}
+	ui.Column(c.Key("task-editor")).FillWidth().Gap(8).Children(func() {
+		if task.State != team.Open {
+			ui.Text(c, fmt.Sprintf("No longer queued: it is %s now, so it can't be edited.", strings.ToLower(stateLabel(task.State)))).
+				FontSize(11.5).TextColor(k.attention)
+		}
+		row("Title", func() {
+			ui.TextInput(c.Key("edit-title"), &s.EditTitle).Grow(1).MinWidth(0).Label("Task title").Placeholder("What to do, in a line")
+		})
+		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
+			label("Asked")
+			ui.TextArea(c.Key("edit-text"), &s.EditText).Grow(1).MinWidth(0).Height(120).Label("Task instructions").
+				Placeholder("What the agent is told to do")
+		})
+		if neverStarted(task) {
+			row("Role", func() {
+				ui.Row(c).Grow(1).MinWidth(0).Gap(5).Wrap().Children(func() {
+					handles := make([]string, 0, len(cfg.Roles)+1)
+					for _, r := range cfg.Roles {
+						handles = append(handles, r.Handle)
+					}
+					if !slices.Contains(handles, task.Role) {
+						handles = append(handles, task.Role)
+					}
+					for _, h := range handles {
+						on := s.EditRole == h
+						b := ui.Box(c.Key("edit-role-"+h)).Padding(2, 8).Radius(9).Role(ui.RoleButton).Label("Role @" + h).
+							Selected(on).Cursor(ui.CursorPointer)
+						col := k.textMuted
+						switch {
+						case on:
+							b.Background(k.accent.Alpha(0.18))
+							col = k.accent
+						case b.Hovered():
+							b.Background(k.hover)
+						}
+						b.Children(func() { ui.Text(c, "@"+h).FontSize(11.5).FontWeight(600).TextColor(col).SingleLine() })
+						if b.Clicked() {
+							s.EditRole, s.EditErr = h, ""
+						}
+					}
+				})
+			})
+			row("Folder", func() {
+				ui.TextInput(c.Key("edit-dir"), &s.EditDir).Grow(1).MinWidth(0).Label("Task folder").
+					Placeholder("A folder; a relative one is inside " + shortDir(s.Dir))
+			})
+		} else {
+			row("Role", func() { ui.Text(c, "@"+task.Role).FontSize(11.5).TextColor(k.textMuted) })
+			row("Folder", func() { ui.Text(c, task.Dir).FontSize(11.5).TextColor(k.textMuted).Selectable().Grow(1).MinWidth(0) })
+			ui.Text(c, "Role and folder are locked: the task already has a branch or a run.").FontSize(11).TextColor(k.textFaint)
+		}
+		if s.EditErr != "" {
+			ui.Text(c, s.EditErr).FontSize(11.5).TextColor(k.attention)
+		}
+		ui.Row(c).FillWidth().Gap(8).Justify(ui.End).Children(func() {
+			if ui.Button(c.Key("edit-cancel"), "Cancel").Label("Cancel editing").Clicked() {
+				clearTaskEdit(s)
+			}
+			if ui.Button(c.Key("edit-save"), "Save").Label("Save the task").Clicked() {
+				a.saveTaskEdit(s, task)
+			}
+		})
+	})
+}
+
+// saveTaskEdit saves the editor's draft of task. Only here, on a click,
+// does it look at the folder, and only if it changed.
+func (a *App) saveTaskEdit(s *tasksplugin.State, task team.Task) {
+	role, dir := task.Role, task.Dir
+	if neverStarted(task) {
+		role = s.EditRole
+		if d := strings.TrimSpace(s.EditDir); d != task.Dir {
+			if d == "" {
+				s.EditErr = "a task needs a folder"
+				return
+			}
+			if !filepath.IsAbs(d) {
+				d = filepath.Join(s.Dir, d)
+			}
+			resolved, err := existingDirectory(d)
+			if err != nil {
+				s.EditErr = err.Error()
+				return
+			}
+			dir = resolved
+		}
+	}
+	if _, err := a.team.Edit(s.EditID, team.TaskEdit{Title: s.EditTitle, Instructions: s.EditText, Role: role, Dir: dir}); err != nil {
+		s.EditErr = err.Error()
+		return
+	}
+	clearTaskEdit(s)
 }
 
 func (a *App) addDraftTask(s *tasksplugin.State, cfg team.Config) {
@@ -652,7 +784,7 @@ func (a *App) boardLayoutSwitch(c *ui.Context, k *colors) {
 	})
 }
 
-func (a *App) tasksKanban(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, tasks []team.Task) {
+func (a *App) tasksKanban(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, cfg team.Config, tasks []team.Task) {
 	// The columns share the pane's width, down to a width a card reads in.
 	// The pane's card insets its content a little from its bounds.
 	const inset = 12
@@ -668,13 +800,13 @@ func (a *App) tasksKanban(c *ui.Context, k *colors, p *Pane, s *tasksplugin.Stat
 						group = append(group, task)
 					}
 				}
-				a.kanbanColumn(c.Key(col.label), k, p, s, col, group, width)
+				a.kanbanColumn(c.Key(col.label), k, p, s, cfg, col, group, width)
 			}
 		})
 	})
 }
 
-func (a *App) kanbanColumn(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, col kanbanColumn, group []team.Task, width float32) {
+func (a *App) kanbanColumn(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, cfg team.Config, col kanbanColumn, group []team.Task, width float32) {
 	ui.Column(c).Width(width).Shrink(0).FillHeight().MinHeight(0).Radius(10).Background(k.hover).Border(1, k.cardBorder).Clip().
 		Label(col.label + " column").Children(func() {
 		ui.Row(c).FillWidth().Padding(9, 12, 7, 12).Gap(7).AlignItems(ui.Center).Children(func() {
@@ -688,7 +820,7 @@ func (a *App) kanbanColumn(c *ui.Context, k *colors, p *Pane, s *tasksplugin.Sta
 					ui.Text(c, "No tasks").FontSize(11.5).TextColor(k.textFaint).Padding(6, 4)
 				}
 				for _, task := range group {
-					a.kanbanCard(c.Key(task.ID), k, p, s, col, task)
+					a.kanbanCard(c.Key(task.ID), k, p, s, cfg, col, task)
 				}
 			})
 		})
@@ -697,7 +829,7 @@ func (a *App) kanbanColumn(c *ui.Context, k *colors, p *Pane, s *tasksplugin.Sta
 
 // kanbanCard is a task as a card: who and its actions, what, where, and
 // its note; its details open in the card when its title is clicked.
-func (a *App) kanbanCard(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, col kanbanColumn, task team.Task) {
+func (a *App) kanbanCard(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, cfg team.Config, col kanbanColumn, task team.Task) {
 	open := s.Open == task.ID
 	ui.Column(c).FillWidth().Padding(8, 8, 9, 10).Gap(5).Radius(8).Background(k.tabActive).Border(1, k.cardBorder).Children(func() {
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
@@ -734,7 +866,7 @@ func (a *App) kanbanCard(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State
 			ui.Text(c, note).FontSize(11.5).TextColor(color).MaxLines(3).Ellipsis("…")
 		}
 		if open {
-			a.taskDetails(c, k, s, task)
+			a.taskDetails(c, k, s, cfg, task)
 		}
 	})
 }

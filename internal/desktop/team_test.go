@@ -3,6 +3,7 @@ package desktop
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	tasksplugin "larik/internal/desktop/plugins/tasks"
 	"larik/internal/desktop/team"
 )
 
@@ -290,5 +292,179 @@ func TestTeamScopeUsesNearestValidProjectAndCanonicalPath(t *testing.T) {
 	}
 	if got := teamScope(sub); got != "" {
 		t.Fatalf("invalid config acquired project scope %q", got)
+	}
+}
+
+// editBoard is a Task Board pane with one queued task, ready to edit.
+func editBoard(t *testing.T) (*App, *Tab, *Pane, team.Task) {
+	t.Helper()
+	a := &App{team: testTeam(t)}
+	tab := a.newTab(t.TempDir())
+	p := tab.Focus
+	a.startTasks(p, nil)
+	task, err := a.team.Add(team.NewTask{Title: "Fix teh typo", Instructions: "in the docs", Role: "planner", Dir: p.startDir, Workspace: p.tasksState().Workspace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, tab, p, task
+}
+
+func boardTester(a *App, tab *Tab, p *Pane) *ui.Tester {
+	return ui.NewTester(func(c *ui.Context) { a.tasksView(c, &lightColors, tab, p) }, 1400, 900)
+}
+
+func clickOrFail(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	if err := tt.Click(name); err != nil {
+		t.Fatalf("click %q: %v\n%q", name, err, tt.Texts())
+	}
+	tt.Frame()
+}
+
+func TestTaskBoardEditsAQueuedTask(t *testing.T) {
+	old := prefs
+	t.Cleanup(func() { prefs = old })
+	for _, kanban := range []bool{false, true} {
+		prefs.TaskBoardKanban = kanban
+		a, tab, p, task := editBoard(t)
+		tt := boardTester(a, tab, p)
+		clickOrFail(t, tt, "Edit: change its title, instructions, role or folder")
+		s := p.tasksState()
+		if s.EditID != task.ID || s.Open != task.ID || s.EditTitle != task.Title || s.EditRole != "planner" || s.EditDir != task.Dir {
+			t.Fatalf("kanban=%v: editor not filled: %+v", kanban, s)
+		}
+		if _, ok := tt.Access("Role @engineer"); !ok {
+			t.Fatalf("kanban=%v: no role choice for a never-started task", kanban)
+		}
+		if _, ok := tt.Access("Task folder"); !ok {
+			t.Fatalf("kanban=%v: no folder field for a never-started task", kanban)
+		}
+		s.EditTitle = "Fix the typo"
+		clickOrFail(t, tt, "Role @engineer")
+		clickOrFail(t, tt, "Save the task")
+		got, _ := a.team.Board().Get(task.ID)
+		if got.Title != "Fix the typo" || got.Role != "engineer" {
+			t.Fatalf("kanban=%v: board = %+v", kanban, got)
+		}
+		if s.EditID != 0 || s.EditErr != "" || s.EditTitle != "" {
+			t.Fatalf("kanban=%v: editor not cleared: %+v", kanban, s)
+		}
+		tt = boardTester(a, tab, p)
+		if !tt.HasText("Fix the typo") || tt.HasText("Fix teh typo") {
+			t.Fatalf("kanban=%v: board shows %q", kanban, tt.Texts())
+		}
+	}
+}
+
+func TestTaskBoardEditCancelChangesNothing(t *testing.T) {
+	a, tab, p, task := editBoard(t)
+	before, _ := a.team.Board().Get(task.ID)
+	tt := boardTester(a, tab, p)
+	clickOrFail(t, tt, "Edit: change its title, instructions, role or folder")
+	s := p.tasksState()
+	s.EditTitle, s.EditText, s.EditRole, s.EditDir = "Something else", "other", "engineer", t.TempDir()
+	clickOrFail(t, tt, "Cancel editing")
+	after, _ := a.team.Board().Get(task.ID)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("cancel changed the task:\n%+v\n%+v", before, after)
+	}
+	if s.EditID != 0 || s.EditTitle != "" || s.EditDir != "" {
+		t.Fatalf("cancel kept the draft: %+v", s)
+	}
+}
+
+func TestTaskBoardEditKeepsTheDraftOnError(t *testing.T) {
+	for name, mutate := range map[string]func(s *tasksplugin.State){
+		"empty title":    func(s *tasksplugin.State) { s.EditTitle = "  " },
+		"unknown role":   func(s *tasksplugin.State) { s.EditRole = "ghost" },
+		"missing folder": func(s *tasksplugin.State) { s.EditDir = "no/such/folder" },
+	} {
+		a, tab, p, task := editBoard(t)
+		before, _ := a.team.Board().Get(task.ID)
+		tt := boardTester(a, tab, p)
+		clickOrFail(t, tt, "Edit: change its title, instructions, role or folder")
+		s := p.tasksState()
+		s.EditText = "new text"
+		mutate(s)
+		draft := *s
+		clickOrFail(t, tt, "Save the task")
+		if s.EditErr == "" {
+			t.Fatalf("%s: no error", name)
+		}
+		if s.EditID != task.ID || s.EditTitle != draft.EditTitle || s.EditText != "new text" || s.EditRole != draft.EditRole || s.EditDir != draft.EditDir {
+			t.Fatalf("%s: draft lost: %+v", name, s)
+		}
+		if !tt.HasText(s.EditErr) {
+			t.Fatalf("%s: error %q not shown", name, s.EditErr)
+		}
+		if after, _ := a.team.Board().Get(task.ID); !reflect.DeepEqual(before, after) {
+			t.Fatalf("%s: task changed", name)
+		}
+	}
+}
+
+func TestTaskBoardEditOfATaskThatStarted(t *testing.T) {
+	a, tab, p, task := editBoard(t)
+	tt := boardTester(a, tab, p)
+	clickOrFail(t, tt, "Edit: change its title, instructions, role or folder")
+	s := p.tasksState()
+	s.EditTitle = "Too late"
+	a.team.SetRunner(&stubRunner{})
+	a.team.Tick()
+	before, _ := a.team.Board().Get(task.ID)
+	if before.State != team.Running {
+		t.Fatalf("task = %s", before.State)
+	}
+	tt.Frame()
+	if !tt.HasText("No longer queued: it is running now, so it can't be edited.") {
+		t.Fatalf("editor does not say the task left the queue: %q", tt.Texts())
+	}
+	if _, ok := tt.Access("Edit: change its title, instructions, role or folder"); ok {
+		t.Fatal("a running task offers Edit")
+	}
+	clickOrFail(t, tt, "Save the task")
+	if !strings.Contains(s.EditErr, "can no longer be edited") || s.EditTitle != "Too late" || s.EditID != task.ID {
+		t.Fatalf("save of a running task: %+v", s)
+	}
+	if after, _ := a.team.Board().Get(task.ID); !reflect.DeepEqual(before, after) {
+		t.Fatal("running task changed")
+	}
+}
+
+func TestTaskBoardEditLocksRoleAndFolderOfAStartedTask(t *testing.T) {
+	a, tab, p, task := editBoard(t)
+	a.team.SetRunner(&stubRunner{})
+	a.team.Tick()
+	// It ran and was sent back: in the queue again, with a run behind it.
+	if _, err := a.team.Do(task.ID, "done", "planned"); err != nil {
+		t.Fatal(err)
+	}
+	a.team.Tick()
+	if got, _ := a.team.Board().Get(task.ID); got.State != team.Done {
+		t.Fatalf("task = %s", got.State)
+	}
+	a.team.SetRunner(nil)
+	if _, err := a.team.Do(task.ID, "reopen", "plan more"); err != nil {
+		t.Fatal(err)
+	}
+	reopened, _ := a.team.Board().Get(task.ID)
+	if reopened.State != team.Open || reopened.Started.IsZero() {
+		t.Fatalf("reopened = %+v", reopened)
+	}
+	tt := boardTester(a, tab, p)
+	clickOrFail(t, tt, "Edit: change its title, instructions, role or folder")
+	if _, ok := tt.Access("Role @engineer"); ok {
+		t.Fatal("role choice shown for a started task")
+	}
+	if _, ok := tt.Access("Task folder"); ok {
+		t.Fatal("folder field shown for a started task")
+	}
+	if !tt.HasText("Role and folder are locked: the task already has a branch or a run.") {
+		t.Fatal("no lock hint")
+	}
+	p.tasksState().EditTitle = "Plan more"
+	clickOrFail(t, tt, "Save the task")
+	if got, _ := a.team.Board().Get(task.ID); got.Title != "Plan more" || got.Role != reopened.Role || got.Dir != reopened.Dir {
+		t.Fatalf("edited = %+v", got)
 	}
 }

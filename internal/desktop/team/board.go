@@ -371,18 +371,11 @@ func (b *Board) find(id int) *Task {
 
 // Add puts a task on the board, open. The role must be one of team's.
 func (b *Board) Add(team Config, n NewTask) (Task, error) {
-	n.Title = strings.TrimSpace(n.Title)
-	n.Role = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(n.Role)), "@")
-	switch {
-	case n.Title == "":
-		return Task{}, errors.New("a task needs a title")
-	case len(n.Title) > maxTitle:
-		return Task{}, errors.New("the title exceeds 200 bytes")
-	case len(n.Instructions) > maxInstructions:
-		return Task{}, errors.New("the instructions exceed 16 KiB")
-	case strings.ContainsRune(n.Title+n.Instructions, 0):
-		return Task{}, errors.New("the task contains a NUL byte")
-	case n.Dir == "" || !filepath.IsAbs(n.Dir):
+	n.Title, n.Role = strings.TrimSpace(n.Title), normalizeRole(n.Role)
+	if err := checkTaskText(n.Title, n.Instructions); err != nil {
+		return Task{}, err
+	}
+	if n.Dir == "" || !filepath.IsAbs(n.Dir) {
 		return Task{}, errors.New("a task needs an absolute folder")
 	}
 	if _, ok := team.Role(n.Role); !ok {
@@ -404,6 +397,95 @@ func (b *Board) Add(team Config, n NewTask) (Task, error) {
 	b.Tasks = append(b.Tasks, t)
 	b.dirty()
 	return *t, nil
+}
+
+// normalizeRole is a role handle as the board keeps it: lowercase, with no
+// leading "@".
+func normalizeRole(role string) string {
+	return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(role)), "@")
+}
+
+// checkTaskText checks what a task says: a title, already trimmed, and its
+// instructions.
+func checkTaskText(title, instructions string) error {
+	switch {
+	case title == "":
+		return errors.New("a task needs a title")
+	case len(title) > maxTitle:
+		return errors.New("the title exceeds 200 bytes")
+	case len(instructions) > maxInstructions:
+		return errors.New("the instructions exceed 16 KiB")
+	case strings.ContainsRune(title+instructions, 0):
+		return errors.New("the task contains a NUL byte")
+	}
+	return nil
+}
+
+// TaskEdit is what editing a queued task may change.
+type TaskEdit struct{ Title, Instructions, Role, Dir string }
+
+// neverStarted tells a task that never ran and holds nothing: no run, no
+// branch, no repository, no review round. A review task carries the branch
+// of the task it reviews, so it counts as started.
+func (t *Task) neverStarted() bool {
+	return t.Started.IsZero() && t.SID == "" && t.Claimed == "" && t.Repo == "" && t.Branch == "" && t.Base == "" &&
+		t.Prev == "" && t.Attempts == 0 && t.Rounds == 0 && t.ReviewOf == 0
+}
+
+// errUnchanged tells update that fn changed nothing, so nothing is saved.
+var errUnchanged = errors.New("unchanged")
+
+// Edit changes the title, instructions, role or folder of a queued task.
+// The role and folder change only for a task that never started, and the
+// role must be one of team, the team of the (new) folder. The check, the
+// change and the save happen under one lock, so a task the dispatcher
+// starts meanwhile is refused rather than half edited.
+func (b *Board) Edit(team Config, id int, e TaskEdit) (Task, error) {
+	e.Title, e.Role = strings.TrimSpace(e.Title), normalizeRole(e.Role)
+	if err := checkTaskText(e.Title, e.Instructions); err != nil {
+		return Task{}, err
+	}
+	if e.Dir == "" || !filepath.IsAbs(e.Dir) {
+		return Task{}, errors.New("a task needs an absolute folder")
+	}
+	e.Dir = filepath.Clean(e.Dir)
+	t, err := b.update(id, func(cur *Task, now time.Time) error {
+		if cur.State != Open {
+			return fmt.Errorf("task #%d is %s; it can no longer be edited", id, cur.State)
+		}
+		moved := e.Role != cur.Role || e.Dir != cur.Dir
+		if moved && !cur.neverStarted() {
+			return fmt.Errorf("task #%d already has a branch or a run; its role and folder can no longer change", id)
+		}
+		if moved {
+			if _, ok := team.Role(e.Role); !ok {
+				return fmt.Errorf("the team has no role @%s", e.Role)
+			}
+		}
+		var changed []string
+		if e.Title != cur.Title {
+			changed = append(changed, "title")
+		}
+		if e.Instructions != cur.Instructions {
+			changed = append(changed, "instructions")
+		}
+		if e.Role != cur.Role {
+			changed = append(changed, fmt.Sprintf("role @%s → @%s", cur.Role, e.Role))
+		}
+		if e.Dir != cur.Dir {
+			changed = append(changed, fmt.Sprintf("folder %s → %s", cur.Dir, e.Dir))
+		}
+		if len(changed) == 0 {
+			return errUnchanged
+		}
+		cur.Title, cur.Instructions, cur.Role, cur.Dir = e.Title, e.Instructions, e.Role, e.Dir
+		cur.logf(now, "edited: %s", strings.Join(changed, ", "))
+		return nil
+	})
+	if errors.Is(err, errUnchanged) {
+		return t, nil
+	}
+	return t, err
 }
 
 // update changes a task under the lock, saving the board when fn reports a

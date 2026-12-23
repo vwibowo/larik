@@ -44,6 +44,11 @@ type State struct {
 	Err   string
 	// Focus asks the view to focus the draft line once.
 	Focus bool
+	// EditID is the queued task being edited, or 0; the Edit fields are
+	// its draft, and EditErr why saving it failed. They are not saved.
+	EditID                                 int
+	EditTitle, EditText, EditRole, EditDir string
+	EditErr                                string
 }
 
 func (*State) Kind() string { return "tasks" }
