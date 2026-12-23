@@ -10,26 +10,27 @@ import (
 
 // controlledTask is a task as control commands show it.
 type controlledTask struct {
-	ID           int      `json:"id"`
-	Title        string   `json:"title"`
-	Role         string   `json:"role"`
-	State        string   `json:"state"`
-	Workspace    int      `json:"workspace,omitempty"`
-	Dir          string   `json:"dir"`
-	Instructions string   `json:"instructions,omitempty"`
-	Branch       string   `json:"branch,omitempty"`
-	Base         string   `json:"base,omitempty"`
-	ReviewOf     int      `json:"reviewOf,omitempty"`
-	Attempts     int      `json:"attempts,omitempty"`
-	Rounds       int      `json:"rounds,omitempty"`
-	Note         string   `json:"note,omitempty"`
-	Summary      string   `json:"summary,omitempty"`
-	Log          []string `json:"log,omitempty"`
+	ID           int               `json:"id"`
+	Title        string            `json:"title"`
+	Role         string            `json:"role"`
+	State        string            `json:"state"`
+	Workspace    int               `json:"workspace,omitempty"`
+	Dir          string            `json:"dir"`
+	Instructions string            `json:"instructions,omitempty"`
+	Branch       string            `json:"branch,omitempty"`
+	Base         string            `json:"base,omitempty"`
+	ReviewOf     int               `json:"reviewOf,omitempty"`
+	Attempts     int               `json:"attempts,omitempty"`
+	Rounds       int               `json:"rounds,omitempty"`
+	Note         string            `json:"note,omitempty"`
+	Summary      string            `json:"summary,omitempty"`
+	Log          []string          `json:"log,omitempty"`
+	Queue        *team.QueueReason `json:"queue,omitempty"`
 }
 
 func taskInfo(t team.Task, full bool) controlledTask {
 	out := controlledTask{ID: t.ID, Title: t.Title, Role: t.Role, State: string(t.State), Workspace: t.Workspace, Dir: t.Dir, Branch: t.Branch, Base: t.Base,
-		ReviewOf: t.ReviewOf, Attempts: t.Attempts, Rounds: t.Rounds, Note: t.Note, Summary: t.Summary}
+		ReviewOf: t.ReviewOf, Attempts: t.Attempts, Rounds: t.Rounds, Note: t.Note, Summary: t.Summary, Queue: t.Queue}
 	if full {
 		out.Instructions, out.Log = t.Instructions, t.Log
 	}
@@ -57,11 +58,11 @@ type controlledRole struct {
 // works on this computer, whichever machine the window shows.
 func (a *App) controlTask(request controlRequest) controlResponse {
 	if a.team == nil {
-		return controlResponse{Error: "the task board is not running"}
+		return controlResponse{Error: a.teamUnavailable()}
 	}
 	switch request.Op {
 	case "task.list":
-		tasks := a.team.Board().Snapshot()
+		tasks := a.team.Snapshot()
 		out := make([]controlledTask, 0, len(tasks))
 		for _, t := range tasks {
 			if request.Task != 0 && t.ID != request.Task {
@@ -77,7 +78,7 @@ func (a *App) controlTask(request controlRequest) controlResponse {
 		}
 		return controlResponse{Data: out}
 	case "task.workspaces":
-		tasks := a.team.Board().Snapshot()
+		tasks := a.team.Snapshot()
 		ws := a.team.Board().Workspaces()
 		out := make([]controlledWorkspace, 0, len(ws))
 		for _, w := range ws {
@@ -122,7 +123,7 @@ func (a *App) controlTask(request controlRequest) controlResponse {
 		if request.Role == "" {
 			return controlError(errors.New("--role is required"))
 		}
-		t, ok := a.team.Board().Claim(request.Role, request.Agent)
+		t, ok := a.team.Claim(request.Role, request.Agent)
 		if !ok {
 			return controlResponse{Data: map[string]any{"claimed": false}}
 		}

@@ -51,6 +51,9 @@ type Options struct {
 	// Config is the team for a folder: a project's own, or the global one.
 	// "" asks for the global one.
 	Config func(dir string) Config
+	// ConfigScope identifies directories sharing one project team. Empty means
+	// the global team. It must agree with Config; nil uses the global scope.
+	ConfigScope func(dir string) string
 	// Control is the command line agents use for the board, as
 	// `larik desktop control --agent team`.
 	Control string
@@ -68,6 +71,7 @@ type Dispatcher struct {
 	tickMu sync.Mutex
 	poke   chan struct{}
 	seen   uint64
+	queue  atomic.Pointer[queueSnapshot]
 	// finished are the sessions of tasks that ended, oldest first, still
 	// open to be read until there are too many. listed tells that they
 	// were checked against the server's sessions: those of a board from
@@ -90,6 +94,9 @@ func NewDispatcher(o Options) *Dispatcher {
 	if o.OnChange == nil {
 		o.OnChange = func() {}
 	}
+	if o.ConfigScope == nil {
+		o.ConfigScope = func(string) string { return "" }
+	}
 	o.Board.now = o.Now
 	d := &Dispatcher{opts: o, poke: make(chan struct{}, 1)}
 	// The sessions of tasks that ended before a restart are still there.
@@ -108,6 +115,7 @@ func NewDispatcher(o Options) *Dispatcher {
 func (d *Dispatcher) SetRunner(r Runner) {
 	if r == nil {
 		d.runner.Store(nil)
+		d.Poke()
 		return
 	}
 	d.runner.Store(&runnerBox{r})
@@ -195,11 +203,13 @@ func (d *Dispatcher) Tick() {
 	}
 	d.settle()
 	d.opts.Board.prune()
+	roots := map[string]string{}
 	if r != nil {
-		d.startOpen(r)
+		d.startOpen(r, roots)
 		d.trim(r)
 	}
-	if v := d.opts.Board.Version(); v != d.seen {
+	queueChanged := d.refreshQueue(roots)
+	if v := d.opts.Board.Version(); v != d.seen || queueChanged {
 		d.seen = v
 		d.opts.OnChange()
 	}
@@ -213,7 +223,7 @@ func (d *Dispatcher) follow(r Runner, sessions []Session) {
 	}
 	now := d.opts.Now()
 	for _, t := range d.opts.Board.Snapshot() {
-		if t.State != Running && t.State != NeedsYou {
+		if t.State != Running && !(t.State == NeedsYou && t.Waiting) {
 			continue
 		}
 		cfg := d.opts.Config(t.Dir).Normalized()
@@ -353,7 +363,7 @@ func (d *Dispatcher) ended(t Task, ok bool, msg string, cfg Config) {
 		cur.Waiting, cur.Reported, cur.Claimed = false, "", ""
 		if !ok {
 			cur.Attempts++
-			if cur.Attempts < cfg.Attempts {
+			if t.Reported != "failed" && cur.Attempts < cfg.Attempts {
 				cur.State, cur.Note = Open, msg
 				cur.logf(now, "failed (%s); running it again, attempt %d of %d", msg, cur.Attempts+1, cfg.Attempts)
 			} else {
@@ -455,67 +465,35 @@ func (d *Dispatcher) settle() {
 
 // startOpen starts open tasks while workers are free, oldest first, one at
 // a time in each repository.
-func (d *Dispatcher) startOpen(r Runner) {
+func (d *Dispatcher) startOpen(r Runner, roots map[string]string) {
 	global := d.Config()
-	if global.Paused {
-		return
-	}
 	tasks := d.opts.Board.Snapshot()
-	running := 0
-	byRole := map[string]int{}
+	counts := d.workerCounts(tasks)
 	for _, t := range tasks {
-		if t.State == Starting || t.State == Running {
-			running++
-			byRole[t.Role]++
-		}
-	}
-	roots := map[string]string{}
-	for _, t := range tasks {
-		if running >= global.Workers {
-			return
-		}
 		if t.State != Open {
 			continue
 		}
-		cfg := d.opts.Config(t.Dir).Normalized()
-		role, ok := cfg.Role(t.Role)
-		if !ok {
+		plan := d.admission(t, counts, global, roots, true)
+		if plan.reason.Code == "missing-role" {
 			d.update(t, func(cur *Task, now time.Time) {
-				cur.State, cur.Note = NeedsYou, "the team has no role @"+t.Role
+				cur.State, cur.Note = NeedsYou, plan.reason.Message
 				cur.logf(now, "%s", cur.Note)
 			})
 			continue
 		}
-		if role.Max > 0 && byRole[role.Handle] >= role.Max {
+		if plan.reason.Code != "ready" {
 			continue
 		}
-		repo := t.Repo
-		if repo == "" {
-			root, seen := roots[t.Dir]
-			if !seen {
-				root = RepoRoot(t.Dir)
-				roots[t.Dir] = root
-			}
-			repo = root
-		}
-		if repo != "" && d.repoHeld(repo, t.ID) {
+		if !d.update(t, func(cur *Task, now time.Time) {
+			cur.State, cur.Repo, cur.SID = Starting, plan.repo, ""
+			cur.Worked, cur.Waiting, cur.Reported, cur.Claimed = false, false, "", ""
+		}) {
 			continue
 		}
-		if !d.update(t, func(cur *Task, now time.Time) { cur.State, cur.Repo = Starting, repo }) {
-			continue
-		}
-		t.State, t.Repo = Starting, repo
-		running++
-		byRole[role.Handle]++
-		d.start(r, cfg, role, t)
+		t.State, t.Repo, t.SID = Starting, plan.repo, ""
+		counts.add(plan.scope, plan.role.Handle)
+		d.start(r, plan.cfg, plan.role, t)
 	}
-}
-
-func (d *Dispatcher) repoHeld(repo string, except int) bool {
-	b := d.opts.Board
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.holder(repo, except) != nil
 }
 
 // start makes a task's branch and starts its agent. A task in a repository
@@ -523,6 +501,17 @@ func (d *Dispatcher) repoHeld(repo string, except int) bool {
 func (d *Dispatcher) start(r Runner, cfg Config, role Role, t Task) {
 	branch, base, prev := t.Branch, t.Base, ""
 	onBranch := t.Repo != "" && (role.Branch && t.ReviewOf == 0 || t.ReviewOf != 0 && t.Branch != "")
+	if t.Repo != "" && !onBranch {
+		dirty, err := repoDirty(t.Repo)
+		if err != nil {
+			d.startFailed(t, cfg, "could not check repository: "+err.Error())
+			return
+		}
+		if dirty {
+			d.waitForClean(t)
+			return
+		}
+	}
 	if onBranch {
 		if branch == "" {
 			branch = BranchName(t.ID, t.Title)
@@ -539,10 +528,7 @@ func (d *Dispatcher) start(r Runner, cfg Config, role Role, t Task) {
 			prev, err = prepareBranch(t.Repo, branch, base)
 		}
 		if errors.Is(err, errDirty) {
-			d.update(t, func(cur *Task, now time.Time) {
-				cur.State, cur.Note = NeedsYou, err.Error()
-				cur.logf(now, "not started: %s", err)
-			})
+			d.waitForClean(t)
 			return
 		}
 		if err != nil {
@@ -581,8 +567,13 @@ func (d *Dispatcher) start(r Runner, cfg Config, role Role, t Task) {
 		}
 	})
 	if !started {
-		// Canceled while it started.
+		// Canceled or unable to persist the worker's session. Never leave
+		// an untracked agent running; the durable Starting reservation keeps
+		// the repository held until storage is repaired and Desktop restarts.
 		_ = r.Kill(sid)
+		if prev != "" && currentBranch(t.Repo) == branch {
+			_, _ = restoreBranch(t.Repo, prev)
+		}
 	}
 }
 
@@ -749,4 +740,93 @@ func (d *Dispatcher) Do(id int, action, text string) (Task, error) {
 	}
 	d.Poke()
 	return t, err
+}
+
+// occupiesWorker differs from Active: a repository blocked before startup holds
+// the repository but no worker; an agent waiting for input still holds both.
+func (t Task) occupiesWorker() bool {
+	return t.State == Starting || t.State == Running || (t.State == NeedsYou && t.Waiting && t.SID != "")
+}
+
+type roleScope struct{ scope, role string }
+type workerCounts struct {
+	total    int
+	projects map[string]int
+	roles    map[roleScope]int
+}
+
+func (d *Dispatcher) workerCounts(tasks []Task) *workerCounts {
+	c := &workerCounts{projects: map[string]int{}, roles: map[roleScope]int{}}
+	for _, t := range tasks {
+		if t.occupiesWorker() {
+			c.add(d.opts.ConfigScope(t.Dir), t.Role)
+		}
+	}
+	return c
+}
+
+func (c *workerCounts) add(scope, role string) {
+	c.total++
+	c.projects[scope]++
+	c.roles[roleScope{scope, role}]++
+}
+
+func (d *Dispatcher) waitForClean(t Task) {
+	d.update(t, func(cur *Task, now time.Time) {
+		cur.State, cur.Note = NeedsYou, errDirty.Error()
+		cur.logf(now, "not started: %s", cur.Note)
+	})
+}
+
+// Claim admits an external worker through the same repository and capacity
+// checks as automatic dispatch. It does not switch branches or start a session.
+func (d *Dispatcher) Claim(handle, agent string) (Task, bool) {
+	d.tickMu.Lock()
+	defer d.tickMu.Unlock()
+	handle = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(handle)), "@")
+	if strings.TrimSpace(agent) == "" {
+		return Task{}, false
+	}
+	global := d.Config()
+	tasks := d.opts.Board.Snapshot()
+	counts := d.workerCounts(tasks)
+	roots := map[string]string{}
+	for _, t := range tasks {
+		if t.State != Open || t.Role != handle {
+			continue
+		}
+		plan := d.admission(t, counts, global, roots, false)
+		if plan.reason.Code != "ready" {
+			continue
+		}
+		repo := plan.repo
+		if repo != "" {
+			dirty, err := repoDirty(repo)
+			if err != nil {
+				continue
+			}
+			if dirty {
+				d.waitForClean(t)
+				continue
+			}
+		}
+		claimed, err := d.opts.Board.update(t.ID, func(cur *Task, now time.Time) error {
+			if cur.State != Open || cur.SID != t.SID {
+				return errStale
+			}
+			if repo != "" && d.opts.Board.holder(repo, t.ID) != nil {
+				return errStale
+			}
+			cur.Repo, cur.State, cur.Claimed, cur.SID = repo, Running, agent, ""
+			cur.Started = now
+			cur.Waiting, cur.Worked, cur.Reported, cur.Note = false, false, "", ""
+			cur.logf(now, "claimed by %s", agent)
+			return nil
+		})
+		if err == nil {
+			d.Poke()
+			return claimed, true
+		}
+	}
+	return Task{}, false
 }

@@ -68,7 +68,7 @@ func (a *App) workspaceTasks(id int) []team.Task {
 	if a.team == nil {
 		return nil
 	}
-	tasks := a.team.Board().Snapshot()
+	tasks := a.team.Snapshot()
 	return slices.DeleteFunc(tasks, func(t team.Task) bool { return t.Workspace != id })
 }
 
@@ -135,7 +135,7 @@ func (a *App) newWorkspace() {
 
 func (a *App) createWorkspace(dir string) {
 	if a.team == nil {
-		a.err = "The task board is not running."
+		a.err = a.teamUnavailable()
 		return
 	}
 	w, err := a.team.Board().AddWorkspace("", dir)

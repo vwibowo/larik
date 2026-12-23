@@ -153,7 +153,14 @@ const tasksPad = 14
 
 func (a *App) tasksView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 	s := p.tasksState()
-	if s == nil || a.team == nil {
+	if s == nil {
+		return
+	}
+	if a.team == nil {
+		ui.Column(c.Key("tasks-unavailable")).Fill().Center().Padding(24).Gap(10).Children(func() {
+			ui.Text(c, "Task Board unavailable").FontSize(14).FontWeight(700).TextColor(k.text)
+			ui.Text(c, a.teamUnavailable()).FontSize(12).TextColor(k.attention)
+		})
 		return
 	}
 	w, ok := a.workspace(s.Workspace)
@@ -260,7 +267,7 @@ func (a *App) tasksHeader(c *ui.Context, k *colors, w team.Workspace, cfg team.C
 						shown = true
 					}
 				}
-				detail := fmt.Sprintf("%d workers · %s", global.Workers, roleList(cfg))
+				detail := fmt.Sprintf("%d workers total · %s", global.Workers, roleList(cfg))
 				if shown {
 					detail = "· " + detail
 				}
@@ -425,6 +432,7 @@ func (a *App) taskRow(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, t
 			}
 			a.taskActions(c, k, p, task)
 		})
+		a.taskQueueReason(c, k, task)
 		if note := taskNote(task); note != "" {
 			color := k.textMuted
 			if task.State == team.NeedsYou || task.State == team.Failed || !task.Settled && task.Prev != "" && !task.State.Active() {
@@ -436,6 +444,16 @@ func (a *App) taskRow(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State, t
 			a.taskDetails(c, k, s, task)
 		}
 	})
+}
+
+// taskQueueReason is derived by the dispatcher, never by running git on the UI
+// thread. Preserve the task's own note beneath it (e.g. a previous failed run).
+func (a *App) taskQueueReason(c *ui.Context, k *colors, task team.Task) {
+	if task.State != team.Open || task.Queue == nil {
+		return
+	}
+	ui.Text(c, task.Queue.Message).FontSize(11.5).TextColor(k.textMuted).
+		MaxLines(3).Ellipsis("…").Tooltip(task.Queue.Message)
 }
 
 // taskNote is the line under a task, unless it only repeats its state.
@@ -540,6 +558,9 @@ func (a *App) taskDetails(c *ui.Context, k *colors, s *tasksplugin.State, task t
 				}
 				ui.Text(c, value).FontSize(size).TextColor(color).Selectable().Grow(1).MinWidth(0)
 			})
+		}
+		if task.State == team.Open && task.Queue != nil {
+			field("Queued", task.Queue.Message, false)
 		}
 		field("Asked", task.Instructions, false)
 		field("Folder", task.Dir, false)
@@ -704,6 +725,7 @@ func (a *App) kanbanCard(c *ui.Context, k *colors, p *Pane, s *tasksplugin.State
 			}
 			a.taskMeta(c, k, task)
 		})
+		a.taskQueueReason(c, k, task)
 		if note := taskNote(task); note != "" {
 			color := k.textMuted
 			if task.State == team.NeedsYou || task.State == team.Failed || !task.Settled && task.Prev != "" && !task.State.Active() {

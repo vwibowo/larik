@@ -69,6 +69,25 @@ func teamFor(dir string) team.Config {
 	return base
 }
 
+// teamScope identifies the project configuration actually used by teamFor.
+// Symlink aliases share limits; an invalid project file uses the global team.
+func teamScope(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	path := team.FindProjectFile(dir)
+	if path == "" {
+		return ""
+	}
+	if _, err := team.ReadProjectFile(path, globalTeam()); err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return path
+}
+
 // editTeam is the team Settings edits, made from the default on first use.
 func editTeam() *team.Config {
 	if prefs.Team == nil {
@@ -96,8 +115,11 @@ func (a *App) startTeam() {
 	board, err := team.OpenBoard(filepath.Join(rex.Dir(), "team", "board.json"))
 	if err != nil {
 		log.Printf("task board: %v", err)
+		a.teamError = "Task Board unavailable: " + err.Error()
+		a.err = a.teamError
+		return
 	}
-	a.team = team.NewDispatcher(team.Options{Board: board, Config: teamFor, Control: teamControl(),
+	a.team = team.NewDispatcher(team.Options{Board: board, Config: teamFor, ConfigScope: teamScope, Control: teamControl(),
 		OnChange: func() { a.onMain(a.teamChanged) }})
 	go a.team.Run(2*time.Second, nil)
 }
@@ -352,4 +374,11 @@ func (a *App) confirmQuit(e *mygo.QuitEvent) bool {
 		}
 	})
 	return false
+}
+
+func (a *App) teamUnavailable() string {
+	if a.teamError != "" {
+		return a.teamError
+	}
+	return "The task board is not running."
 }

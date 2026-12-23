@@ -120,6 +120,7 @@ type App struct {
 	// team is the Workspace's task board and its dispatcher; awake keeps
 	// the computer from sleeping while its tasks run.
 	team                   *team.Dispatcher
+	teamError              string
 	awake                  *exec.Cmd
 	win                    *mygo.Window
 	settingsWin            *mygo.Window

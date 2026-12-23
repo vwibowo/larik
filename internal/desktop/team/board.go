@@ -44,6 +44,8 @@ type Task struct {
 	Role         string `json:"role"`
 	Dir          string `json:"dir"`
 	State        State  `json:"state"`
+	// Queue is attached only to Dispatcher snapshots, never saved in the board.
+	Queue *QueueReason `json:"-"`
 	// Workspace is the workspace whose board shows the task.
 	Workspace int `json:"workspace,omitempty"`
 	// ReviewOf is the task a review task reviews.
@@ -119,6 +121,7 @@ const (
 // share it, and so its workers and its hold on each repository.
 type Board struct {
 	mu            sync.Mutex
+	persisted     []byte // last validated on-disk snapshot, for the backup
 	path          string
 	NextID        int          `json:"nextId"`
 	Tasks         []*Task      `json:"tasks"`
@@ -133,15 +136,24 @@ type Board struct {
 // caught half-started by a crash go back to the queue.
 func OpenBoard(path string) (*Board, error) {
 	b := &Board{path: path, now: time.Now}
+	if path == "" {
+		return b, nil
+	}
 	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return b, err
-	}
-	if len(data) > 0 {
-		if err := json.Unmarshal(data, b); err != nil {
-			return &Board{path: path, now: time.Now}, fmt.Errorf("%s: %w", path, err)
+	if errors.Is(err, os.ErrNotExist) {
+		// A missing primary beside a backup is not a new installation.
+		if _, backupErr := os.Stat(boardBackupPath(path)); !errors.Is(backupErr, os.ErrNotExist) {
+			return nil, fmt.Errorf("task board %s is missing; inspect %s before restoring it and restarting Desktop", path, boardBackupPath(path))
 		}
+		return b, nil
 	}
+	if err != nil {
+		return nil, fmt.Errorf("read task board %s: %w", path, err)
+	}
+	if err := decodeBoard(data, b); err != nil {
+		return nil, fmt.Errorf("read task board %s: %w; existing files were left unchanged; inspect %s for recovery before restarting Desktop", path, err, boardBackupPath(path))
+	}
+	b.persisted = slices.Clone(data)
 	b.Tasks = slices.DeleteFunc(b.Tasks, func(t *Task) bool { return t == nil })
 	b.Spaces = slices.DeleteFunc(b.Spaces, func(w *Workspace) bool { return w == nil })
 	for _, w := range b.Spaces {
@@ -319,6 +331,12 @@ func (b *Board) Version() uint64 {
 
 // Snapshot is a copy of every task, safe to read without the lock.
 func (b *Board) Snapshot() []Task {
+	tasks, _ := b.snapshot()
+	return tasks
+}
+
+// snapshot reads tasks and their version under one lock for derived views.
+func (b *Board) snapshot() ([]Task, uint64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	out := make([]Task, len(b.Tasks))
@@ -326,7 +344,7 @@ func (b *Board) Snapshot() []Task {
 		out[i] = *t
 		out[i].Log = slices.Clone(t.Log)
 	}
-	return out
+	return out, b.version
 }
 
 // Get is a copy of a task.
@@ -397,11 +415,21 @@ func (b *Board) update(id int, fn func(t *Task, now time.Time) error) (Task, err
 	if t == nil {
 		return Task{}, fmt.Errorf("no task %d", id)
 	}
+	before := *t
+	before.Log = slices.Clone(t.Log)
 	if err := fn(t, b.now()); err != nil {
-		return *t, err
+		*t = before
+		return before, err
 	}
 	t.Updated = b.now()
-	b.dirty()
+	if err := b.saveLocked(); err != nil {
+		// Reservations and session IDs must be durable before a worker is
+		// acknowledged. Keep the old state so a failed save cannot authorize work.
+		*t = before
+		fmt.Fprintf(os.Stderr, "larik desktop: save task board: %v\n", err)
+		return before, fmt.Errorf("save task board: %w", err)
+	}
+	b.version++
 	c := *t
 	c.Log = slices.Clone(t.Log)
 	return c, nil
@@ -415,8 +443,21 @@ func (b *Board) dirty() {
 	}
 }
 
-// saveLocked writes the board through a temporary file, so a crash leaves
-// the old board or the new one, never half of one.
+// boardBackupPath is the previous validated snapshot. Recovery is explicit:
+// a stale snapshot may refer to agents or branches that have since moved on.
+func boardBackupPath(path string) string {
+	return strings.TrimSuffix(path, ".json") + ".last_good.json"
+}
+
+func decodeBoard(data []byte, b *Board) error {
+	if trimmed := strings.TrimSpace(string(data)); !strings.HasPrefix(trimmed, "{") {
+		return errors.New("expected a task board JSON object")
+	}
+	return json.Unmarshal(data, b)
+}
+
+// saveLocked retains the last validated snapshot before atomically installing
+// the new one. On failed loads no writable board is returned at all.
 func (b *Board) saveLocked() error {
 	if b.path == "" {
 		return nil
@@ -428,19 +469,37 @@ func (b *Board) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(b.path), ".board-*.json")
+	backup := b.persisted
+	if len(backup) == 0 {
+		backup = data
+	}
+	if err := writeBoardFile(boardBackupPath(b.path), backup); err != nil {
+		return fmt.Errorf("save task board backup: %w", err)
+	}
+	if err := writeBoardFile(b.path, data); err != nil {
+		return err
+	}
+	b.persisted = slices.Clone(data)
+	return nil
+}
+
+func writeBoardFile(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".board-*.json")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
+	defer tmp.Close()
 	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
 		return err
 	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), b.path)
+	return os.Rename(tmp.Name(), path)
 }
 
 func (t *Task) logf(now time.Time, format string, args ...any) {
@@ -521,10 +580,12 @@ func (b *Board) Reopen(id int, notes string, rounds int) (Task, error) {
 		if notes == "" {
 			return errors.New("say what to change")
 		}
-		t.Rounds++
-		if len(t.Instructions)+len(notes) < maxInstructions {
-			t.Instructions += fmt.Sprintf("\n\nReview notes, round %d:\n%s", t.Rounds, notes)
+		feedback := fmt.Sprintf("\n\nReview notes, round %d:\n%s", t.Rounds+1, notes)
+		if len(t.Instructions)+len(feedback) > maxInstructions {
+			return errors.New("review notes would exceed the task's 16 KiB instruction limit; use shorter notes or create a follow-up task")
 		}
+		t.Rounds++
+		t.Instructions += feedback
 		t.logf(now, "sent back: %s", clip(notes, 120))
 		if rounds > 0 && t.Rounds > rounds {
 			t.reset()
@@ -568,32 +629,6 @@ func (b *Board) Cancel(id int) (Task, error) {
 		t.logf(now, "canceled")
 		return nil
 	})
-}
-
-// Claim gives the next open task of role to an agent that asks for work
-// itself, rather than one Desktop starts.
-func (b *Board) Claim(role, agent string) (Task, bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	role = strings.TrimPrefix(strings.ToLower(role), "@")
-	for _, t := range b.Tasks {
-		if t.State != Open || t.Role != role || b.repoBusy(t) {
-			continue
-		}
-		now := b.now()
-		t.State, t.Claimed, t.Started, t.Updated = Running, agent, now, now
-		t.logf(now, "claimed by %s", agent)
-		b.dirty()
-		c := *t
-		c.Log = slices.Clone(t.Log)
-		return c, true
-	}
-	return Task{}, false
-}
-
-// repoBusy tells that another task holds t's repository.
-func (b *Board) repoBusy(t *Task) bool {
-	return t.Repo != "" && b.holder(t.Repo, t.ID) != nil
 }
 
 // holder is the task other than except that holds repo: one at work in

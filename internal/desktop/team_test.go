@@ -223,3 +223,72 @@ func TestRunningFor(t *testing.T) {
 		}
 	}
 }
+
+func TestUnreadableTaskBoardDisablesTeamAndShowsRecoveryError(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LARIK_DESKTOP_DIR", dir)
+	boardPath := filepath.Join(dir, "team", "board.json")
+	if err := os.MkdirAll(filepath.Dir(boardPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const broken = `{"tasks":`
+	if err := os.WriteFile(boardPath, []byte(broken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{}
+	a.startTeam()
+	if a.team != nil || !strings.Contains(a.err, "Task Board unavailable") || !strings.Contains(a.teamError, "board.last_good.json") {
+		t.Fatalf("startup failed open: team=%v err=%q", a.team, a.err)
+	}
+	if resp := a.controlTask(controlRequest{Op: "task.list"}); resp.Error != a.teamError {
+		t.Fatalf("control hid load error: %+v", resp)
+	}
+	tab := a.newTab(t.TempDir())
+	p := tab.Focus
+	a.startTasks(p, nil)
+	tt := ui.NewTester(func(c *ui.Context) { a.tasksView(c, &lightColors, tab, p) }, 900, 600)
+	if !tt.HasText("Task Board unavailable") || tt.HasText("Give your AI team work") {
+		t.Fatal("failed board displayed as empty board")
+	}
+	a.createWorkspace(t.TempDir())
+	after, err := os.ReadFile(boardPath)
+	if err != nil || string(after) != broken {
+		t.Fatal("failed board was overwritten")
+	}
+}
+
+func TestTeamScopeUsesNearestValidProjectAndCanonicalPath(t *testing.T) {
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, ".larik")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(configDir, "workspace.json")
+	if err := os.WriteFile(path, []byte(`{"workers":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := teamScope(sub); got != canonical {
+		t.Fatalf("scope %q, want %q", got, canonical)
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(dir, alias); err != nil {
+		t.Fatal(err)
+	}
+	if got := teamScope(filepath.Join(alias, "sub")); got != canonical {
+		t.Fatalf("alias scope %q", got)
+	}
+	if err := os.WriteFile(path, []byte(`{"unknown":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := teamScope(sub); got != "" {
+		t.Fatalf("invalid config acquired project scope %q", got)
+	}
+}
