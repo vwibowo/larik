@@ -152,7 +152,7 @@ func (s *databaseStore) save(next map[string]database.ConnectionConfig) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".databaseState()-connections-*")
+	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".database-connections-*")
 	if err != nil {
 		return err
 	}

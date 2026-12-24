@@ -6,5 +6,5 @@ import (
 )
 
 func Plugin() pane.Plugin {
-	return pane.Plugin{Kind: "database", Name: "Database", Detail: "Browse databases and run read-only SQL", Glyph: "database", Shortcut: "D", Key: ui.KeyD, Actions: []string{"profiles", "schema", "rows", "query"}, ControlLane: pane.ControlWorker, Settings: pane.SettingsSection{Order: 6, Group: "Browser & Files", Keywords: "database rows page schema object sidebar"}}
+	return pane.Plugin{Kind: "database", Name: "Database", Detail: "Browse, query, and edit databases", Glyph: "database", Shortcut: "D", Key: ui.KeyD, Actions: []string{"profiles", "schema", "rows", "query"}, ControlLane: pane.ControlWorker, Settings: pane.SettingsSection{Order: 6, Group: "Browser & Files", Keywords: "database rows page schema object sidebar"}}
 }

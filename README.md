@@ -606,7 +606,9 @@ Files panes explore the focused session's folder beside your work. Choose **File
 ignored files; text opens in a read-only code preview, images in a fitted preview. Right-click an item to open or reveal
 it, copy its path, rename, duplicate, or move it to the system Trash.
 
-The Database pane shows saved connections, schemas, a read-only SQL editor, and paged results.
+The Database pane shows saved connections, schemas, a SQL editor, and paged results you can edit in place. Edits are
+staged and written in one transaction when you commit; a connection marked **Read-only connection** blocks changes.
+Agents only ever read.
 `larik desktop open --database [dir]` opens it in the running Desktop window (start `larik desktop` first). Connection
 definitions live in Larik Desktop's `database-connections-v2.json` under the user config directory; saved passwords stay
 in the operating system credential store.

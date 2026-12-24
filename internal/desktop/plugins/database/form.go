@@ -102,7 +102,7 @@ func ProfileForm(c *ui.Context, theme *ui.Theme, opts FormOptions) {
 								ui.Text(c, "Skip Verify disables certificate checks and is vulnerable to interception.").FontSize(11).TextColor(theme.Danger)
 							}
 						}
-						ui.Text(c, "Use a SELECT-only account.").FontSize(11).TextColor(theme.TextMuted)
+
 					case "sqlserver":
 						ui.Text(c, "Server host").FontSize(12).Bold()
 						ui.TextInput(c.Key("db-profile-host"), &d.DraftHost).Placeholder("sql.example.com").Label("SQL Server host").FillWidth()
@@ -119,14 +119,34 @@ func ProfileForm(c *ui.Context, theme *ui.Theme, opts FormOptions) {
 							ui.Text(c, "Trust server certificate").FontSize(12).Grow(1)
 							ui.Switch(c.Key("db-profile-trust"), &d.DraftTrust).Label("Trust SQL Server certificate without validation")
 						})
-						ui.Text(c, "Encrypted connections validate certificates by default. Direct passwords are stored in the system credential store. Use a SELECT-only account.").FontSize(11).TextColor(theme.TextMuted)
+						ui.Text(c, "Encrypted connections validate certificates by default. Direct passwords are stored in the system credential store.").FontSize(11).TextColor(theme.TextMuted)
 					default:
 						ui.Text(c, "SQLite file").FontSize(12).Bold()
 						ui.TextInput(c.Key("db-profile-value"), &d.DraftValue).Placeholder("/path/to/database.sqlite").Label("Absolute SQLite file path").FillWidth()
 						if opts.ChooseSQLiteFile != nil && ui.Button(c.Key("db-choose-sqlite-file"), "Choose file…").Clicked() {
 							opts.ChooseSQLiteFile()
 						}
-						ui.Text(c, "Choose an existing file. Larik Desktop opens it read only.").FontSize(11).TextColor(theme.TextMuted)
+						ui.Text(c, "Choose an existing file. Larik Desktop never creates one.").FontSize(11).TextColor(theme.TextMuted)
+					}
+				})
+				ui.Column(c).Gap(10).FillWidth().Children(func() {
+					ui.Text(c, "Access").FontSize(12).Bold()
+					ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+						ui.Column(c).Grow(1).Gap(2).Children(func() {
+							ui.Text(c, "Read-only connection").FontSize(12)
+							ui.Text(c, "Block changes from the SQL editor and data grid. Turn this on for production databases.").FontSize(11).TextColor(theme.TextMuted)
+						})
+						ui.Switch(c.Key("db-profile-read-only"), &d.DraftReadOnly).Label("Read-only connection")
+					})
+					ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+						ui.Column(c).Grow(1).Gap(2).Children(func() {
+							ui.Text(c, "Agent access").FontSize(12)
+							ui.Text(c, "Let agents with a Desktop control grant list, browse, and query this connection. Agents can only read, whatever the setting above.").FontSize(11).TextColor(theme.TextMuted)
+						})
+						ui.Switch(c.Key("db-profile-agent-access"), &d.DraftAgentAccess).Label("Agent access")
+					})
+					if !d.DraftReadOnly && d.DraftDriver != "sqlite" {
+						ui.Text(c, "Database privileges still apply: an account without write permission stays read only.").FontSize(11).TextColor(theme.TextMuted)
 					}
 				})
 				if d.Status != "" {

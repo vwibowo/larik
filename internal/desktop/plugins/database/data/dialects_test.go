@@ -24,6 +24,7 @@ type dialectRecorder struct {
 	fail      string
 	textMode  bool
 	functions bool
+	result    *dialectRows
 }
 type dialectDriver struct{ r *dialectRecorder }
 
@@ -59,8 +60,12 @@ func (c *dialectConn) QueryContext(_ context.Context, q string, args []driver.Na
 	case strings.Contains(q, "information_schema.tables"):
 		return &dialectRows{cols: []string{"table_schema", "table_name", "table_type"}, values: [][]driver.Value{{"app", "order]items", "BASE TABLE"}}}, nil
 	case strings.Contains(q, "information_schema.columns") || strings.Contains(q, "pg_attribute"):
-		return &dialectRows{cols: []string{"column_name", "data_type", "is_nullable", "is_primary_key"}, values: [][]driver.Value{{"id", "int", "NO", true}}}, nil
+		return &dialectRows{cols: []string{"table_schema", "table_name", "column_name", "data_type", "is_nullable", "is_primary_key"}, values: [][]driver.Value{{"app", "order]items", "id", "int", "NO", true}, {"other", "skipped", "id", "int", "NO", true}}}, nil
 	default:
+		if c.r.result != nil {
+			copy := *c.r.result
+			return &copy, nil
+		}
 		if c.r.textMode {
 			return &dialectRows{cols: []string{"name"}, kinds: []string{"VARCHAR"}, values: [][]driver.Value{{[]byte("hello")}}}, nil
 		}
@@ -272,13 +277,14 @@ func TestSQLServerDialectAndCredentials(t *testing.T) {
 func TestRemoteQueryGuard(t *testing.T) {
 	for _, driver := range []string{"mysql", "sqlserver"} {
 		for _, q := range []string{"SELECT * INTO copied FROM notes", "WITH x AS (SELECT 1) DELETE FROM notes", "SELECT 1; DROP TABLE notes", "SELECT * FROM OPENROWSET(foo)"} {
-			if err := validSQL(q); err == nil {
+			if err := validSQL(q, driver); err == nil {
 				if err = validRemoteSQL(q, driver); err == nil {
 					t.Errorf("%s accepted %q", driver, q)
 				}
 			}
 		}
-		if err := validRemoteSQL("SELECT 'INTO', [DELETE] FROM notes", driver); err != nil {
+		quoted := map[string]string{"mysql": "`DELETE`", "sqlserver": "[DELETE]"}[driver]
+		if err := validRemoteSQL("SELECT 'INTO', "+quoted+" FROM notes", driver); err != nil {
 			t.Errorf("%s rejected quoted text: %v", driver, err)
 		}
 	}

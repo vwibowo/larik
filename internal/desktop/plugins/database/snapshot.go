@@ -3,6 +3,10 @@ package database
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	database "larik/internal/desktop/plugins/database/data"
 )
 
 func (d *State) Save() json.RawMessage {
@@ -25,6 +29,17 @@ type Saved struct {
 	PageSize        int     `json:"page_size,omitempty"`
 	ShowBrowser     bool    `json:"show_browser"`
 	ShowDetails     bool    `json:"show_details"`
+	// History holds recent queries per connection, like the SQL draft.
+	History    map[string][]string `json:"history,omitempty"`
+	SortColumn string              `json:"sort_column,omitempty"`
+	SortDesc   bool                `json:"sort_desc,omitempty"`
+	Filter     *savedFilter        `json:"filter,omitempty"`
+}
+
+type savedFilter struct {
+	Column string `json:"column"`
+	Value  string `json:"value,omitempty"`
+	Null   bool   `json:"null,omitempty"`
 }
 
 func (d *State) Snapshot() *Saved {
@@ -33,6 +48,13 @@ func (d *State) Snapshot() *Saved {
 		BrowserWidth: d.BrowserWidth, InspectorWidth: d.InspectorWidth,
 		EditorHeight: d.EditorHeight, EditorCollapsed: d.EditorCollapsed, ActiveResult: d.ActiveResult,
 		PageSize: d.PageSize, ShowBrowser: d.ShowBrowser, ShowDetails: d.ShowDetails,
+		SortColumn: d.Sort.Column, SortDesc: d.Sort.Descending,
+	}
+	if len(d.History) > 0 {
+		s.History = d.History
+	}
+	if d.Filter.FilterColumn != "" {
+		s.Filter = &savedFilter{Column: d.Filter.FilterColumn, Value: d.Filter.FilterValue, Null: d.Filter.FilterNull}
 	}
 	if d.SQL != nil && d.SQL.Buffer != nil {
 		s.SQL = d.SQL.Buffer.String()
@@ -72,4 +94,18 @@ func (d *State) Restore(saved *Saved) {
 		d.PageSize = saved.PageSize
 	}
 	d.ShowBrowser, d.ShowDetails = saved.ShowBrowser, saved.ShowDetails
+	for profile, queries := range saved.History {
+		if len(queries) > 20 {
+			queries = queries[:20]
+		}
+		d.History[profile] = queries
+	}
+	if saved.SortColumn != "" {
+		d.Sort = ui.SortOrder{Column: saved.SortColumn, Descending: saved.SortDesc}
+		d.LoadedSort = d.Sort
+	}
+	if f := saved.Filter; f != nil && f.Column != "" {
+		d.Filter = database.RowOptions{FilterColumn: f.Column, FilterValue: f.Value, FilterNull: f.Null}
+		d.FilterColumn, d.FilterValue, d.FilterNull = f.Column, f.Value, f.Null
+	}
 }

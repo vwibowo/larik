@@ -1,11 +1,11 @@
 package desktop
 
 import (
-	"context"
 	"os"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -50,6 +50,7 @@ func (a *App) startDatabaseSaved(p *Pane, saved *savedDatabase) {
 		d.Status = err.Error()
 	} else if d.Profile != "" {
 		if profile, ok := a.dbStore.Get(d.Profile); ok {
+			d.Driver, d.ReadOnly = profile.Driver, profile.ReadOnly
 			if profile.HasPassword && a.dbSecretsLoading {
 				d.Status = "Loading saved password…"
 			} else {
@@ -68,6 +69,7 @@ func (a *App) startDatabaseSaved(p *Pane, saved *savedDatabase) {
 func (a *App) ensureDatabaseStore() {
 	if a.dbStore == nil {
 		a.dbStore = loadDatabaseStoreMetadata(databaseStorePath(), systemDatabaseSecrets{})
+		a.applyDatabaseTimeout()
 		store := a.dbStore
 		win := a.win
 		a.dbSecretsLoading = true
@@ -108,7 +110,7 @@ func (a *App) ensureDatabaseEditor(p *Pane) {
 	if d == nil || d.SQL != nil {
 		return
 	}
-	d.SQL = &editor.State{Buffer: editor.NewBuffer(""), Placeholder: "SELECT * FROM …", Label: "Read-only SQL query", NoFolding: true, NoScrollPastEnd: true}
+	d.SQL = &editor.State{Buffer: editor.NewBuffer(""), Placeholder: "SELECT * FROM …", Label: "SQL query", NoFolding: true, NoScrollPastEnd: true}
 	d.SQL.Buffer.SetLanguage(editor.LanguageNamed("sql"))
 	d.SQL.OnInput = func(ev ui.InputEvent) bool {
 		if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEnter && ev.Mods == ui.Cmd {
@@ -139,6 +141,13 @@ func (a *App) databaseRuntime(p *Pane) databasepane.Runtime {
 	}
 }
 
+// applyDatabaseTimeout gives database operations the time limit chosen in Settings.
+func (a *App) applyDatabaseTimeout() {
+	if a.dbStore != nil {
+		a.dbStore.Manager().SetTimeout(time.Duration(prefs.DatabaseTimeout) * time.Second)
+	}
+}
+
 func (a *App) databaseLoadSchema(p *Pane) { a.databaseRuntime(p).LoadSchema() }
 func (a *App) databaseLoadRows(p *Pane, offset int) {
 	p.databaseState().Results[databasepane.DataResult].Offset = offset
@@ -151,10 +160,16 @@ func (a *App) databaseSelectProfile(p *Pane, name string) {
 	if d == nil || d.Profile == name {
 		return
 	}
+	d.Guard(func() { a.databaseSwitchProfile(p, name) })
+	a.changed()
+}
+
+func (a *App) databaseSwitchProfile(p *Pane, name string) {
+	d := p.databaseState()
 	d.ClearProfile()
 	d.Profile = name
 	if config, ok := a.dbStore.Get(name); ok {
-		d.Driver = config.Driver
+		d.Driver, d.ReadOnly = config.Driver, config.ReadOnly
 		if config.HasPassword && a.dbSecretsLoading {
 			d.Status = "Loading saved password…"
 		} else {
@@ -284,7 +299,10 @@ func (a *App) databaseToolbar(c *ui.Context, p *Pane, focusConnection bool) {
 			ui.Spacer(c)
 			return
 		}
-		a.databaseIconButton(c, "db-refresh", icon("rotate-ccw"), "Refresh database objects", d.Loading, func() { a.databaseLoadSchema(p) })
+		a.databaseIconButton(c, "db-refresh", icon("rotate-ccw"), "Refresh database objects", d.SchemaLoad.Busy, func() { d.Guard(func() { a.databaseLoadSchema(p) }) })
+		if d.ReadOnly {
+			ui.Text(c, "Read only").FontSize(11).TextColor(theme.TextMuted).SingleLine().Tooltip("This connection is read only. Edit the connection to allow changes.")
+		}
 		if !d.Compact {
 			ui.Spacer(c)
 			a.databaseIconButton(c, "db-objects-toggle", dbPanelIcon, "Show or hide objects", false, func() { d.ShowBrowser = !d.ShowBrowser; a.changed() })
@@ -350,17 +368,15 @@ func (a *App) databaseView(c *ui.Context, p *Pane, opacity float32) {
 					a.databaseIconButton(c, id, graphic, tip, disabled, action)
 				},
 				OpenObject: func(object database.Table) { r.OpenObject(object) }, RunQuery: func() { r.RunQuery() },
-				RunSQL: func(query string) {
-					r.RunSQL(query, "SQL query", func(ctx context.Context, profile, query string) (database.Result, error) {
-						return a.dbStore.Manager().Query(ctx, profile, query, database.DefaultRows, false)
-					})
-				},
+				RunSQL:      func(query string) { r.Execute(query) },
 				RunAnalyze:  func(query string) { r.RunAnalyze(query) },
+				CancelQuery: r.CancelQuery,
+				ConfirmRun:  func(bool) { r.ExecuteConfirmed(d.ConfirmSQL, database.DefaultRows) },
 				DrawResults: func() { a.databaseResults(c, theme, p, opacity) },
 			})
 		},
 		Inspector: func() {
-			databasepane.Inspector(c, theme, databasepane.InspectorOptions{State: d, BackIcon: dbBackIcon, CopyIcon: icon("copy"),
+			databasepane.Inspector(c, theme, databasepane.InspectorOptions{State: d, BackIcon: dbBackIcon, CopyIcon: icon("copy"), EditIcon: icon("pencil"),
 				IconButton: func(id string, graphic *ui.SVG, tip string, disabled bool, action func()) {
 					a.databaseIconButton(c, id, graphic, tip, disabled, action)
 				}})
@@ -372,9 +388,11 @@ func (a *App) databaseView(c *ui.Context, p *Pane, opacity float32) {
 }
 
 func (a *App) databaseResults(c *ui.Context, theme *ui.Theme, p *Pane, opacity float32) {
+	r := a.databaseRuntime(p)
 	databasepane.Results(c, theme, databasepane.ResultsOptions{
 		State: p.databaseState(), PaneOpacity: opacity,
-		Export: func() { a.databaseExportResult(p) }, LoadRows: func() { a.databaseRuntime(p).LoadRows(true) },
+		Export: func() { a.databaseExportResult(p) }, LoadRows: func() { r.LoadRows(true) },
+		LoadMore: r.LoadMore, Commit: r.Commit, Discard: r.Discard, Preview: r.ChangePreview,
 		OpenStructure: func() {
 			if object, ok := databasepane.FindObject(p.databaseState().Tables, p.databaseState().Schema, p.databaseState().Table); ok {
 				a.databaseRuntime(p).OpenStructure(object)
@@ -489,7 +507,7 @@ func (a *App) databaseRefreshShortcut(c *ui.Context) {
 		return
 	}
 	p := t.Focus
-	p.databaseState().Shortcuts(c, func() { a.databaseLoadSchema(p) })
+	p.databaseState().Shortcuts(c, func() { a.databaseLoadSchema(p) }, func() { a.databaseRuntime(p).Commit() })
 }
 
 func (p *Pane) databaseLabel() (string, string) {

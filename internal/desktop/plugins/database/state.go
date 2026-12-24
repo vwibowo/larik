@@ -21,14 +21,47 @@ const (
 	DetailsRegion
 )
 
+// Load tracks one kind of background work. Each kind has its own sequence
+// number, so starting a query does not discard a table page that is still
+// loading, and its own busy flag, so it disables only its own controls.
+type Load struct {
+	Seq  uint64
+	Busy bool
+}
+
+// Start begins a new load and returns its sequence number.
+func (l *Load) Start() uint64 {
+	l.Seq++
+	l.Busy = true
+	return l.Seq
+}
+
+// Current reports whether seq is the newest load, and marks it done.
+func (l *Load) Current(seq uint64) bool {
+	if l.Seq != seq {
+		return false
+	}
+	l.Busy = false
+	return true
+}
+
+// Abandon forgets any load in progress.
+func (l *Load) Abandon() {
+	l.Seq++
+	l.Busy = false
+}
+
 // State is the database pane's persistent UI state. Connection credentials
 // remain in the host's profile store, never in a pane snapshot.
 type State struct {
 	Ctx                                            context.Context
 	Cancel                                         context.CancelFunc
-	Seq                                            uint64
+	SchemaLoad, RowsLoad, QueryLoad, FunctionLoad  Load
+	QueryCancel                                    context.CancelFunc
 	Profile                                        string
 	Driver                                         string
+	ReadOnly                                       bool
+	SchemaLimited                                  bool
 	EmptyChoice                                    string
 	Tables                                         []database.Table
 	SchemaOpen                                     map[string]*bool
@@ -49,7 +82,6 @@ type State struct {
 	History                                        map[string][]string
 	Results                                        [2]ResultView
 	ActiveResult, Region                           int
-	Loading                                        bool
 	Status                                         string
 	Editing, Deleting                              bool
 	OldName, DraftName, DraftDriver, DraftValue    string
@@ -57,12 +89,27 @@ type State struct {
 	DraftPasswordEnv, DraftPassword, DraftSSLMode  string
 	DraftClearPassword                             bool
 	DraftTrust                                     bool
+	DraftReadOnly, DraftAgentAccess                bool
 	TestingConnection                              bool
 	BrowserWidth, InspectorWidth, EditorHeight     float32
 	EditorCollapsed                                bool
 	LegacyEditorPercent                            float32
 	ShowBrowser, ShowDetails                       bool
 	Narrow, Compact                                bool
+
+	// Edits are the data grid's staged changes to the loaded table page.
+	Edits Edits
+	// Pending is an action held back until the user decides what happens
+	// to staged edits it would discard.
+	Pending func()
+	// ConfirmSQL is a statement waiting for the user to confirm a
+	// destructive run; ConfirmReason says why.
+	ConfirmSQL, ConfirmReason string
+	// TrustDestructive skips that confirmation for a connection in this pane.
+	TrustDestructive map[string]bool
+	// InspectorField is the Details field being edited, or -1.
+	InspectorField int
+	InspectorDraft string
 }
 
 func (*State) Kind() string { return "database" }
@@ -73,10 +120,15 @@ type ResultView struct {
 	Offset      int
 	Elapsed     time.Duration
 	Status      string
-	Source      string
-	Grid        ui.ListState
-	Selection   ui.Selection[int]
-	FocusGrid   bool
+	// Notice is a neutral message, such as rows affected by a statement.
+	Notice string
+	Source string
+	// Query and Limit repeat a read-only query with more rows.
+	Query     string
+	Limit     int
+	Grid      ui.ListState
+	Selection ui.Selection[int]
+	FocusGrid bool
 }
 
 func NewState() *State {
@@ -86,6 +138,7 @@ func NewState() *State {
 		BrowserWidth: 26, InspectorWidth: 76, EditorHeight: 180,
 		EditorCollapsed: true, History: map[string][]string{},
 		PageSize: database.DefaultRows, ShowBrowser: true, Region: ResultsRegion,
+		InspectorField: -1,
 	}
 	for i := range d.Results {
 		d.Results[i].SelectedRow = -1
@@ -94,6 +147,19 @@ func NewState() *State {
 }
 
 func (d *State) CurrentResult() *ResultView { return &d.Results[d.ActiveResult] }
+
+// Loading reports whether the active result is waiting for data.
+func (d *State) Loading() bool {
+	if d.ActiveResult == QueryResult {
+		return d.QueryLoad.Busy
+	}
+	return d.RowsLoad.Busy
+}
+
+// Busy reports whether any background work is running.
+func (d *State) Busy() bool {
+	return d.SchemaLoad.Busy || d.RowsLoad.Busy || d.QueryLoad.Busy || d.FunctionLoad.Busy
+}
 
 func (d *State) SelectResult(index int) {
 	d.ActiveResult = index
@@ -110,6 +176,7 @@ func (d *State) ResetBrowse() {
 	d.FilterColumn, d.FilterValue = "", ""
 	d.FilterNull, d.FilterOpen = false, false
 	d.Results[DataResult].Offset = 0
+	d.Edits = Edits{}
 }
 
 func (d *State) RememberQuery(profile, query string) {
@@ -133,8 +200,19 @@ func (d *State) HasSelectedRow() bool {
 	return v.SelectedRow >= 0 && v.SelectedRow < len(v.Result.Rows)
 }
 
+func (d *State) abandonLoads() {
+	d.SchemaLoad.Abandon()
+	d.RowsLoad.Abandon()
+	d.QueryLoad.Abandon()
+	d.FunctionLoad.Abandon()
+	if d.QueryCancel != nil {
+		d.QueryCancel()
+		d.QueryCancel = nil
+	}
+}
+
 func (d *State) Close() {
-	d.Seq++
+	d.abandonLoads()
 	d.ExportSeq++
 	if d.Cancel != nil {
 		d.Cancel()
@@ -142,13 +220,26 @@ func (d *State) Close() {
 }
 
 func (d *State) ClearProfile() {
-	d.Seq++
+	d.abandonLoads()
 	d.ExportSeq++
 	d.Profile, d.Schema, d.Table, d.Status = "", "", "", ""
+	d.ReadOnly, d.SchemaLimited = false, false
 	d.Tables, d.FunctionEditor = nil, nil
 	d.ShowFunctionDefinition, d.ShowStructure = false, false
+	d.ConfirmSQL, d.ConfirmReason, d.Pending = "", "", nil
+	d.InspectorField = -1
 	d.ResetBrowse()
 	for i := range d.Results {
 		d.Results[i] = ResultView{SelectedRow: -1}
 	}
+}
+
+// Guard runs action now, or holds it until the user decides what happens to
+// staged edits when the action would replace the rows they belong to.
+func (d *State) Guard(action func()) {
+	if d.Edits.Count() == 0 {
+		action()
+		return
+	}
+	d.Pending = action
 }

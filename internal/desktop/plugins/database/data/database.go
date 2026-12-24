@@ -1,4 +1,6 @@
-// Package database provides bounded, read-only inspection of personal database profiles.
+// Package database provides bounded inspection and editing of personal
+// database profiles. Agent callers are always limited to read-only access;
+// the human may write unless a profile is marked read only.
 package database
 
 import (
@@ -18,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	mysql "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -26,9 +29,11 @@ import (
 )
 
 const (
-	DefaultRows = 100
-	MaxRows     = 500
-	MaxBytes    = 1 << 20
+	DefaultRows    = 100
+	MaxRows        = 500
+	MaxBytes       = 1 << 20
+	MaxObjects     = 500
+	DefaultTimeout = 10 * time.Second
 )
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]*$`)
@@ -37,6 +42,9 @@ type Profile struct {
 	Name        string `json:"name"`
 	Driver      string `json:"driver"`
 	AgentAccess bool   `json:"agent_access"`
+	// ReadOnly is reported to agents for context; agent access is read only
+	// regardless of this setting.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // ConnectionConfig contains no database credentials. Secrets are supplied
@@ -57,6 +65,8 @@ type ConnectionConfig struct {
 	SSLMode                string `json:"ssl_mode,omitempty"`
 	TrustServerCertificate bool   `json:"trust_server_certificate,omitempty"`
 	AgentAccess            bool   `json:"agent_access,omitempty"`
+	// ReadOnly keeps the human's SQL editor and data grid read only too.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 type Column struct {
 	Name       string `json:"name"`
@@ -76,7 +86,31 @@ type Result struct {
 	Truncated       bool     `json:"truncated"`
 	NextOffset      int      `json:"next_offset,omitempty"`
 	ValuesTruncated bool     `json:"-"`
+	// Clipped marks cells whose displayed value is not the stored value:
+	// shortened text, blob placeholders, and hex-encoded binary. Such
+	// cells cannot be edited or used to identify a row.
+	Clipped map[Cell]bool `json:"-"`
+	// Inexact marks cells whose text may not compare equal to the stored
+	// value (times and floating-point numbers). They can be replaced but
+	// are not used for change detection.
+	Inexact map[Cell]bool `json:"-"`
 }
+
+// Cell addresses a value in a Result by row and column index.
+type Cell struct{ Row, Col int }
+
+func (r *Result) mark(m *map[Cell]bool, row, col int) {
+	if *m == nil {
+		*m = map[Cell]bool{}
+	}
+	(*m)[Cell{row, col}] = true
+}
+
+// IsClipped reports whether a cell's displayed value differs from the stored one.
+func (r Result) IsClipped(row, col int) bool { return r.Clipped[Cell{row, col}] }
+
+// IsInexact reports whether a cell's text is unsafe for equality checks.
+func (r Result) IsInexact(row, col int) bool { return r.Inexact[Cell{row, col}] }
 
 // RowOptions controls table browsing. Column names are validated against the
 // schema before they are quoted into SQL; filter values are bound parameters.
@@ -91,14 +125,24 @@ type RowOptions struct {
 type Manager struct {
 	mu            sync.RWMutex
 	profiles      map[string]ConnectionConfig
+	cache         map[string]schemaCache
+	generation    uint64
+	timeout       time.Duration
 	cwd           string
 	openPostgres  func(string) (*sql.DB, error)
 	openMySQL     func(string) (*sql.DB, error)
 	openSQLServer func(string) (*sql.DB, error)
 }
 
+// schemaCache holds the last schema read for a profile so that paging,
+// sorting, and filtering do not reread every table's columns.
+type schemaCache struct {
+	tables  []Table
+	limited bool
+}
+
 func New(profiles map[string]ConnectionConfig, cwd string) (*Manager, error) {
-	m := &Manager{profiles: make(map[string]ConnectionConfig, len(profiles)), cwd: cwd,
+	m := &Manager{profiles: make(map[string]ConnectionConfig, len(profiles)), cache: map[string]schemaCache{}, cwd: cwd,
 		openPostgres:  func(dsn string) (*sql.DB, error) { return sql.Open("pgx", dsn) },
 		openMySQL:     func(dsn string) (*sql.DB, error) { return sql.Open("mysql", dsn) },
 		openSQLServer: func(dsn string) (*sql.DB, error) { return sql.Open("sqlserver", dsn) },
@@ -163,7 +207,7 @@ func (m *Manager) List(agent bool) []Profile {
 	var out []Profile
 	for name, p := range m.profiles {
 		if !agent || p.AgentAccess {
-			out = append(out, Profile{name, p.Driver, p.AgentAccess})
+			out = append(out, Profile{name, p.Driver, p.AgentAccess, p.ReadOnly})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -192,13 +236,91 @@ func (m *Manager) Replace(profiles map[string]ConnectionConfig) error {
 	}
 	m.mu.Lock()
 	m.profiles = next.profiles
+	m.cache = map[string]schemaCache{}
+	m.generation++
 	m.mu.Unlock()
 	return nil
 }
 
-// connection owns one physical connection for one operation. SQLite's
-// authorizer is installed before any user or metadata SQL is compiled.
+// SetTimeout changes how long one database operation may run.
+func (m *Manager) SetTimeout(d time.Duration) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.timeout = d
+	m.mu.Unlock()
+}
+
+func (m *Manager) withTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
+	m.mu.RLock()
+	d := m.timeout
+	m.mu.RUnlock()
+	if d <= 0 {
+		d = DefaultTimeout
+	}
+	return context.WithTimeout(ctx, d)
+}
+
+// SchemaLimited reports whether the last schema read stopped at MaxObjects.
+func (m *Manager) SchemaLimited(name string) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.cache[name].limited
+}
+
+// Invalidate drops the cached schema for a profile.
+func (m *Manager) Invalidate(name string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	delete(m.cache, name)
+	m.mu.Unlock()
+}
+
+// objects returns the cached schema when it contains what the caller needs,
+// and reads it again otherwise.
+func (m *Manager) objects(ctx context.Context, name string, agent bool, has func([]Table) bool) ([]Table, error) {
+	m.mu.RLock()
+	cached, ok := m.cache[name]
+	m.mu.RUnlock()
+	if ok && has(cached.tables) {
+		return cached.tables, nil
+	}
+	return m.Schema(ctx, name, agent)
+}
+
+func findTable(tables []Table, schema, name string) (Table, bool) {
+	for _, t := range tables {
+		if t.Schema == schema && t.Name == name {
+			return t, true
+		}
+	}
+	return Table{}, false
+}
+
+// connection owns one physical connection for one read-only operation.
+// SQLite's authorizer is installed before any user or metadata SQL is
+// compiled; other engines run inside a read-only transaction where supported.
 func (m *Manager) connection(ctx context.Context, p ConnectionConfig) (*sql.DB, *sql.Conn, *sql.Tx, func(error) error, error) {
+	return m.open(ctx, p, false)
+}
+
+// writeConnection owns one physical connection that may change data. It
+// returns no transaction; the caller decides whether statements share one.
+func (m *Manager) writeConnection(ctx context.Context, p ConnectionConfig) (*sql.Conn, func(error) error, error) {
+	if p.ReadOnly {
+		return nil, nil, errors.New("this connection is read only; turn off Read-only connection in its settings to make changes")
+	}
+	_, conn, _, finish, err := m.open(ctx, p, true)
+	return conn, finish, err
+}
+
+func (m *Manager) open(ctx context.Context, p ConnectionConfig, write bool) (*sql.DB, *sql.Conn, *sql.Tx, func(error) error, error) {
 	var db *sql.DB
 	var secrets []string
 	if p.Driver == "sqlite" {
@@ -211,7 +333,12 @@ func (m *Manager) connection(ctx context.Context, p ConnectionConfig) (*sql.DB, 
 		if err != nil || !info.Mode().IsRegular() {
 			return nil, nil, nil, nil, errors.New("SQLite file does not exist or is not regular")
 		}
-		u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=ro"}
+		query := "mode=ro"
+		if write {
+			// mode=rw never creates a missing file.
+			query = "mode=rw&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+		}
+		u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: query}
 		connector, err := sqlite.NewConnector(u.String())
 		if err != nil {
 			return nil, nil, nil, nil, errors.New("could not open SQLite profile")
@@ -256,8 +383,17 @@ func (m *Manager) connection(ctx context.Context, p ConnectionConfig) (*sql.DB, 
 					return nil, nil, nil, nil, fmt.Errorf("environment variable %s is not set", p.DSNEnv)
 				}
 				secrets = append(secrets, dsn)
-				if cfg, e := mysql.ParseDSN(dsn); e == nil && cfg.Passwd != "" {
-					secrets = append(secrets, cfg.Passwd)
+				if cfg, e := mysql.ParseDSN(dsn); e == nil {
+					if cfg.Passwd != "" {
+						secrets = append(secrets, cfg.Passwd)
+					}
+					if write {
+						// Report matched rather than changed rows so an update
+						// that keeps a value still counts as one row.
+						cfg.ClientFoundRows = true
+						dsn = cfg.FormatDSN()
+						secrets = append(secrets, dsn)
+					}
 				}
 			} else {
 				password, passwordErr := connectionPassword(p)
@@ -272,6 +408,7 @@ func (m *Manager) connection(ctx context.Context, p ConnectionConfig) (*sql.DB, 
 				cfg.User, cfg.Passwd, cfg.Net = p.User, password, "tcp"
 				cfg.Addr = net.JoinHostPort(p.Host, strconv.Itoa(p.Port))
 				cfg.DBName, cfg.TLSConfig = p.Database, mysqlTLSMode(p.SSLMode)
+				cfg.ClientFoundRows = write
 				dsn = cfg.FormatDSN()
 				secrets = append(secrets, dsn)
 			}
@@ -302,6 +439,34 @@ func (m *Manager) connection(ctx context.Context, p ConnectionConfig) (*sql.DB, 
 		return nil, nil, nil, nil, safeErrors(err, secrets)
 	}
 	finish := func(runErr error) error { conn.Close(); db.Close(); return safeErrors(runErr, secrets) }
+	if p.Driver == "sqlite" && write {
+		err = conn.Raw(func(raw any) error {
+			a, ok := raw.(sqlite.AuthorizerRegisterer)
+			if !ok {
+				return errors.New("SQLite authorizer unavailable")
+			}
+			return a.RegisterAuthorizer(func(action sqlite.AuthorizerActionCode, _, arg2, _, _ string) sqlite.AuthorizerReturnCode {
+				switch action {
+				case sqlite.AuthAttach, sqlite.AuthDetach:
+					// Keep writes inside the chosen file.
+					return sqlite.AuthorizerDeny
+				case sqlite.AuthFunction:
+					if strings.EqualFold(arg2, "load_extension") {
+						return sqlite.AuthorizerDeny
+					}
+				}
+				return sqlite.AuthorizerOK
+			})
+		})
+		if err != nil {
+			finish(err)
+			return nil, nil, nil, nil, errors.New("could not restrict SQLite access")
+		}
+		return db, conn, nil, finish, nil
+	}
+	if write {
+		return db, conn, nil, finish, nil
+	}
 	if p.Driver == "sqlite" {
 		err = conn.Raw(func(raw any) error {
 			a, ok := raw.(sqlite.AuthorizerRegisterer)
@@ -318,7 +483,7 @@ func (m *Manager) connection(ctx context.Context, p ConnectionConfig) (*sql.DB, 
 					}
 					return sqlite.AuthorizerOK
 				case sqlite.AuthPragma:
-					if strings.EqualFold(arg1, "table_info") {
+					if readPragma(arg1, arg2) {
 						return sqlite.AuthorizerOK
 					}
 					return sqlite.AuthorizerDeny
@@ -342,6 +507,22 @@ func (m *Manager) connection(ctx context.Context, p ConnectionConfig) (*sql.DB, 
 	return db, conn, tx, func(runErr error) error { _ = tx.Rollback(); return finish(runErr) }, nil
 }
 
+// readPragma reports whether a SQLite PRAGMA only reads. Inspection pragmas
+// take an object name; value pragmas are allowed only without an argument,
+// since an argument would set the value.
+func readPragma(name, arg string) bool {
+	switch strings.ToLower(name) {
+	case "table_info", "table_xinfo", "index_list", "index_info", "index_xinfo",
+		"foreign_key_list", "foreign_key_check", "integrity_check", "quick_check":
+		return true
+	case "user_version", "schema_version", "application_id", "page_count", "page_size",
+		"freelist_count", "encoding", "journal_mode", "auto_vacuum", "compile_options",
+		"database_list", "collation_list", "function_list", "pragma_list", "module_list":
+		return arg == ""
+	}
+	return false
+}
+
 func connectionPassword(p ConnectionConfig) (string, error) {
 	if p.PasswordError != "" {
 		return "", errors.New(p.PasswordError)
@@ -363,10 +544,9 @@ func mysqlTLSMode(mode string) string {
 		return "true"
 	case "skip-verify":
 		return "skip-verify"
-	case "preferred":
-		return "preferred"
 	default:
-		return "false"
+		// Older profiles saved no mode; prefer TLS rather than plain text.
+		return "preferred"
 	}
 }
 
@@ -435,29 +615,43 @@ func bounded(ctx context.Context, conn *sql.Conn, tx *sql.Tx, statement string, 
 		if err := rows.Scan(dest...); err != nil {
 			return Result{}, err
 		}
+		row := len(result.Rows)
 		for i, v := range values {
+			kind := ""
+			if i < len(columnTypes) {
+				kind = columnTypes[i].DatabaseTypeName()
+			}
 			switch x := v.(type) {
 			case []byte:
-				if i < len(columnTypes) && isTextColumn(columnTypes[i].DatabaseTypeName()) {
-					text := string(x)
-					if len(text) > 4096 {
-						text = text[:4096] + "…"
-						result.ValuesTruncated = true
-					}
+				switch {
+				case strings.EqualFold(kind, "UNIQUEIDENTIFIER") && len(x) == 16:
+					values[i] = sqlServerGUID(x)
+				case isTextColumn(kind):
+					text, cut := shorten(string(x))
 					values[i] = text
-				} else if len(x) > 256 {
+					if cut {
+						result.ValuesTruncated = true
+						result.mark(&result.Clipped, row, i)
+					}
+				case len(x) > 256:
 					values[i] = "<blob " + fmt.Sprint(len(x)) + " bytes>"
 					result.ValuesTruncated = true
-				} else {
+					result.mark(&result.Clipped, row, i)
+				default:
 					values[i] = "0x" + hex.EncodeToString(x)
+					result.mark(&result.Clipped, row, i)
 				}
 			case string:
-				if len(x) > 4096 {
-					values[i] = x[:4096] + "…"
+				if text, cut := shorten(x); cut {
+					values[i] = text
 					result.ValuesTruncated = true
+					result.mark(&result.Clipped, row, i)
 				}
 			case time.Time:
 				values[i] = x.Format(time.RFC3339Nano)
+				result.mark(&result.Inexact, row, i)
+			case float32, float64:
+				result.mark(&result.Inexact, row, i)
 			}
 		}
 		encoded, marshalErr := json.Marshal(values)
@@ -477,9 +671,33 @@ func bounded(ctx context.Context, conn *sql.Conn, tx *sql.Tx, statement string, 
 	return result, nil
 }
 
+const maxTextValue = 4096
+
+// shorten cuts long text at a character boundary near maxTextValue bytes.
+func shorten(s string) (string, bool) {
+	if len(s) <= maxTextValue {
+		return s, false
+	}
+	cut := maxTextValue
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…", true
+}
+
+// sqlServerGUID formats a UNIQUEIDENTIFIER, whose first three groups are
+// stored little-endian.
+func sqlServerGUID(b []byte) string {
+	return strings.ToUpper(fmt.Sprintf("%02x%02x%02x%02x-%02x%02x-%02x%02x-%x-%x",
+		b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6], b[8:10], b[10:16]))
+}
+
+// isTextColumn reports whether a driver's []byte value for this column type
+// is text. MySQL and SQL Server return dates, times, and exact numerics as
+// bytes, which must not be shown as hex.
 func isTextColumn(kind string) bool {
 	kind = strings.ToUpper(kind)
-	for _, marker := range []string{"CHAR", "TEXT", "JSON", "ENUM", "SET", "XML"} {
+	for _, marker := range []string{"CHAR", "TEXT", "JSON", "ENUM", "SET", "XML", "DATE", "TIME", "YEAR", "DECIMAL", "NUMERIC", "MONEY", "INTERVAL", "UUID", "INET", "CIDR", "MACADDR"} {
 		if strings.Contains(kind, marker) {
 			return true
 		}
@@ -487,33 +705,47 @@ func isTextColumn(kind string) bool {
 	return false
 }
 
-func validSQL(sqlText string) error {
-	s := strings.TrimSpace(sqlText)
-	if strings.HasSuffix(s, ";") {
-		s = strings.TrimSpace(strings.TrimSuffix(s, ";"))
+// readOnlyLeads are the first words a read-only statement may start with.
+func readOnlyLead(word, driver string) bool {
+	switch word {
+	case "SELECT", "WITH", "VALUES":
+		return true
+	case "PRAGMA":
+		return driver == "sqlite" // the authorizer admits only reading pragmas
 	}
-	if s == "" || strings.Contains(s, ";") {
+	return false
+}
+
+func validSQL(sqlText, driver string) error {
+	code := strings.TrimSpace(sqlCodeOnly(sqlText, driver))
+	code = strings.TrimSpace(strings.TrimSuffix(code, ";"))
+	if code == "" || strings.Contains(code, ";") {
 		return errors.New("enter one read-only SQL statement")
 	}
-	parts := strings.Fields(s)
-	if len(parts) == 0 {
+	words := sqlWords(code)
+	if len(words) == 0 {
 		return errors.New("enter a query")
 	}
-	switch strings.ToUpper(parts[0]) {
-	case "SELECT", "WITH", "VALUES":
+	if readOnlyLead(words[0], driver) {
 		return nil
 	}
 	return errors.New("only SELECT, WITH, and VALUES queries are supported")
 }
 
+// sqlWords returns the upper-cased words of SQL code.
+func sqlWords(code string) []string {
+	return strings.FieldsFunc(strings.ToUpper(code), func(r rune) bool { return !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_') })
+}
+
 // validRemoteSQL rejects obvious write and command forms even when they
 // begin with SELECT or WITH. Database privileges remain the safety boundary.
+// SQL Server has no read-only transaction and runs several statements in
+// one batch without semicolons, so its list of refused words is longer.
 func validRemoteSQL(statement, driver string) error {
 	if driver == "mysql" && strings.Contains(statement, "/*!") {
 		return errors.New("MySQL executable comments are not supported")
 	}
-	clean := sqlCodeOnly(statement)
-	words := strings.FieldsFunc(strings.ToUpper(clean), func(r rune) bool { return !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_') })
+	words := sqlWords(sqlCodeOnly(statement, driver))
 	if len(words) == 0 || words[0] != "SELECT" && words[0] != "WITH" {
 		return errors.New("only result-producing SELECT queries are supported for this database")
 	}
@@ -523,8 +755,14 @@ func validRemoteSQL(statement, driver string) error {
 			seenSelect = true
 		}
 		switch word {
-		case "INSERT", "UPDATE", "DELETE", "MERGE", "CREATE", "ALTER", "DROP", "TRUNCATE", "EXEC", "EXECUTE", "CALL", "GRANT", "REVOKE", "INTO", "OUTFILE", "DUMPFILE", "LOAD", "OPENROWSET", "OPENQUERY":
+		case "INSERT", "UPDATE", "DELETE", "MERGE", "CREATE", "ALTER", "DROP", "TRUNCATE", "EXEC", "EXECUTE", "CALL", "GRANT", "REVOKE", "INTO", "OUTFILE", "DUMPFILE", "LOAD", "OPENROWSET", "OPENQUERY", "OPENDATASOURCE":
 			return errors.New("only read-only SELECT queries are supported")
+		}
+		if driver == "sqlserver" {
+			switch word {
+			case "SHUTDOWN", "KILL", "DBCC", "BACKUP", "RESTORE", "DENY", "BULK", "WAITFOR", "SET", "DECLARE", "ENABLE", "DISABLE", "BEGIN", "COMMIT", "ROLLBACK", "SAVE", "USE", "RECONFIGURE", "UPDATETEXT", "WRITETEXT", "CHECKPOINT", "REVERT", "SETUSER":
+				return errors.New("only read-only SELECT queries are supported")
+			}
 		}
 	}
 	if !seenSelect {
@@ -533,56 +771,12 @@ func validRemoteSQL(statement, driver string) error {
 	return nil
 }
 
-func sqlCodeOnly(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); {
-		switch {
-		case strings.HasPrefix(s[i:], "--") || s[i] == '#':
-			for i < len(s) && s[i] != '\n' {
-				i++
-			}
-			b.WriteByte(' ')
-		case strings.HasPrefix(s[i:], "/*"):
-			i += 2
-			for i < len(s) && !strings.HasPrefix(s[i:], "*/") {
-				i++
-			}
-			if i < len(s) {
-				i += 2
-			}
-			b.WriteByte(' ')
-		case s[i] == '\'' || s[i] == '"' || s[i] == '`' || s[i] == '[':
-			end := s[i]
-			if end == '[' {
-				end = ']'
-			}
-			i++
-			for i < len(s) {
-				if s[i] == end {
-					i++
-					if i < len(s) && s[i] == end {
-						i++
-						continue
-					}
-					break
-				}
-				i++
-			}
-			b.WriteByte(' ')
-		default:
-			b.WriteByte(s[i])
-			i++
-		}
-	}
-	return b.String()
-}
-
 func (m *Manager) Query(ctx context.Context, name, statement string, limit int, agent bool) (Result, error) {
 	p, err := m.profile(name, agent)
 	if err != nil {
 		return Result{}, err
 	}
-	if err := validSQL(statement); err != nil {
+	if err := validSQL(statement, p.Driver); err != nil {
 		return Result{}, err
 	}
 	if p.Driver == "sqlserver" || p.Driver == "mysql" {
@@ -590,7 +784,7 @@ func (m *Manager) Query(ctx context.Context, name, statement string, limit int, 
 			return Result{}, err
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := m.withTimeout(ctx)
 	defer cancel()
 	_, conn, tx, finish, err := m.connection(ctx, p)
 	if err != nil {
@@ -608,7 +802,7 @@ func (m *Manager) Analyze(ctx context.Context, name, statement string, limit int
 	if err != nil {
 		return Result{}, err
 	}
-	if err := validSQL(statement); err != nil {
+	if err := validSQL(statement, p.Driver); err != nil {
 		return Result{}, err
 	}
 	if p.Driver == "sqlserver" || p.Driver == "mysql" {
@@ -616,7 +810,7 @@ func (m *Manager) Analyze(ctx context.Context, name, statement string, limit int
 			return Result{}, err
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := m.withTimeout(ctx)
 	defer cancel()
 	_, conn, tx, finish, err := m.connection(ctx, p)
 	if err != nil {
@@ -691,27 +885,25 @@ func tableCreationStatement(driver, schema string, object Table) (string, error)
 // Engines with native DDL inspection return their stored definition. Other
 // engines compose a table statement from the visible columns and primary key.
 func (m *Manager) CreationStatement(ctx context.Context, name, schema, objectName string, agent bool) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := m.withTimeout(ctx)
 	defer cancel()
 	p, err := m.profile(name, agent)
 	if err != nil {
 		return "", err
 	}
-	objects, err := m.Schema(ctx, name, agent)
+	objects, err := m.objects(ctx, name, agent, func(tables []Table) bool {
+		t, ok := findTable(tables, schema, objectName)
+		return ok && !IsFunction(t.Type)
+	})
 	if err != nil {
 		return "", err
 	}
-	var object Table
-	for _, candidate := range objects {
-		if candidate.Schema == schema && candidate.Name == objectName && !IsFunction(candidate.Type) {
-			object = candidate
-			break
-		}
-	}
-	if object.Name == "" {
+	object, ok := findTable(objects, schema, objectName)
+	if !ok || IsFunction(object.Type) {
 		return "", errors.New("table or view not found")
 	}
-	isView := strings.EqualFold(object.Type, "VIEW")
+	isView := IsView(object.Type)
+	materialized := strings.EqualFold(object.Type, "MATERIALIZED VIEW")
 	if p.Driver == "postgres" && !isView || p.Driver == "sqlserver" && !isView {
 		return tableCreationStatement(p.Driver, schema, object)
 	}
@@ -738,7 +930,7 @@ func (m *Manager) CreationStatement(ctx context.Context, name, schema, objectNam
 			statement = `SHOW CREATE TABLE ` + quoteFor(p.Driver, schema) + `.` + quoteFor(p.Driver, object.Name)
 		}
 	case "postgres":
-		statement = `SELECT pg_get_viewdef(c.oid,true) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relname=$2 AND c.relkind='v'`
+		statement = `SELECT pg_get_viewdef(c.oid,true) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relname=$2 AND c.relkind IN ('v','m')`
 		args = []any{schema, object.Name}
 	case "sqlserver":
 		statement = `SELECT OBJECT_DEFINITION(OBJECT_ID(QUOTENAME(@p1) + '.' + QUOTENAME(@p2)))`
@@ -755,10 +947,20 @@ func (m *Manager) CreationStatement(ctx context.Context, name, schema, objectNam
 		return "", finish(err)
 	}
 	if p.Driver == "postgres" {
-		definition = "CREATE OR REPLACE VIEW " + quoteFor(p.Driver, schema) + "." + quoteFor(p.Driver, object.Name) + " AS\n" + strings.TrimSuffix(strings.TrimSpace(definition), ";") + ";"
+		prefix := "CREATE OR REPLACE VIEW "
+		if materialized {
+			prefix = "CREATE MATERIALIZED VIEW "
+		}
+		definition = prefix + quoteFor(p.Driver, schema) + "." + quoteFor(p.Driver, object.Name) + " AS\n" + strings.TrimSuffix(strings.TrimSpace(definition), ";") + ";"
 	}
 	return definition, finish(nil)
 }
+
+// IsView reports whether an object type is a view or materialized view.
+func IsView(kind string) bool { return strings.Contains(strings.ToUpper(kind), "VIEW") }
+
+// IsEditable reports whether rows of an object type can be changed in place.
+func IsEditable(kind string) bool { return !IsFunction(kind) && !IsView(kind) }
 
 func firstTextColumn(rows *sql.Rows, preferred string) (string, error) {
 	if !rows.Next() {
@@ -812,7 +1014,10 @@ func (m *Manager) Schema(ctx context.Context, name string, agent bool) ([]Table,
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	m.mu.RLock()
+	generation := m.generation
+	m.mu.RUnlock()
+	ctx, cancel := m.withTimeout(ctx)
 	defer cancel()
 	_, conn, tx, finish, err := m.connection(ctx, p)
 	if err != nil {
@@ -823,7 +1028,7 @@ func (m *Manager) Schema(ctx context.Context, name string, agent bool) ([]Table,
 	case "sqlite":
 		statement = `SELECT name,type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name`
 	case "postgres":
-		statement = `SELECT table_schema,table_name,table_type FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') ORDER BY table_schema,table_name`
+		statement = `SELECT table_schema,table_name,table_type FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') UNION ALL SELECT schemaname,matviewname,'MATERIALIZED VIEW' FROM pg_catalog.pg_matviews WHERE schemaname NOT IN ('pg_catalog','information_schema') ORDER BY 1,2`
 	case "mysql":
 		statement = `SELECT table_schema,table_name,table_type FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type IN ('BASE TABLE','VIEW') ORDER BY table_schema,table_name`
 	case "sqlserver":
@@ -834,7 +1039,12 @@ func (m *Manager) Schema(ctx context.Context, name string, agent bool) ([]Table,
 		return nil, finish(err)
 	}
 	var out []Table
+	limited := false
 	for rows.Next() {
+		if len(out) >= MaxObjects {
+			limited = true
+			break
+		}
 		var t Table
 		if p.Driver == "sqlite" {
 			t.Schema = "main"
@@ -846,9 +1056,6 @@ func (m *Manager) Schema(ctx context.Context, name string, agent bool) ([]Table,
 			break
 		}
 		out = append(out, t)
-		if len(out) >= 500 {
-			break
-		}
 	}
 	if err == nil {
 		err = rows.Err()
@@ -869,20 +1076,21 @@ func (m *Manager) Schema(ctx context.Context, name string, agent bool) ([]Table,
 	case "sqlserver":
 		routines = `SELECT routine_schema,routine_name,routine_type FROM information_schema.routines WHERE routine_schema NOT IN ('sys','INFORMATION_SCHEMA') AND routine_type='FUNCTION' ORDER BY routine_schema,routine_name`
 	}
-	if routines != "" && len(out) < 500 {
+	if routines != "" && !limited {
 		functionRows, queryErr := queryContext(ctx, conn, tx, routines)
 		if queryErr != nil {
 			return nil, finish(queryErr)
 		}
 		for functionRows.Next() {
+			if len(out) >= MaxObjects {
+				limited = true
+				break
+			}
 			var function Table
 			if err = functionRows.Scan(&function.Schema, &function.Name, &function.Type); err != nil {
 				break
 			}
 			out = append(out, function)
-			if len(out) >= 500 {
-				break
-			}
 		}
 		if err == nil {
 			err = functionRows.Err()
@@ -892,39 +1100,41 @@ func (m *Manager) Schema(ctx context.Context, name string, agent bool) ([]Table,
 			return nil, finish(err)
 		}
 	}
+	if p.Driver == "sqlite" {
+		err = sqliteColumns(ctx, conn, out)
+	} else {
+		err = remoteColumns(ctx, conn, tx, p.Driver, out)
+	}
+	if err != nil {
+		return nil, finish(err)
+	}
+	m.mu.Lock()
+	if m.generation == generation {
+		m.cache[name] = schemaCache{tables: out, limited: limited}
+	}
+	m.mu.Unlock()
+	return out, finish(nil)
+}
+
+// sqliteColumns reads each table's columns; SQLite has no catalog view that
+// covers every table at once, but the file is local, so this stays cheap.
+func sqliteColumns(ctx context.Context, conn *sql.Conn, out []Table) error {
 	for i := range out {
 		if IsFunction(out[i].Type) {
 			continue
 		}
-		var cr *sql.Rows
-		switch p.Driver {
-		case "sqlite":
-			cr, err = queryContext(ctx, conn, tx, `SELECT name,type,"notnull",pk FROM pragma_table_info(?)`, out[i].Name)
-		case "postgres":
-			cr, err = queryContext(ctx, conn, tx, `SELECT a.attname,pg_catalog.format_type(a.atttypid,a.atttypmod),CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END,EXISTS (SELECT 1 FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON kcu.constraint_catalog=tc.constraint_catalog AND kcu.constraint_schema=tc.constraint_schema AND kcu.constraint_name=tc.constraint_name WHERE tc.constraint_type='PRIMARY KEY' AND kcu.table_schema=n.nspname AND kcu.table_name=c.relname AND kcu.column_name=a.attname) FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relname=$2 AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum`, out[i].Schema, out[i].Name)
-		case "mysql":
-			cr, err = queryContext(ctx, conn, tx, `SELECT column_name,data_type,is_nullable,CASE WHEN column_key='PRI' THEN 1 ELSE 0 END FROM information_schema.columns WHERE table_schema=? AND table_name=? ORDER BY ordinal_position`, out[i].Schema, out[i].Name)
-		case "sqlserver":
-			cr, err = queryContext(ctx, conn, tx, `SELECT c.column_name,CASE WHEN c.data_type IN ('char','varchar','nchar','nvarchar','binary','varbinary') THEN c.data_type+'('+CASE WHEN c.character_maximum_length=-1 THEN 'max' ELSE CONVERT(varchar(10),c.character_maximum_length) END+')' WHEN c.data_type IN ('decimal','numeric') THEN c.data_type+'('+CONVERT(varchar(10),c.numeric_precision)+','+CONVERT(varchar(10),c.numeric_scale)+')' WHEN c.data_type IN ('time','datetime2','datetimeoffset') AND c.datetime_precision IS NOT NULL THEN c.data_type+'('+CONVERT(varchar(10),c.datetime_precision)+')' ELSE c.data_type END,c.is_nullable,CAST(CASE WHEN EXISTS (SELECT 1 FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON kcu.constraint_catalog=tc.constraint_catalog AND kcu.constraint_schema=tc.constraint_schema AND kcu.constraint_name=tc.constraint_name WHERE tc.constraint_type='PRIMARY KEY' AND kcu.table_schema=c.table_schema AND kcu.table_name=c.table_name AND kcu.column_name=c.column_name) THEN 1 ELSE 0 END AS bit) FROM information_schema.columns c WHERE c.table_schema=@p1 AND c.table_name=@p2 ORDER BY c.ordinal_position`, out[i].Schema, out[i].Name)
-		}
+		cr, err := conn.QueryContext(ctx, `SELECT name,type,"notnull",pk FROM pragma_table_info(?)`, out[i].Name)
 		if err != nil {
-			return nil, finish(err)
+			return err
 		}
 		for cr.Next() {
 			var c Column
-			if p.Driver == "sqlite" {
-				var notnull, pk int
-				err = cr.Scan(&c.Name, &c.Type, &notnull, &pk)
-				c.PrimaryKey = pk > 0
-				c.Nullable = notnull == 0 && !c.PrimaryKey
-			} else {
-				var nullable string
-				err = cr.Scan(&c.Name, &c.Type, &nullable, &c.PrimaryKey)
-				c.Nullable = nullable == "YES"
-			}
-			if err != nil {
+			var notnull, pk int
+			if err = cr.Scan(&c.Name, &c.Type, &notnull, &pk); err != nil {
 				break
 			}
+			c.PrimaryKey = pk > 0
+			c.Nullable = notnull == 0 && !c.PrimaryKey
 			out[i].Columns = append(out[i].Columns, c)
 		}
 		if err == nil {
@@ -932,10 +1142,51 @@ func (m *Manager) Schema(ctx context.Context, name string, agent bool) ([]Table,
 		}
 		cr.Close()
 		if err != nil {
-			return nil, finish(err)
+			return err
 		}
 	}
-	return out, finish(nil)
+	return nil
+}
+
+// remoteColumns reads every column of the listed objects with one catalog
+// query instead of one query per table.
+func remoteColumns(ctx context.Context, conn *sql.Conn, tx *sql.Tx, driver string, out []Table) error {
+	var statement string
+	switch driver {
+	case "postgres":
+		statement = `SELECT n.nspname,c.relname,a.attname,pg_catalog.format_type(a.atttypid,a.atttypmod),CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END,EXISTS (SELECT 1 FROM pg_catalog.pg_index i WHERE i.indrelid=c.oid AND i.indisprimary AND a.attnum = ANY(i.indkey)) FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('r','v','m','p','f') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND a.attnum>0 AND NOT a.attisdropped ORDER BY n.nspname,c.relname,a.attnum`
+	case "mysql":
+		statement = `SELECT table_schema,table_name,column_name,column_type,is_nullable,CASE WHEN column_key='PRI' THEN 1 ELSE 0 END FROM information_schema.columns WHERE table_schema=DATABASE() ORDER BY table_schema,table_name,ordinal_position`
+	case "sqlserver":
+		statement = `SELECT c.table_schema,c.table_name,c.column_name,CASE WHEN c.data_type IN ('char','varchar','nchar','nvarchar','binary','varbinary') THEN c.data_type+'('+CASE WHEN c.character_maximum_length=-1 THEN 'max' ELSE CONVERT(varchar(10),c.character_maximum_length) END+')' WHEN c.data_type IN ('decimal','numeric') THEN c.data_type+'('+CONVERT(varchar(10),c.numeric_precision)+','+CONVERT(varchar(10),c.numeric_scale)+')' WHEN c.data_type IN ('time','datetime2','datetimeoffset') AND c.datetime_precision IS NOT NULL THEN c.data_type+'('+CONVERT(varchar(10),c.datetime_precision)+')' ELSE c.data_type END,c.is_nullable,CAST(CASE WHEN EXISTS (SELECT 1 FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON kcu.constraint_catalog=tc.constraint_catalog AND kcu.constraint_schema=tc.constraint_schema AND kcu.constraint_name=tc.constraint_name WHERE tc.constraint_type='PRIMARY KEY' AND kcu.table_schema=c.table_schema AND kcu.table_name=c.table_name AND kcu.column_name=c.column_name) THEN 1 ELSE 0 END AS bit) FROM information_schema.columns c WHERE c.table_schema NOT IN ('sys','INFORMATION_SCHEMA') ORDER BY c.table_schema,c.table_name,c.ordinal_position`
+	default:
+		return nil
+	}
+	index := make(map[[2]string]int, len(out))
+	for i, t := range out {
+		if !IsFunction(t.Type) {
+			index[[2]string{t.Schema, t.Name}] = i
+		}
+	}
+	rows, err := queryContext(ctx, conn, tx, statement)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var schema, table, nullable string
+		var c Column
+		if err := rows.Scan(&schema, &table, &c.Name, &c.Type, &nullable, &c.PrimaryKey); err != nil {
+			return err
+		}
+		i, ok := index[[2]string{schema, table}]
+		if !ok {
+			continue
+		}
+		c.Nullable = nullable == "YES"
+		out[i].Columns = append(out[i].Columns, c)
+	}
+	return rows.Err()
 }
 
 func IsFunction(kind string) bool {
@@ -945,24 +1196,21 @@ func IsFunction(kind string) bool {
 // FunctionDefinition returns the source definition for a function exposed by
 // Schema. It is a read-only inspection operation, like Rows.
 func (m *Manager) FunctionDefinition(ctx context.Context, name, schema, function string, agent bool) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := m.withTimeout(ctx)
 	defer cancel()
 	p, err := m.profile(name, agent)
 	if err != nil {
 		return "", err
 	}
-	objects, err := m.Schema(ctx, name, agent)
+	isFunction := func(tables []Table) bool {
+		t, ok := findTable(tables, schema, function)
+		return ok && IsFunction(t.Type)
+	}
+	objects, err := m.objects(ctx, name, agent, isFunction)
 	if err != nil {
 		return "", err
 	}
-	found := false
-	for _, object := range objects {
-		if object.Schema == schema && object.Name == function && IsFunction(object.Type) {
-			found = true
-			break
-		}
-	}
-	if !found {
+	if !isFunction(objects) {
 		return "", errors.New("function not found")
 	}
 	_, conn, tx, finish, err := m.connection(ctx, p)
@@ -1038,7 +1286,7 @@ func (m *Manager) Rows(ctx context.Context, name, schema, table string, offset, 
 }
 
 func (m *Manager) RowsWithOptions(ctx context.Context, name, schema, table string, offset, limit int, agent bool, opts RowOptions) (Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := m.withTimeout(ctx)
 	defer cancel()
 	p, err := m.profile(name, agent)
 	if err != nil {
@@ -1047,31 +1295,30 @@ func (m *Manager) RowsWithOptions(ctx context.Context, name, schema, table strin
 	if offset < 0 || offset > 1000000 {
 		return Result{}, errors.New("invalid row offset")
 	}
-	tables, err := m.Schema(ctx, name, agent)
-	if err != nil {
-		return Result{}, err
-	}
-	var object *Table
-	for _, t := range tables {
-		if t.Schema == schema && t.Name == table {
-			if IsFunction(t.Type) {
-				return Result{}, errors.New("functions cannot be browsed as table rows")
-			}
-			object = &t
-			break
-		}
-	}
-	if object == nil {
-		return Result{}, errors.New("table not found")
-	}
-	known := func(name string) bool {
-		for _, column := range object.Columns {
+	hasColumn := func(t Table, name string) bool {
+		for _, column := range t.Columns {
 			if column.Name == name {
 				return true
 			}
 		}
 		return false
 	}
+	tables, err := m.objects(ctx, name, agent, func(tables []Table) bool {
+		t, ok := findTable(tables, schema, table)
+		return ok && (opts.SortColumn == "" || hasColumn(t, opts.SortColumn)) && (opts.FilterColumn == "" || hasColumn(t, opts.FilterColumn))
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	found, ok := findTable(tables, schema, table)
+	if !ok {
+		return Result{}, errors.New("table not found")
+	}
+	if IsFunction(found.Type) {
+		return Result{}, errors.New("functions cannot be browsed as table rows")
+	}
+	object := &found
+	known := func(name string) bool { return hasColumn(found, name) }
 	if opts.SortColumn != "" && !known(opts.SortColumn) {
 		return Result{}, errors.New("sort column not found")
 	}

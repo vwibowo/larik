@@ -58,6 +58,7 @@ type settings struct {
 	FilesWrap           bool              `json:"filesWrap"`
 	DatabasePageSize    int               `json:"databasePageSize"`
 	DatabaseShowBrowser bool              `json:"databaseShowBrowser"`
+	DatabaseTimeout     int               `json:"databaseTimeout,omitempty"`
 	Shortcuts           map[string]string `json:"shortcuts,omitempty"`
 	KeyboardPreset      string            `json:"keyboardPreset,omitempty"`
 	// Launchers are the user's own buttons of the empty pane.
@@ -83,7 +84,7 @@ var prefs = defaultSettings()
 func defaultSettings() settings {
 	resume, browser := true, true
 	return settings{FontSize: defaultFontSize, WindowBlur: true, DesktopOpacity: 1, SidebarWidth: defaultSidebarWidth, BrowserZoom: 1,
-		DatabasePageSize: 100, DatabaseShowBrowser: true, ScrollSpeed: 1, ResumeAgents: &resume, UndoCloseSeconds: defaultUndoClose,
+		DatabasePageSize: 100, DatabaseShowBrowser: true, DatabaseTimeout: 10, ScrollSpeed: 1, ResumeAgents: &resume, UndoCloseSeconds: defaultUndoClose,
 		BrowserEnabled: &browser, SearchEngine: "duckduckgo", NewTabPlacement: "after-current"}
 }
 
@@ -175,6 +176,11 @@ func decodeSettings(b []byte) (settings, error) {
 	case 25, 50, 100, 250, 500:
 	default:
 		p.DatabasePageSize = 100
+	}
+	switch p.DatabaseTimeout {
+	case 10, 30, 60, 300:
+	default:
+		p.DatabaseTimeout = 10
 	}
 	if p.DownloadFolder != "" && !filepath.IsAbs(p.DownloadFolder) {
 		p.DownloadFolder = ""

@@ -539,7 +539,8 @@ func (a *App) filesSettings(c *ui.Context) {
 func (a *App) databaseSettings(c *ui.Context) {
 	databaseplugin.Settings(c, databaseplugin.SettingsOptions{
 		Chrome: settingsChrome(c), PageSize: &prefs.DatabasePageSize,
-		ShowBrowser: &prefs.DatabaseShowBrowser, Save: a.savePreferences,
+		ShowBrowser: &prefs.DatabaseShowBrowser, Timeout: &prefs.DatabaseTimeout,
+		Save: func() { a.savePreferences(); a.applyDatabaseTimeout() },
 	})
 }
 

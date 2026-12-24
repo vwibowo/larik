@@ -20,8 +20,10 @@ func BeginProfile(d *State, name string, store ProfileStore) {
 	d.DraftDriver, d.DraftValue, d.Status = "sqlite", "", ""
 	d.DraftHost, d.DraftPort, d.DraftDatabase, d.DraftUser, d.DraftTrust = "", "1433", "", "", false
 	d.DraftPasswordEnv, d.DraftPassword, d.DraftSSLMode, d.DraftClearPassword = "", "", "prefer", false
+	d.DraftReadOnly, d.DraftAgentAccess = false, false
 	if p, ok := store.Get(name); ok {
 		d.DraftDriver = p.Driver
+		d.DraftReadOnly, d.DraftAgentAccess = p.ReadOnly, p.AgentAccess
 		switch p.Driver {
 		case "sqlite":
 			d.DraftValue = p.Path
@@ -51,7 +53,7 @@ func BeginProfile(d *State, name string, store ProfileStore) {
 }
 
 func DraftConfig(d *State, store ProfileStore) (database.ConnectionConfig, error) {
-	p := database.ConnectionConfig{Driver: d.DraftDriver}
+	p := database.ConnectionConfig{Driver: d.DraftDriver, ReadOnly: d.DraftReadOnly, AgentAccess: d.DraftAgentAccess}
 	value := strings.TrimSpace(d.DraftValue)
 	switch p.Driver {
 	case "sqlite":
@@ -130,6 +132,12 @@ func SaveProfile(d *State, store ProfileStore) (name, oldName string, saved bool
 	p, err := DraftConfig(d, store)
 	if err != nil {
 		d.Status = err.Error()
+		return "", "", false
+	}
+	if oldName != "" && name != oldName && p.HasPassword && p.Password == "" {
+		// The saved password could not be read, so it cannot move to the
+		// new name; renaming would lose it.
+		d.Status = "The saved password could not be read. Enter it again to rename this connection."
 		return "", "", false
 	}
 	next[name] = p

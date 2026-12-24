@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	database "larik/internal/desktop/plugins/database/data"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -13,7 +14,26 @@ func databaseValue(v any) string {
 	if v == nil {
 		return "NULL"
 	}
+	return FormatValue(v)
+}
+
+// FormatValue writes a database value for display and export. Floating
+// point numbers are written in full rather than as 1e+06.
+func FormatValue(v any) string {
+	switch x := v.(type) {
+	case float64:
+		return formatFloat(x, 64)
+	case float32:
+		return formatFloat(float64(x), 32)
+	}
 	return fmt.Sprint(v)
+}
+
+func formatFloat(x float64, bits int) string {
+	if a := math.Abs(x); a != 0 && (a < 1e-6 || a >= 1e21) {
+		return strconv.FormatFloat(x, 'g', -1, bits)
+	}
+	return strconv.FormatFloat(x, 'f', -1, bits)
 }
 
 // databaseTSV copies the cells currently chosen in their displayed column order.

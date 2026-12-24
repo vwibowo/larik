@@ -105,14 +105,17 @@ func Objects(c *ui.Context, theme *ui.Theme, d *State, onOpen func(database.Tabl
 					}
 				}
 			}).Padding(6, 8)
-			if len(schemas) == 0 && !d.Loading {
+			if len(schemas) == 0 && !d.SchemaLoad.Busy {
 				message := "No tables, views, or functions in this connection."
 				if search != "" {
 					message = "No objects match this search."
 				}
 				ui.Text(c, message).Padding(12).TextColor(theme.TextMuted)
-			} else if len(schemas) == 0 && d.Loading {
+			} else if len(schemas) == 0 && d.SchemaLoad.Busy {
 				ui.Text(c, "Loading database objects…").Padding(12).TextColor(theme.TextMuted)
+			}
+			if d.SchemaLimited {
+				ui.Text(c, "Showing the first 500 objects. Open others from the SQL editor.").FontSize(11).Padding(8, 12).TextColor(theme.TextMuted)
 			}
 		})
 	})

@@ -15,6 +15,7 @@ Larik 4 replaces the earlier Larik agent with larik-rook's and keeps Larik Deskt
 
 - `larik desktop` and `larik version` in the new agent; the `larik-desktop` skill built in.
 - Task Board roles can be played by larik.
+- The Database pane can change data. The SQL editor runs any statement, scripts run in one transaction, and destructive statements ask first. Table rows can be edited, added, and deleted in the grid and Details panel; changes are staged, shown as SQL on request, and committed together with a check that no one else changed the rows. Each connection has **Read-only connection** and **Agent access** switches; agents still only read. A running query can be cancelled, Settings › Database sets a query time limit, read-only query results load up to 500 rows, and the pane remembers recent queries, sort, and filter.
 
 ### Removed
 
@@ -25,6 +26,11 @@ Larik 4 replaces the earlier Larik agent with larik-rook's and keeps Larik Deskt
 
 - `scripts/install.sh` builds from the repository root.
 - With the sandbox on, the model's commands can no longer read the cookies and site data of Larik Desktop's browser panes, or of other apps' built-in WebKit browsers.
+- Database pane: starting a query while table rows were loading left **Loading rows…** showing for good; a refresh during a query could leave the object list empty.
+- Database pane: MySQL and SQL Server dates, times, decimals, and money showed as hex, and SQL Server GUIDs as raw bytes.
+- Database pane: a semicolon inside a string literal or comment no longer rejects a query; SQL Server's read-only check no longer treats `#temp` table names as comments, and refuses more command words.
+- Database pane: paging, sorting, and filtering no longer reread every table's columns, which made large schemas slow and could time out. Schemas with more than 500 objects say so, and PostgreSQL materialized views are listed.
+- Database pane: editing a connection in its form no longer drops agent access set for it; renaming a connection whose saved password could not be read no longer loses it; MySQL connections saved without a TLS mode prefer TLS; large floating-point numbers no longer show as `1e+06`.
 
 ## v3.6.0
 

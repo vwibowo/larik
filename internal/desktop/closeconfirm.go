@@ -43,6 +43,9 @@ func listNames(names []string) string {
 // programs run.
 type closeQuestion struct {
 	message, detail, button string
+	// noDontAsk hides the "Don't ask again" box, for questions about data
+	// that would be lost.
+	noDontAsk bool
 }
 
 func closeQuestionFor(what string, names []string) closeQuestion {
@@ -82,7 +85,7 @@ var askClose = func(a *App, q closeQuestion, then func(close, dontAsk bool)) {
 	go func() {
 		res, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: win, Type: mygo.MessageWarning, Title: q.message,
 			Message: q.message, Detail: q.detail, Buttons: []string{q.button, "Cancel"}, DefaultButton: 0, CancelButton: 1,
-			CheckboxLabel: "Don't ask again"})
+			CheckboxLabel: map[bool]string{false: "Don't ask again"}[q.noDontAsk]})
 		win.Update(func() {
 			if a.win != win {
 				return
@@ -100,7 +103,41 @@ func (a *App) confirmClose(what string, panes []*Pane, close func()) {
 	if a.confirming {
 		return
 	}
-	a.confirmPrograms(what, panes, close)
+	a.confirmDatabaseEdits(panes, func() { a.confirmPrograms(what, panes, close) })
+}
+
+// unsavedDatabaseEdits counts the staged, uncommitted grid changes in panes.
+func unsavedDatabaseEdits(panes []*Pane) int {
+	n := 0
+	for _, p := range panes {
+		if d := p.databaseState(); d != nil && !p.closed {
+			n += d.Edits.Count()
+		}
+	}
+	return n
+}
+
+// confirmDatabaseEdits asks before closing Database panes with staged
+// changes, whatever the "Don't ask again" setting for programs says,
+// since the changes cannot be brought back.
+func (a *App) confirmDatabaseEdits(panes []*Pane, then func()) {
+	n := unsavedDatabaseEdits(panes)
+	if n == 0 {
+		then()
+		return
+	}
+	detail := fmt.Sprintf("%d changes in the Database pane were not committed and will be lost.", n)
+	if n == 1 {
+		detail = "1 change in the Database pane was not committed and will be lost."
+	}
+	a.confirming = true
+	askClose(a, closeQuestion{message: "Discard uncommitted database changes?", detail: detail, button: "Discard", noDontAsk: true}, func(ok, _ bool) {
+		a.confirming = false
+		if ok {
+			then()
+		}
+		a.changed()
+	})
 }
 
 // confirmPrograms asks before closing panes in which programs run. A

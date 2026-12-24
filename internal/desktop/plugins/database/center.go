@@ -20,7 +20,11 @@ type CenterOptions struct {
 	RunQuery           func()
 	RunSQL             func(string)
 	RunAnalyze         func(string)
-	DrawResults        func()
+	CancelQuery        func()
+	// ConfirmRun runs the statement waiting for confirmation; trust skips
+	// the question for this connection from now on.
+	ConfirmRun  func(trust bool)
+	DrawResults func()
 }
 
 func Center(c *ui.Context, theme *ui.Theme, opts CenterOptions) {
@@ -93,7 +97,7 @@ func Center(c *ui.Context, theme *ui.Theme, opts CenterOptions) {
 			})
 			if d.FunctionStatus != "" {
 				color := theme.Danger
-				if d.Loading {
+				if d.FunctionLoad.Busy {
 					color = theme.TextMuted
 				}
 				ui.Text(c, d.FunctionStatus).Grow(1).Padding(16).TextColor(color)
@@ -127,14 +131,15 @@ func Center(c *ui.Context, theme *ui.Theme, opts CenterOptions) {
 			}
 			ui.Box(c).Grow(1)
 			quietDatabaseButton(c, theme, "db-query-actions", "More", "SQL actions and recent queries", false, false).PopoverMenuButton(func(m *ui.Menu) {
-				if m.Item("Run full query").Disabled(d.Loading).Chosen() {
+				busy := d.QueryLoad.Busy
+				if m.Item("Run full query").Disabled(busy).Chosen() {
 					opts.RunQuery()
 				}
 				selected := strings.TrimSpace(d.SQL.SelectedText())
-				if m.Item("Run selection").Disabled(selected == "" || d.Loading).Chosen() {
+				if m.Item("Run selection").Disabled(selected == "" || busy).Chosen() {
 					opts.RunSQL(selected)
 				}
-				if m.Item("Analyze selection").Disabled(selected == "" || d.Loading).Chosen() {
+				if m.Item("Analyze selection").Disabled(selected == "" || busy).Chosen() {
 					opts.RunAnalyze(selected)
 				}
 				m.Separator()
@@ -153,9 +158,13 @@ func Center(c *ui.Context, theme *ui.Theme, opts CenterOptions) {
 					delete(d.History, d.Profile)
 				}
 			})
-			if !d.EditorCollapsed {
+			if d.QueryLoad.Busy && d.QueryCancel != nil {
+				if ui.Button(c.Key("db-cancel-query"), "Cancel").Tooltip("Stop the running query").Clicked() && opts.CancelQuery != nil {
+					opts.CancelQuery()
+				}
+			} else if !d.EditorCollapsed {
 				if ui.Button(c.Key("db-run"), "Run query").Background(theme.Accent).TextColor(theme.AccentText).
-					Tooltip("Run query (" + opts.RunShortcut + ")").Disabled(d.Loading).Clicked() {
+					Tooltip("Run query (" + opts.RunShortcut + ")").Clicked() {
 					opts.RunQuery()
 				}
 			}
@@ -171,9 +180,10 @@ func Center(c *ui.Context, theme *ui.Theme, opts CenterOptions) {
 	ui.SplitVertical(c, &d.EditorHeight, func() {
 		ui.Column(c).Grow(1).MinHeight(100).Children(func() {
 			queryHeader()
+			confirmBanner(c, theme, d, opts)
 			if status := d.Results[QueryResult].Status; status != "" {
 				color := theme.Danger
-				if d.Loading {
+				if d.QueryLoad.Busy || status == "Query cancelled" {
 					color = theme.TextMuted
 				}
 				ui.Text(c, status).FontSize(12).TextColor(color).Padding(4, 14)
@@ -208,4 +218,33 @@ func Center(c *ui.Context, theme *ui.Theme, opts CenterOptions) {
 			})
 		})
 	}, func() { opts.DrawResults() }).Grow(1)
+}
+
+// confirmBanner asks before running a statement that drops objects or
+// changes every row of a table.
+func confirmBanner(c *ui.Context, theme *ui.Theme, d *State, opts CenterOptions) {
+	if d.ConfirmSQL == "" {
+		return
+	}
+	ui.Column(c).Margin(6, 14).Padding(10, 12).Gap(8).Border(1, theme.Danger.Alpha(0.4)).Radius(8).Background(theme.Danger.Alpha(0.06)).Children(func() {
+		ui.Text(c, "This SQL "+d.ConfirmReason+". Run it?").FontSize(12).Bold()
+		ui.Text(c, "It runs on "+d.Profile+" and can't be undone from Larik Desktop.").FontSize(11).TextColor(theme.TextMuted)
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			trust := d.TrustDestructive[d.Profile]
+			if ui.Switch(c.Key("db-confirm-trust"), &trust).Label("Don't ask again for this connection in this pane").Changed() {
+				if d.TrustDestructive == nil {
+					d.TrustDestructive = map[string]bool{}
+				}
+				d.TrustDestructive[d.Profile] = trust
+			}
+			ui.Text(c, "Don't ask again for this connection").FontSize(11).TextColor(theme.TextMuted).Grow(1)
+			if ui.Button(c.Key("db-confirm-cancel"), "Cancel").Clicked() {
+				d.ConfirmSQL, d.ConfirmReason = "", ""
+				delete(d.TrustDestructive, d.Profile)
+			}
+			if ui.Button(c.Key("db-confirm-run"), "Run").Background(theme.Danger).TextColor(theme.AccentText).Clicked() && opts.ConfirmRun != nil {
+				opts.ConfirmRun(d.TrustDestructive[d.Profile])
+			}
+		})
+	})
 }

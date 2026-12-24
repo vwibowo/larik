@@ -52,8 +52,8 @@ func TestDatabasePaneFocusOpensSQLAndTypes(t *testing.T) {
 	d.SQL.Select(len("SELECT "), len("SELECT "))
 	d.EditorCollapsed = true
 	tt := ui.NewTester(func(c *ui.Context) { a.databaseView(c, p, 1) }, 1100, 600)
-	if d.EditorCollapsed || !tt.Focused("Read-only SQL query") || a.focusReq != nil {
-		t.Fatalf("SQL focus handoff failed: collapsed=%v focused=%v request=%v", d.EditorCollapsed, tt.Focused("Read-only SQL query"), a.focusReq)
+	if d.EditorCollapsed || !tt.Focused("SQL query") || a.focusReq != nil {
+		t.Fatalf("SQL focus handoff failed: collapsed=%v focused=%v request=%v", d.EditorCollapsed, tt.Focused("SQL query"), a.focusReq)
 	}
 	tt.Type("1")
 	if got := d.SQL.Buffer.String(); got != "SELECT 1" {
