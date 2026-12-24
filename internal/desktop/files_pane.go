@@ -336,7 +336,7 @@ var (
 	filesEditIcon     = databaseSVG(`<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>`)
 	filesSaveIcon     = databaseSVG(`<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>`)
 	filesSourceIcon   = databaseSVG(`<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>`)
-	filesEyeIcon      = databaseSVG(`<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>`)
+	filesMoreIcon     = databaseSVG(`<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>`)
 	filesRenderIcon   = databaseSVG(`<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>`)
 )
 
@@ -383,18 +383,11 @@ func (a *App) filesView(c *ui.Context, p *Pane, opacity float32) {
 	filespane.PaneView(c, filespane.PaneViewOptions{
 		State: f, Focus: wantFocus, OnFocusHandled: func() { a.focusReq = nil },
 		Tree: filespane.TreeViewOptions{
-			RefreshShortcut: "⌘R", OnTreeFocus: func() { a.focusReq = nil },
-			FolderIcon: icon("folder-open"), ReloadIcon: icon("rotate-ccw"), FilterIcon: filesEyeIcon,
+			MoreIcon: filesMoreIcon, OnTreeFocus: func() { a.focusReq = nil },
 			CanBrowse: a.win != nil, Bulk: true,
 			Menu: func(m *ui.Menu, path string, dir, root bool) { a.filesMenu(m, p, path, dir, root) },
 			DropTarget: func(item ui.Element, path string, opacity float32) {
 				a.filesDropTarget(item, p, path, opacity, colorsOf(c).accent)
-			},
-			SmallButton: func(key string, graphic *ui.SVG, tip string, fn func()) {
-				a.filesButton(c, key, graphic, tip, false, fn)
-			},
-			IconButton: func(key string, graphic *ui.SVG, tip string, on bool, fn func()) {
-				a.filesButton(c, key, graphic, tip, on, fn)
 			},
 			BrowseRoot: func() { a.chooseFilesRoot(p) }, Refresh: func() { a.refreshFiles(p) }, Search: func() { a.searchFiles(p) },
 			LoadDir:    func(path string) { a.loadFilesDir(p, path) },

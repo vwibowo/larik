@@ -210,3 +210,34 @@ func TestFilesPaneRendersMarkdownAndEditMode(t *testing.T) {
 		t.Fatalf("Save button wrote %q", data)
 	}
 }
+
+func TestFilesSidebarMoreMenu(t *testing.T) {
+	root := t.TempDir()
+	f := filespane.NewState(root)
+	defer f.Close()
+	f.Dirs[root] = &filespane.Directory{Loaded: true}
+	p := &Pane{instance: f}
+	a, _ := focusTestApp(p)
+	tt := ui.NewTester(func(c *ui.Context) { a.filesView(c, p, 1) }, 900, 550)
+	tt.Frame()
+	if dir := os.Getenv("LARIK_FILES_PNG"); dir != "" {
+		out, _ := os.Create(filepath.Join(dir, "sidebar.png"))
+		png.Encode(out, tt.Image())
+		out.Close()
+	}
+	if err := tt.Click("More"); err != nil {
+		t.Fatal(err)
+	}
+	menu := strings.Join(tt.Menu(), "|")
+	for _, item := range []string{"Refresh", "Show hidden files", "Show ignored files"} {
+		if !strings.Contains(menu, item) {
+			t.Fatalf("More menu %q lacks %q", menu, item)
+		}
+	}
+	if err := tt.ChooseMenuItem("Show hidden files"); err != nil {
+		t.Fatal(err)
+	}
+	if !f.ShowHidden && !p.filesState().ShowHidden {
+		t.Fatal("Show hidden files did not toggle")
+	}
+}

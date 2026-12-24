@@ -9,24 +9,21 @@ import (
 )
 
 type TreeViewOptions struct {
-	State                              *State
-	RefreshShortcut                    string
-	FolderIcon, ReloadIcon, FilterIcon *ui.SVG
-	Bulk, CanBrowse                    bool
-	Menu                               func(*ui.Menu, string, bool, bool)
-	DropTarget                         func(ui.Element, string, float32)
-	SmallButton                        func(string, *ui.SVG, string, func())
-	IconButton                         func(string, *ui.SVG, string, bool, func())
-	BrowseRoot, Refresh, Search        func()
-	LoadDir                            func(string)
-	SelectNone                         func()
-	Trash                              func([]string)
-	ClickFile                          func(string, bool, ui.Modifiers)
-	RightClick                         func(string, bool)
-	DragItem                           func(ui.Element, Entry)
-	FocusTree                          bool
-	OnTreeFocus                        func()
-	onRow                              func(ui.Element, string)
+	State                       *State
+	MoreIcon                    *ui.SVG
+	Bulk, CanBrowse             bool
+	Menu                        func(*ui.Menu, string, bool, bool)
+	DropTarget                  func(ui.Element, string, float32)
+	BrowseRoot, Refresh, Search func()
+	LoadDir                     func(string)
+	SelectNone                  func()
+	Trash                       func([]string)
+	ClickFile                   func(string, bool, ui.Modifiers)
+	RightClick                  func(string, bool)
+	DragItem                    func(ui.Element, Entry)
+	FocusTree                   bool
+	OnTreeFocus                 func()
+	onRow                       func(ui.Element, string)
 }
 
 func TreeView(c *ui.Context, theme *ui.Theme, v TreeViewOptions) {
@@ -51,10 +48,17 @@ func TreeView(c *ui.Context, theme *ui.Theme, v TreeViewOptions) {
 				field.Focus()
 				f.FocusSearch = false
 			}
-			v.IconButton("refresh-files", v.ReloadIcon, "Refresh files ("+v.RefreshShortcut+")", false, func() { v.Refresh() })
-			ui.Box(c.Key("file-visibility")).Size(28, 28).Center().Radius(6).Focusable().Label("File visibility").Tooltip("File visibility").Children(func() {
-				ui.Icon(c, v.FilterIcon).Size(15, 15).TextColor(theme.Text.Alpha(0.75))
+			more := ui.Box(c.Key("files-more")).Size(28, 28).Center().Radius(6).Focusable().Label("More").Tooltip("More")
+			if more.Hovered() {
+				more.Background(theme.SurfaceHover)
+			}
+			more.Children(func() {
+				ui.Icon(c, v.MoreIcon).Size(15, 15).TextColor(theme.Text)
 			}).Menu(func(m *ui.Menu) {
+				if m.Item("Refresh").Shortcut(ui.Cmd, ui.KeyR).Chosen() {
+					v.Refresh()
+				}
+				m.Separator()
 				if m.Item("Show hidden files").Checked(f.ShowHidden).Chosen() {
 					f.ShowHidden = !f.ShowHidden
 					v.Refresh()
@@ -63,10 +67,13 @@ func TreeView(c *ui.Context, theme *ui.Theme, v TreeViewOptions) {
 					f.ShowIgnored = !f.ShowIgnored
 					v.Refresh()
 				}
+				if v.CanBrowse {
+					m.Separator()
+					if m.Item("Choose Folder…").Tooltip(f.Root).Chosen() {
+						v.BrowseRoot()
+					}
+				}
 			})
-			if v.CanBrowse {
-				v.SmallButton("browse-files-root", v.FolderIcon, "Choose folder ("+f.Root+")", v.BrowseRoot)
-			}
 		})
 		if f.HasQuery() {
 			status := fmt.Sprintf("%d matches", f.Search.Matches)
