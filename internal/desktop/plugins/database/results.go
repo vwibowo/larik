@@ -33,6 +33,9 @@ type InspectorOptions struct {
 	IconButton                   IconButton
 }
 
+// gridRowHeight is the height of each row of the results grid.
+const gridRowHeight = 24
+
 func quietDatabaseButton(c *ui.Context, theme *ui.Theme, id, label, tip string, active, disabled bool) ui.Element {
 	b := ui.ButtonBase(c.Key(id)).Height(28).Padding(0, 8).Radius(6).Role(ui.RoleButton).
 		Label(tip).Tooltip(tip).Disabled(disabled)
@@ -182,7 +185,7 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 	v := d.CurrentResult()
 	r := v.Result
 	ui.Column(c).Grow(1).MinHeight(100).Children(func() {
-		ui.Row(c).Height(35).Gap(5).Padding(4, 14).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
+		ui.Row(c).Height(30).Gap(5).Padding(0, 10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
 			if ui.Tabs(c.Key("db-result-tabs"), &d.ActiveResult, "Table data", "Query results").Label("Database results").Changed() && d.ActiveResult == QueryResult {
 				d.EditorCollapsed = false
 			}
@@ -209,7 +212,7 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 		if data && editable {
 			n = e.Rows(len(r.Rows))
 		}
-		ui.Row(c).Height(34).Gap(8).Padding(2, 14).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
+		ui.Row(c).Height(30).Gap(6).Padding(0, 10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
 			if data && d.Table != "" {
 				filter := "Filter rows"
 				if n := len(d.Filter.Filters); n > 0 {
@@ -506,7 +509,10 @@ func drawGrid(c *ui.Context, theme *ui.Theme, d *State, v *ResultView, e *Edits,
 		return fmt.Sprintf("Row %d", v.Offset+row+1)
 	}
 	gridTheme := *theme
-	gridTheme.Spacing = 5
+	// Compact rows show more of the data: the header is 8 spacings high
+	// and every row of the body is gridRowHeight.
+	gridTheme.Spacing = 3.5
+	v.Grid.RowHeight = gridRowHeight
 	gridTheme.SurfaceHover = theme.Text.Alpha(0.08)
 	if opts.PaneOpacity < 1 {
 		gridTheme.Background = theme.Background.Alpha(0)

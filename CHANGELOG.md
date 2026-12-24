@@ -10,6 +10,7 @@ Larik 4 replaces the earlier Larik agent with larik-rook's and keeps Larik Deskt
 - Settings and sessions live in `~/.config/larik` (`$LARIK_HOME` overrides it). An earlier agent's `config.json` there is renamed `config.json.old-larik` on first start.
 - A project's folder for skills is `.larik/skills`.
 - After a restart, Larik Desktop brings back interrupted larik conversations through the OSC 7577 record larik reports, the same way it does for other programs.
+- The Database pane's results grid is more compact, with 24-pixel rows and tighter cell padding, so it shows about twice as many rows.
 
 ### Added
 
