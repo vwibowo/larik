@@ -58,11 +58,12 @@ func (f *State) SetEditing(on bool) {
 	p.focusEditor = on
 }
 
-// DiscardEdits puts the buffer back to the text last read or saved.
+// DiscardEdits puts the buffer back to the text last read or saved, as
+// one step that Undo takes back, so discarded edits can be brought back.
 func (f *State) DiscardEdits() {
 	p := &f.Preview
 	if p.Code != nil && p.Code.Buffer != nil && p.Code.Buffer.Modified() {
-		p.Code.Buffer.Reset(p.Text)
+		p.Code.Buffer.Set(p.Text)
 	}
 }
 

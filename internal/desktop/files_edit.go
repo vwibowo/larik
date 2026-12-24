@@ -105,6 +105,17 @@ func (a *App) toggleFilesEdit(p *Pane) {
 	}, nil)
 }
 
+// discardFilesEdits puts the previewed file back to its saved text and
+// stays in edit mode; Undo brings the edits back.
+func (a *App) discardFilesEdits(p *Pane) {
+	f := p.filesState()
+	if f == nil || !f.Dirty() || f.Preview.Saving {
+		return
+	}
+	f.DiscardEdits()
+	a.changed()
+}
+
 // saveFilesEdits writes the previewed file's edits, then runs then, or
 // failed when they stay unsaved. When the file changed on disk since it
 // was read, it asks whether to overwrite it or reload it, unless force is

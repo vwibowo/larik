@@ -330,3 +330,37 @@ func TestFilesCmdFFindsInEditor(t *testing.T) {
 		t.Fatalf("Cmd+F did not open the editor's find bar: %v", tt.Texts())
 	}
 }
+
+func TestFilesDiscardButtonRevertsAndUndoRestores(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "a.txt")
+	os.WriteFile(path, []byte("one\r\ntwo\r\n"), 0o644)
+	f := filespane.NewState(root)
+	defer f.Close()
+	f.Dirs[root] = &filespane.Directory{Loaded: true, Entries: []filespane.Entry{{Path: path}}}
+	p := &Pane{instance: f}
+	a, _ := focusTestApp(p)
+	a.selectFile(p, path, false)
+	tt := ui.NewTester(func(c *ui.Context) { a.filesView(c, p, 1) }, 900, 550)
+	a.toggleFilesEdit(p)
+	tt.Frame()
+	if tt.HasText("Discard changes") {
+		t.Fatal("Discard shows without edits")
+	}
+	f.Preview.Code.Buffer.Set("changed\n")
+	tt.Frame()
+	if err := tt.Click("Discard changes"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if f.Dirty() || !f.Preview.Editing || tt.HasText("Discard changes") {
+		t.Fatalf("discard: dirty %v editing %v", f.Dirty(), f.Preview.Editing)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "one\r\ntwo\r\n" {
+		t.Fatalf("discard touched the file: %q", data)
+	}
+	f.Preview.Code.Buffer.Undo()
+	if !f.Dirty() || f.Preview.Code.Buffer.String() != "changed\n" {
+		t.Fatalf("undo after discard: %q", f.Preview.Code.Buffer.String())
+	}
+}

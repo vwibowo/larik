@@ -21,6 +21,7 @@ type PreviewViewOptions struct {
 	FolderIcon   *ui.SVG
 	EditIcon     *ui.SVG
 	SaveIcon     *ui.SVG
+	DiscardIcon  *ui.SVG
 	SourceIcon   *ui.SVG
 	RenderIcon   *ui.SVG
 	IconButton   func(string, *ui.SVG, string, bool, func())
@@ -28,7 +29,7 @@ type PreviewViewOptions struct {
 	ShowFile     func(string)
 	// ToggleEdit enters edit mode, or leaves it after asking about
 	// unsaved changes; Save writes the edits.
-	ToggleEdit, Save func()
+	ToggleEdit, Save, Discard func()
 	// OpenLink follows a link in a Markdown preview.
 	OpenLink func(string)
 }
@@ -76,6 +77,9 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 				}
 			})
 			if f.Preview.Path != "" {
+				if f.Dirty() && v.Discard != nil {
+					v.IconButton("discard-file", v.DiscardIcon, "Discard changes", false, v.Discard)
+				}
 				if f.Dirty() && v.Save != nil {
 					v.IconButton("save-file", v.SaveIcon, "Save ("+ShortcutLabel("S")+")", false, v.Save)
 				}
