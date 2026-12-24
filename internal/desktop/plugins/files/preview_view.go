@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"larik/internal/desktop/pane"
 )
 
 type PreviewViewOptions struct {
@@ -94,6 +95,7 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 				codeTheme.Background = theme.Background.Alpha(0)
 			}
 			p.Code.Theme = codeTheme
+			pane.SolidEditorPopups(p.Code, theme)
 			editor.View(c.Key("code-preview"), p.Code).Grow(1).MinWidth(0).MinHeight(0)
 		default:
 			ui.Text(c, "This file cannot be previewed.").FontSize(12).TextColor(theme.TextMuted).Margin(ui.Auto)

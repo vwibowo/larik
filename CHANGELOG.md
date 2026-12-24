@@ -11,6 +11,7 @@ Larik 4 replaces the earlier Larik agent with larik-rook's and keeps Larik Deskt
 - A project's folder for skills is `.larik/skills`.
 - After a restart, Larik Desktop brings back interrupted larik conversations through the OSC 7577 record larik reports, the same way it does for other programs.
 - The Database pane's results grid is more compact, with 24-pixel rows and tighter cell padding, so it shows about twice as many rows.
+- Code editors in the Database and Files panes give their completion list, hover card, find bar and go to line bar a solid background, so the text under them no longer shows through.
 
 ### Added
 

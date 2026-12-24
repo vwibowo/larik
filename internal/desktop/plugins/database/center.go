@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"larik/internal/desktop/pane"
 	database "larik/internal/desktop/plugins/database/data"
 )
 
@@ -116,6 +117,7 @@ func Center(c *ui.Context, theme *ui.Theme, opts CenterOptions) {
 			codeTheme.Tokens[editor.TokenString].Color = theme.Success
 			codeTheme.Tokens[editor.TokenComment].Color = theme.TextMuted
 			d.FunctionEditor.Theme = codeTheme
+			pane.SolidEditorPopups(d.FunctionEditor, theme)
 			editor.View(c.Key("db-function-definition"), d.FunctionEditor).Grow(1).MinWidth(0).MinHeight(0)
 		})
 		return
@@ -197,6 +199,7 @@ func Center(c *ui.Context, theme *ui.Theme, opts CenterOptions) {
 			codeTheme.Tokens[editor.TokenString].Color = theme.Success
 			codeTheme.Tokens[editor.TokenComment].Color = theme.TextMuted
 			d.SQL.Theme = codeTheme
+			pane.SolidEditorPopups(d.SQL, theme)
 			sqlEditor := editor.View(c.Key("db-sql"), d.SQL).Grow(1).MinWidth(0).MinHeight(0)
 			if opts.FocusSQL {
 				sqlEditor.Focus()
