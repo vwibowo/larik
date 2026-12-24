@@ -41,7 +41,7 @@ func TestRecentQueriesStayPerConnectionAndSession(t *testing.T) {
 func TestFitResultColumnsUsesLoadedValues(t *testing.T) {
 	v := &ResultView{Result: database.Result{Columns: []string{"short", "timestamp"}, Rows: [][]any{{"x", "2026-12-02T22:09:57+07:00"}}}}
 	fitResultColumns(v)
-	if v.Grid.Columns.Widths["short"] != 90 || v.Grid.Columns.Widths["timestamp"] <= 170 {
-		t.Fatalf("column widths: %#v", v.Grid.Columns.Widths)
+	if v.ColumnWidths()["short"] != 90 || v.ColumnWidths()["timestamp"] <= 170 {
+		t.Fatalf("column widths: %#v", v.ColumnWidths())
 	}
 }

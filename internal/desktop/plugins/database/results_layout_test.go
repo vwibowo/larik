@@ -13,7 +13,7 @@ import (
 )
 
 func TestResultsControlsFitWideAndNarrowPanes(t *testing.T) {
-	for _, width := range []int{1100, 560} {
+	for _, width := range []float32{1100, 560} {
 		d := NewState()
 		d.Profile, d.Schema, d.Table = "sample", "main", "measurements"
 		d.Narrow = width < 600
@@ -28,12 +28,12 @@ func TestResultsControlsFitWideAndNarrowPanes(t *testing.T) {
 		tt.SetDark(true)
 		for _, label := range []string{"Table data", "Query results", "Filter rows", "More", "Previous", "Next"} {
 			r, ok := tt.Find(label)
-			if !ok || r.X < 0 || r.X+r.W > float32(width)+1 {
-				t.Errorf("width %d: %q bounds %#v, found %v", width, label, r, ok)
+			if !ok || r.X < 0 || r.X+r.W > width+1 {
+				t.Errorf("width %v: %q bounds %#v, found %v", width, label, r, ok)
 			}
 		}
 		if out := os.Getenv("LARIK_DB_VISUAL_OUT"); out != "" {
-			f, err := os.Create(filepath.Join(out, "results-"+map[int]string{1100: "wide", 560: "narrow"}[width]+".png"))
+			f, err := os.Create(filepath.Join(out, "results-"+map[float32]string{1100: "wide", 560: "narrow"}[width]+".png"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -110,7 +110,7 @@ func TestSQLEditorDisclosureShowsRunAction(t *testing.T) {
 }
 
 func TestDatabasePaneUsesCompactEditorAtWideAndNarrowWidths(t *testing.T) {
-	for _, width := range []int{1531, 560} {
+	for _, width := range []float32{1531, 560} {
 		d := NewState()
 		d.Profile, d.Schema, d.Table = "sample", "main", "measurements"
 		d.SQL = &editor.State{Buffer: editor.NewBuffer("")}
@@ -123,7 +123,7 @@ func TestDatabasePaneUsesCompactEditorAtWideAndNarrowWidths(t *testing.T) {
 				ID: "layout", Narrow: &d.Narrow, Compact: &d.Compact, LegacyEditorPercent: &d.LegacyEditorPercent,
 				EditorHeight: &d.EditorHeight, BrowserWidth: &d.BrowserWidth, InspectorWidth: &d.InspectorWidth,
 				Region: &d.Region, Editing: func() bool { return false }, ShowBrowser: func() bool { return true },
-				ShowDetails: func() bool { return false }, HasSelectedRow: d.HasSelectedRow,
+				ShowDetails: func() bool { return false }, Rev: d.Rev,
 				Profile: func() string { return d.Profile }, ProfileExists: func(string) bool { return true }, StoreError: func() error { return nil },
 				Header: func() { ui.Text("Database: sample").Style(s.Height(44)) },
 				Form:   func() {}, Empty: func() {},
@@ -140,7 +140,7 @@ func TestDatabasePaneUsesCompactEditorAtWideAndNarrowWidths(t *testing.T) {
 		query, hasQuery := tt.Find("▸  SQL editor")
 		results, hasResults := tt.Find("Table data")
 		if !hasQuery || !hasResults || results.Y-query.Y > 70 {
-			t.Errorf("width %d: collapsed editor did not leave room for data: query %#v results %#v", width, query, results)
+			t.Errorf("width %v: collapsed editor did not leave room for data: query %#v results %#v", width, query, results)
 		}
 		if out := os.Getenv("LARIK_DB_VISUAL_OUT"); out != "" {
 			name := "full-narrow.png"

@@ -1,56 +1,85 @@
 package database
 
 import (
+	"slices"
+
+	"larik/internal/desktop/pane"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type FormOptions struct {
-	State            *State
-	FocusName        bool
+	State *State
+	// FocusName reports whether the name field should take the focus.
+	FocusName        func() bool
 	PasswordField    func(label string)
 	ChooseSQLiteFile func()
 	Test, Save       func()
 	Delete           func(name string)
 }
 
+var formDrivers = []string{"sqlite", "postgres", "mysql", "sqlserver"}
+
+// formShape is what the form's layout depends on; typing into its fields
+// leaves it as it is.
+type formShape struct {
+	driver, oldName       string
+	legacy, narrow        bool
+	deleting, skipVerify  bool
+	readOnly, testing     bool
+	status                string
+	hasChooser, canDelete bool
+}
+
 func ProfileForm(theme *ui.Theme, opts FormOptions) {
 	d := opts.State
+	rev := d.Rev
+	muted := s.TextColor(theme.TextMuted)
+	label := func(text string) {
+		ui.Text(text).Style(s.FontSize(12), s.FontWeight(s.Bold))
+	}
+	hint := func(text string) {
+		ui.Text(text).Style(s.FontSize(11), muted)
+	}
+	input := func(field *string, key, placeholder, name string, width s.Attr) *ui.TextInputElement {
+		value := pane.Field(rev, func() string { return *field }, func(t string) { *field = t })
+		in := ui.TextInput(value)
+		if placeholder != "" {
+			in.Placeholder(placeholder)
+		}
+		in.Key(key).Label(name).Style(width)
+		return in
+	}
+	fill := s.Width(s.Fill)
 	ui.ScrollView().Style(s.Grow(1)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Width(580), s.MaxWidth(s.Percent(100)), s.Padding(24, 28, 32, 28), s.Gap(22)).Children(func() {
-				title := "Add connection"
-				if d.OldName != "" {
-					title = "Edit connection"
-				}
 				ui.Column().Style(s.Gap(5)).Children(func() {
-					ui.Text(title).Style(s.FontSize(18), s.FontWeight(s.Bold))
-					// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("Saved connections are available in every Larik Desktop pane.").Style(s.FontSize(12), s.TextColor(theme.TextMuted))
-				})
-				ui.Column().Style(s.Gap(7), s.Width(s.Fill)).Children(func() {
-					ui.Text("Name").Style(s.FontSize(12), s.FontWeight(s.Bold))
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftName in a *ui.Signal and pass it
-					name := ui.TextInput(&d.DraftName).Placeholder("e.g. Analytics").Key("db-profile-name").Label("Connection name").Style(s.Width(s.Fill))
-					if opts.FocusName {
-						// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-						name.Focus()
-					}
-				})
-				ui.Column().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
-					ui.Text("Database type").Style(s.FontSize(12), s.FontWeight(s.Bold))
-					kind := 0
-					drivers := []string{"sqlite", "postgres", "mysql", "sqlserver"}
-					for i, driver := range drivers {
-						if d.DraftDriver == driver {
-							kind = i
+					ui.Text(pane.Live(rev, func() string {
+						if d.OldName != "" {
+							return "Edit connection"
 						}
-					}
-					// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep kind in a *ui.Signal and pass it
-					// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if ui.Segmented(&kind, "SQLite", "PostgreSQL", "MySQL", "SQL Server").Key("db-profile-driver").Label("Database type").Style(s.AlignSelf(s.Start)).Changed() {
-						d.DraftDriver = drivers[kind]
+						return "Add connection"
+					})).Style(s.FontSize(18), s.FontWeight(s.Bold))
+					ui.Text("Saved connections are available in every Larik Desktop pane.").Style(s.FontSize(12), muted)
+				})
+				ui.Column().Style(s.Gap(7), fill).Children(func() {
+					label("Name")
+					name := input(&d.DraftName, "db-profile-name", "e.g. Analytics", "Connection name", fill)
+					ui.Watch(pane.Live(rev, func() bool { return opts.FocusName != nil && opts.FocusName() }), func(want, _ bool) {
+						if want {
+							name.Focus()
+						}
+					})
+				})
+				ui.Column().Style(s.Gap(8), fill).Children(func() {
+					label("Database type")
+					kind := pane.Field(rev, func() int { return max(0, slices.Index(formDrivers, d.DraftDriver)) }, func(i int) {
+						if formDrivers[i] == d.DraftDriver {
+							return
+						}
+						d.DraftDriver = formDrivers[i]
 						d.DraftValue, d.DraftPassword, d.DraftPasswordEnv = "", "", ""
 						d.DraftClearPassword = false
 						d.DraftSSLMode = ""
@@ -62,221 +91,185 @@ func ProfileForm(theme *ui.Theme, opts FormOptions) {
 							port, d.DraftSSLMode = "3306", "required"
 						}
 						d.DraftHost, d.DraftPort, d.DraftDatabase, d.DraftUser, d.DraftTrust = "", port, "", "", false
-						d.DraftPasswordEnv = ""
-					}
+					})
+					ui.Segmented(kind, "SQLite", "PostgreSQL", "MySQL", "SQL Server").Key("db-profile-driver").Label("Database type").Style(s.AlignSelf(s.Start))
 				})
-				ui.Column().Style(s.Gap(7), s.Width(s.Fill)).Children(func() {
-					switch d.DraftDriver {
-					case "postgres":
-						if d.DraftValue != "" {
-							ui.Text("Legacy URL environment variable").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftValue in a *ui.Signal and pass it
-							ui.TextInput(&d.DraftValue).Placeholder("e.g. DATABASE_URL").Key("db-profile-value").Label("Connection URL environment variable").Style(s.Width(s.Fill))
-							// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text("This saved connection uses a legacy URL variable. Clear it to switch to the form fields.").Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-						} else {
-							ui.Text("Server").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftHost in a *ui.Signal and pass it
-							ui.TextInput(&d.DraftHost).Placeholder("db.example.com").Key("db-profile-host").Label("Host").Style(s.Width(s.Fill))
-							ui.Text("Port").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftPort in a *ui.Signal and pass it
-							ui.TextInput(&d.DraftPort).Key("db-profile-port").Label("Port").Style(s.Width(120))
-							ui.Text("Database").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftDatabase in a *ui.Signal and pass it
-							ui.TextInput(&d.DraftDatabase).Key("db-profile-database").Label("Database name").Style(s.Width(s.Fill))
-							ui.Text("Username").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftUser in a *ui.Signal and pass it
-							ui.TextInput(&d.DraftUser).Key("db-profile-user").Label("Username").Style(s.Width(s.Fill))
-							opts.PasswordField("PostgreSQL password")
-							ui.Text("Password environment variable (optional)").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftPasswordEnv in a *ui.Signal and pass it
-							ui.TextInput(&d.DraftPasswordEnv).Placeholder("e.g. DATABASE_PASSWORD").Key("db-profile-password-env").Label("Password environment variable").Style(s.Width(s.Fill))
-							// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text("Direct passwords are stored in the system credential store. An environment variable can be used instead.").Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-							ui.Text("SSL mode").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep d.DraftSSLMode in a *ui.Signal and pass it
-							ui.Select(&d.DraftSSLMode, []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}).Key("db-profile-ssl-mode").Style(s.Width(180)).Label("PostgreSQL SSL mode")
+				ui.DynamicOn(pane.Live(rev, func() formShape {
+					return formShape{
+						driver: d.DraftDriver, oldName: d.OldName, legacy: d.DraftDriver != "sqlite" && d.DraftDriver != "sqlserver" && d.DraftValue != "",
+						narrow: d.Narrow, deleting: d.Deleting, skipVerify: d.DraftSSLMode == "skip-verify", readOnly: d.DraftReadOnly,
+						testing: d.TestingConnection, status: d.Status, hasChooser: opts.ChooseSQLiteFile != nil,
+					}
+				}), func(k formShape) {
+					ui.Column().Style(s.Gap(22), fill).Children(func() {
+						ui.Column().Style(s.Gap(7), fill).Children(func() {
+							switch k.driver {
+							case "postgres":
+								if k.legacy {
+									label("Legacy URL environment variable")
+									input(&d.DraftValue, "db-profile-value", "e.g. DATABASE_URL", "Connection URL environment variable", fill)
+									hint("This saved connection uses a legacy URL variable. Clear it to switch to the form fields.")
+									return
+								}
+								label("Server")
+								input(&d.DraftHost, "db-profile-host", "db.example.com", "Host", fill)
+								label("Port")
+								input(&d.DraftPort, "db-profile-port", "", "Port", s.Width(120))
+								label("Database")
+								input(&d.DraftDatabase, "db-profile-database", "", "Database name", fill)
+								label("Username")
+								input(&d.DraftUser, "db-profile-user", "", "Username", fill)
+								opts.PasswordField("PostgreSQL password")
+								label("Password environment variable (optional)")
+								input(&d.DraftPasswordEnv, "db-profile-password-env", "e.g. DATABASE_PASSWORD", "Password environment variable", fill)
+								hint("Direct passwords are stored in the system credential store. An environment variable can be used instead.")
+								label("SSL mode")
+								ui.Select(pane.Ptr(rev, &d.DraftSSLMode), []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}).Key("db-profile-ssl-mode").Style(s.Width(180)).Label("PostgreSQL SSL mode")
+							case "mysql":
+								if k.legacy {
+									label("Legacy MySQL DSN variable")
+									input(&d.DraftValue, "db-profile-value", "e.g. MYSQL_DSN", "MySQL DSN environment variable", fill)
+									hint("Clear this field to use host, username, and password fields instead.")
+									return
+								}
+								label("Server")
+								input(&d.DraftHost, "db-profile-host", "db.example.com", "MySQL host", fill)
+								label("Port")
+								input(&d.DraftPort, "db-profile-port", "", "MySQL port", s.Width(120))
+								label("Database")
+								input(&d.DraftDatabase, "db-profile-database", "", "MySQL database", fill)
+								label("Username")
+								input(&d.DraftUser, "db-profile-user", "", "MySQL username", fill)
+								opts.PasswordField("MySQL password")
+								label("Password environment variable (optional)")
+								input(&d.DraftPasswordEnv, "db-profile-password-env", "e.g. DATABASE_PASSWORD", "MySQL password environment variable", fill)
+								label("TLS mode")
+								ui.Select(pane.Ptr(rev, &d.DraftSSLMode), []string{"disabled", "preferred", "required", "skip-verify"}).Key("db-profile-ssl-mode").Style(s.Width(180)).Label("MySQL TLS mode")
+								if k.skipVerify {
+									ui.Text("Skip Verify disables certificate checks and is vulnerable to interception.").Style(s.FontSize(11), s.TextColor(theme.Danger))
+								}
+							case "sqlserver":
+								label("Server host")
+								input(&d.DraftHost, "db-profile-host", "sql.example.com", "SQL Server host", fill)
+								label("Port")
+								input(&d.DraftPort, "db-profile-port", "", "SQL Server port", s.Width(120))
+								label("Database")
+								input(&d.DraftDatabase, "db-profile-database", "", "SQL Server database", fill)
+								label("Username")
+								input(&d.DraftUser, "db-profile-user", "", "SQL Server username", fill)
+								opts.PasswordField("SQL Server password")
+								label("Password environment variable (optional)")
+								input(&d.DraftPasswordEnv, "db-profile-password-env", "e.g. SQLSERVER_PASSWORD", "SQL Server password environment variable", fill)
+								ui.Row().Style(fill, s.Gap(12), s.Align(s.Center)).Children(func() {
+									ui.Text("Trust server certificate").Style(s.FontSize(12), s.Grow(1))
+									ui.Switch(pane.Ptr(rev, &d.DraftTrust), "").Key("db-profile-trust").Label("Trust SQL Server certificate without validation")
+								})
+								hint("Encrypted connections validate certificates by default. Direct passwords are stored in the system credential store.")
+							default:
+								label("SQLite file")
+								input(&d.DraftValue, "db-profile-value", "/path/to/database.sqlite", "Absolute SQLite file path", fill)
+								if k.hasChooser {
+									ui.Button("Choose file…").Key("db-choose-sqlite-file").OnClick(func() {
+										opts.ChooseSQLiteFile()
+										rev.Bump()
+									})
+								}
+								hint("Choose an existing file. Larik Desktop never creates one.")
+							}
+						})
+						ui.Column().Style(s.Gap(10), fill).Children(func() {
+							label("Access")
+							ui.Row().Style(fill, s.Gap(12), s.Align(s.Center)).Children(func() {
+								ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+									ui.Text("Read-only connection").Style(s.FontSize(12))
+									hint("Block changes from the SQL editor and data grid. Turn this on for production databases.")
+								})
+								ui.Switch(pane.Ptr(rev, &d.DraftReadOnly), "").Key("db-profile-read-only").Label("Read-only connection")
+							})
+							ui.Row().Style(fill, s.Gap(12), s.Align(s.Center)).Children(func() {
+								ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+									ui.Text("Agent access").Style(s.FontSize(12))
+									hint("Let agents with a Desktop control grant list, browse, and query this connection. Agents can only read, whatever the setting above.")
+								})
+								ui.Switch(pane.Ptr(rev, &d.DraftAgentAccess), "").Key("db-profile-agent-access").Label("Agent access")
+							})
+							if !k.readOnly && k.driver != "sqlite" {
+								hint("Database privileges still apply: an account without write permission stays read only.")
+							}
+						})
+						if k.status != "" {
+							color := theme.Danger
+							if k.status == "Connection successful" {
+								color = theme.Success
+							}
+							ui.Text(k.status).Style(s.FontSize(12), s.TextColor(color))
 						}
-					case "mysql":
-						if d.DraftValue != "" {
-							ui.Text("Legacy MySQL DSN variable").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftValue in a *ui.Signal and pass it
-							ui.TextInput(&d.DraftValue).Placeholder("e.g. MYSQL_DSN").Key("db-profile-value").Label("MySQL DSN environment variable").Style(s.Width(s.Fill))
-							// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text("Clear this field to use host, username, and password fields instead.").Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-						} else {
-							ui.Text("Server").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftHost in a *ui.Signal and pass it
-							ui.TextInput(&d.DraftHost).Placeholder("db.example.com").Key("db-profile-host").Label("MySQL host").Style(s.Width(s.Fill))
-							ui.Text("Port").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftPort in a *ui.Signal and pass it
-							ui.TextInput(&d.DraftPort).Key("db-profile-port").Label("MySQL port").Style(s.Width(120))
-							ui.Text("Database").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftDatabase in a *ui.Signal and pass it
-							ui.TextInput(&d.DraftDatabase).Key("db-profile-database").Label("MySQL database").Style(s.Width(s.Fill))
-							ui.Text("Username").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftUser in a *ui.Signal and pass it
-							ui.TextInput(&d.DraftUser).Key("db-profile-user").Label("MySQL username").Style(s.Width(s.Fill))
-							opts.PasswordField("MySQL password")
-							ui.Text("Password environment variable (optional)").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftPasswordEnv in a *ui.Signal and pass it
-							ui.TextInput(&d.DraftPasswordEnv).Placeholder("e.g. DATABASE_PASSWORD").Key("db-profile-password-env").Label("MySQL password environment variable").Style(s.Width(s.Fill))
-							ui.Text("TLS mode").Style(s.FontSize(12), s.FontWeight(s.Bold))
-							// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep d.DraftSSLMode in a *ui.Signal and pass it
-							ui.Select(&d.DraftSSLMode, []string{"disabled", "preferred", "required", "skip-verify"}).Key("db-profile-ssl-mode").Style(s.Width(180)).Label("MySQL TLS mode")
-							if d.DraftSSLMode == "skip-verify" {
-								// TODO(mygo 1.0): .TextColor(theme.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								ui.Text("Skip Verify disables certificate checks and is vulnerable to interception.").Style(s.FontSize(11), s.TextColor(theme.Danger))
+						deleteButton := func() {
+							if k.oldName != "" {
+								ui.Button("Delete connection").Key("db-delete-profile").Style(s.TextColor(theme.Danger)).OnClick(func() {
+									d.Deleting = true
+									rev.Bump()
+								})
 							}
 						}
-
-					case "sqlserver":
-						ui.Text("Server host").Style(s.FontSize(12), s.FontWeight(s.Bold))
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftHost in a *ui.Signal and pass it
-						ui.TextInput(&d.DraftHost).Placeholder("sql.example.com").Key("db-profile-host").Label("SQL Server host").Style(s.Width(s.Fill))
-						ui.Text("Port").Style(s.FontSize(12), s.FontWeight(s.Bold))
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftPort in a *ui.Signal and pass it
-						ui.TextInput(&d.DraftPort).Key("db-profile-port").Label("SQL Server port").Style(s.Width(120))
-						ui.Text("Database").Style(s.FontSize(12), s.FontWeight(s.Bold))
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftDatabase in a *ui.Signal and pass it
-						ui.TextInput(&d.DraftDatabase).Key("db-profile-database").Label("SQL Server database").Style(s.Width(s.Fill))
-						ui.Text("Username").Style(s.FontSize(12), s.FontWeight(s.Bold))
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftUser in a *ui.Signal and pass it
-						ui.TextInput(&d.DraftUser).Key("db-profile-user").Label("SQL Server username").Style(s.Width(s.Fill))
-						opts.PasswordField("SQL Server password")
-						ui.Text("Password environment variable (optional)").Style(s.FontSize(12), s.FontWeight(s.Bold))
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftPasswordEnv in a *ui.Signal and pass it
-						ui.TextInput(&d.DraftPasswordEnv).Placeholder("e.g. SQLSERVER_PASSWORD").Key("db-profile-password-env").Label("SQL Server password environment variable").Style(s.Width(s.Fill))
-						ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
-							ui.Text("Trust server certificate").Style(s.FontSize(12), s.Grow(1))
-							// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep d.DraftTrust in a *ui.Signal and pass it
-							// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-							ui.Switch(&d.DraftTrust).Key("db-profile-trust").Label("Trust SQL Server certificate without validation")
-						})
-						// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text("Encrypted connections validate certificates by default. Direct passwords are stored in the system credential store.").Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-					default:
-						ui.Text("SQLite file").Style(s.FontSize(12), s.FontWeight(s.Bold))
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.DraftValue in a *ui.Signal and pass it
-						ui.TextInput(&d.DraftValue).Placeholder("/path/to/database.sqlite").Key("db-profile-value").Label("Absolute SQLite file path").Style(s.Width(s.Fill))
-						// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if opts.ChooseSQLiteFile != nil && ui.Button("Choose file…").Key("db-choose-sqlite-file").Clicked() {
-							opts.ChooseSQLiteFile()
-						}
-						// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text("Choose an existing file. Larik Desktop never creates one.").Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-					}
-				})
-				ui.Column().Style(s.Gap(10), s.Width(s.Fill)).Children(func() {
-					ui.Text("Access").Style(s.FontSize(12), s.FontWeight(s.Bold))
-					ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
-						ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-							ui.Text("Read-only connection").Style(s.FontSize(12))
-							// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text("Block changes from the SQL editor and data grid. Turn this on for production databases.").Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-						})
-						// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep d.DraftReadOnly in a *ui.Signal and pass it
-						// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-						ui.Switch(&d.DraftReadOnly).Key("db-profile-read-only").Label("Read-only connection")
-					})
-					ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
-						ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-							ui.Text("Agent access").Style(s.FontSize(12))
-							// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text("Let agents with a Desktop control grant list, browse, and query this connection. Agents can only read, whatever the setting above.").Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-						})
-						// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep d.DraftAgentAccess in a *ui.Signal and pass it
-						// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-						ui.Switch(&d.DraftAgentAccess).Key("db-profile-agent-access").Label("Agent access")
-					})
-					if !d.DraftReadOnly && d.DraftDriver != "sqlite" {
-						// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text("Database privileges still apply: an account without write permission stays read only.").Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-					}
-				})
-				if d.Status != "" {
-					color := theme.Danger
-					if d.Status == "Connection successful" {
-						color = theme.Success
-					}
-					// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(d.Status).Style(s.FontSize(12), s.TextColor(color))
-				}
-				actions := func() {
-					// TODO(mygo 1.0): .TextColor(theme.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-					if d.OldName != "" && ui.Button("Delete connection").Key("db-delete-profile").Style(s.TextColor(theme.Danger)).Clicked() {
-						d.Deleting = true
-					}
-					ui.Spacer()
-					// TODO(mygo 1.0): this handler changes d.Editing, d.Status, d.DraftPassword, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-					ui.Button("Cancel").Key("db-cancel-profile").OnClick(func() {
-						d.Editing, d.Status, d.DraftPassword = false, "", ""
-					})
-					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-					if ui.Button(map[bool]string{true: "Testing…", false: "Test Connection"}[d.TestingConnection]).Key("db-test-profile").Clicked() && !d.TestingConnection {
-						opts.Test()
-					}
-					// TODO(mygo 1.0): .Background(theme.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(theme.AccentText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Button("Save connection").Key("db-save-profile").Style(s.Background(theme.Accent), s.TextColor(theme.AccentText)).OnClick(func() {
-						opts.Save()
-					})
-				}
-				if d.Narrow {
-					ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-							// TODO(mygo 1.0): .TextColor(theme.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-							// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-							if d.OldName != "" && ui.Button("Delete connection").Key("db-delete-profile").Style(s.TextColor(theme.Danger)).Clicked() {
-								d.Deleting = true
-							}
-							ui.Spacer()
+						cancel := func() {
 							ui.Button("Cancel").Key("db-cancel-profile").OnClick(func() {
 								d.Editing, d.Status, d.DraftPassword = false, "", ""
+								rev.Bump()
 							})
-						})
-						ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-							// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-							// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-							if ui.Button(map[bool]string{true: "Testing…", false: "Test Connection"}[d.TestingConnection]).Key("db-test-profile").Clicked() && !d.TestingConnection {
-								opts.Test()
-							}
-						})
-						ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-							// TODO(mygo 1.0): .Background(theme.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .TextColor(theme.AccentText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						}
+						test := func() {
+							ui.Button(map[bool]string{true: "Testing…", false: "Test Connection"}[k.testing]).Key("db-test-profile").OnClick(func() {
+								if !d.TestingConnection {
+									opts.Test()
+								}
+								rev.Bump()
+							})
+						}
+						save := func() {
 							ui.Button("Save connection").Key("db-save-profile").Style(s.Background(theme.Accent), s.TextColor(theme.AccentText)).OnClick(func() {
 								opts.Save()
+								rev.Bump()
 							})
-						})
+						}
+						if k.narrow {
+							ui.Column().Style(fill, s.Gap(8)).Children(func() {
+								ui.Row().Style(fill, s.Gap(8), s.Align(s.Center)).Children(func() {
+									deleteButton()
+									ui.Spacer()
+									cancel()
+								})
+								ui.Row().Style(fill, s.Justify(s.End)).Children(test)
+								ui.Row().Style(fill, s.Justify(s.End)).Children(save)
+							})
+						} else {
+							ui.Row().Style(fill, s.Gap(8), s.Align(s.Center)).Children(func() {
+								deleteButton()
+								ui.Spacer()
+								cancel()
+								test()
+								save()
+							})
+						}
+						if k.deleting {
+							ui.Column().Style(fill, s.Padding(12), s.Gap(8), s.BorderWidth(1), s.BorderColor(theme.Danger.Alpha(0.4)), s.Radius(8), s.Background(theme.Danger.Alpha(0.06))).Children(func() {
+								ui.Text("Delete "+k.oldName+"?").Style(s.FontSize(12), s.FontWeight(s.Bold))
+								hint("This removes the saved connection. The database itself is untouched.")
+								ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+									ui.Button("Keep connection").Key("db-cancel-delete").OnClick(func() {
+										d.Deleting = false
+										rev.Bump()
+									})
+									ui.Button("Delete connection").Key("db-confirm-delete").Style(s.Background(theme.Danger), s.TextColor(theme.AccentText)).OnClick(func() {
+										opts.Delete(d.OldName)
+										d.Editing = false
+										rev.Bump()
+									})
+								})
+							})
+						}
 					})
-				} else {
-					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(actions)
-				}
-				if d.Deleting {
-					// TODO(mygo 1.0): .Border(theme.Danger.Alpha(0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Background(theme.Danger.Alpha(0.06)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8), s.BorderWidth(1), s.BorderColor(theme.Danger.Alpha(0.4)), s.Radius(8), s.Background(theme.Danger.Alpha(0.06))).Children(func() {
-						ui.Text("Delete "+d.OldName+"?").Style(s.FontSize(12), s.FontWeight(s.Bold))
-						// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text("This removes the saved connection. The database itself is untouched.").Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-						ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-							// TODO(mygo 1.0): this handler changes d.Deleting, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-							ui.Button("Keep connection").Key("db-cancel-delete").OnClick(func() {
-								d.Deleting = false
-							})
-							// TODO(mygo 1.0): .Background(theme.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .TextColor(theme.AccentText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Button("Delete connection").Key("db-confirm-delete").Style(s.Background(theme.Danger), s.TextColor(theme.AccentText)).OnClick(func() {
-								opts.Delete(d.OldName)
-								d.Editing = false
-							})
-						})
-					})
-				}
+				})
 			})
 		})
 	})

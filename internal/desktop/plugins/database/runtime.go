@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	database "larik/internal/desktop/plugins/database/data"
 )
@@ -220,8 +219,7 @@ func (r Runtime) LoadRows(activate bool) {
 				return
 			}
 			v.Result, v.SelectedRow, v.Status = result, -1, ""
-			v.Selection.Clear()
-			v.Grid.Cells = ui.ColumnRange{}
+			v.ClearSelection()
 			v.Source = schema + "." + table
 			d.Edits = Edits{}
 			d.InspectorField = -1
@@ -394,8 +392,7 @@ func (r Runtime) RunSQL(query, source string, run func(context.Context, string, 
 			}
 			v.Result, v.SelectedRow, v.Status = result, -1, ""
 			d.RememberQuery(profile, query)
-			v.Selection.Clear()
-			v.Grid.Cells = ui.ColumnRange{}
+			v.ClearSelection()
 			v.Source = source
 			if after != nil {
 				after()

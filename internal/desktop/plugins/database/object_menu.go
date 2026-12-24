@@ -25,10 +25,11 @@ func ObjectMenu(m *ui.Menu, object database.Table, driver string, actions Object
 		})
 	}
 	m.Separator()
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if m.Item("Copy Name").Chosen() && actions.CopyText != nil {
-		actions.CopyText(object.Name)
-	}
+	m.Item("Copy Name").OnClick(func() {
+		if actions.CopyText != nil {
+			actions.CopyText(object.Name)
+		}
+	})
 	m.Submenu("Copy Script As", func(sub *ui.Menu) {
 		if isFunction {
 			sub.Item("Function Definition").OnClick(func() {
@@ -36,10 +37,11 @@ func ObjectMenu(m *ui.Menu, object database.Table, driver string, actions Object
 			})
 			return
 		}
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		if sub.Item("SELECT statement").Chosen() && actions.CopyText != nil {
-			actions.CopyText(database.SelectStatement(driver, object.Schema, object.Name))
-		}
+		sub.Item("SELECT statement").OnClick(func() {
+			if actions.CopyText != nil {
+				actions.CopyText(database.SelectStatement(driver, object.Schema, object.Name))
+			}
+		})
 		sub.Item("Creation").OnClick(func() {
 			actions.CopyCreation()
 		})

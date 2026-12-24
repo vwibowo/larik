@@ -1,17 +1,42 @@
 package database
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
 
-// Shortcuts handles the focused Database pane's window shortcuts: ⌘R
-// refreshes the objects and ⌘S commits staged grid edits.
-func (d *State) Shortcuts(refresh, commit func()) {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
-	if c.Shortcut(ui.Cmd, ui.KeyR) && !d.SchemaLoad.Busy {
-		d.Guard(refresh)
+	"larik/internal/desktop/pane"
+)
+
+// ShortcutActions are the host's handlers for the Database pane's
+// shortcuts.
+type ShortcutActions struct {
+	Refresh, Commit func()
+}
+
+// Shortcuts registers the Database pane's window shortcuts once: ⌘R
+// refreshes the objects and ⌘S commits staged grid edits. current returns
+// the focused Database pane's state and the host's handlers, nil when no
+// Database pane has the focus; a shortcut takes its key only while it
+// applies, as rev follows.
+func Shortcuts(rev *pane.Rev, current func() (*State, ShortcutActions)) {
+	when := func(cond func(*State, ShortcutActions) bool, mods ui.Modifiers, key ui.Key, act func(*State, ShortcutActions)) {
+		ok := func() (*State, ShortcutActions, bool) {
+			d, a := current()
+			return d, a, d != nil && cond(d, a)
+		}
+		ui.Show(pane.Bool(rev, func() bool { _, _, on := ok(); return on }), func() {
+			ui.Shortcut(mods, key, func() {
+				if d, a, on := ok(); on {
+					act(d, a)
+					rev.Bump()
+				}
+			})
+		})
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyS) && d.Edits.Count() > 0 {
-		finishEdit(d)
-		commit()
-	}
+	when(func(d *State, a ShortcutActions) bool { return a.Refresh != nil && !d.SchemaLoad.Busy }, ui.Cmd, ui.KeyR,
+		func(d *State, a ShortcutActions) { d.Guard(a.Refresh) })
+	when(func(d *State, a ShortcutActions) bool { return a.Commit != nil && d.Edits.Count() > 0 }, ui.Cmd, ui.KeyS,
+		func(d *State, a ShortcutActions) {
+			finishEdit(d)
+			a.Commit()
+		})
 }

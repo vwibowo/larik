@@ -72,6 +72,7 @@ func TestFilterBarAppliesConditions(t *testing.T) {
 		t.Fatal("applied a condition without a column")
 	}
 	d.FilterDrafts[1].Column = "score"
+	d.Rev.Bump()
 	tt.Frame()
 	if err := tt.Click("Apply"); err != nil {
 		t.Fatal(err)

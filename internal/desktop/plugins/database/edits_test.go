@@ -246,6 +246,7 @@ func TestGridEditingFlow(t *testing.T) {
 	}
 	// Changing the page with staged edits asks first.
 	d.Results[DataResult].Result.NextOffset = 2
+	d.Rev.Bump()
 	tt.Frame()
 	if err := tt.Click("Next"); err != nil {
 		t.Fatal(err)

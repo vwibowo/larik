@@ -2,11 +2,13 @@ package database
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"larik/internal/desktop/pane"
 	database "larik/internal/desktop/plugins/database/data"
 )
 
@@ -54,6 +56,10 @@ func (l *Load) Abandon() {
 // State is the database pane's persistent UI state. Connection credentials
 // remain in the host's profile store, never in a pane snapshot.
 type State struct {
+	// Rev follows the host's plain state, this State's included: the
+	// host sets it as it makes or restores the pane, and bumps it as the
+	// state changes.
+	Rev                                           *pane.Rev
 	Ctx                                           context.Context
 	Cancel                                        context.CancelFunc
 	SchemaLoad, RowsLoad, QueryLoad, FunctionLoad Load
@@ -124,8 +130,6 @@ type State struct {
 
 func (*State) Kind() string { return "database" }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// TODO(mygo 1.0): ui.Selection is gone: a multiple selection is a *ui.Set[K] (ui.NewSet[K]()) given to the collection's .SelectMany, one row a *ui.Signal[K] given to .Select
 type ResultView struct {
 	Result      database.Result
 	SelectedRow int
@@ -136,11 +140,66 @@ type ResultView struct {
 	Notice string
 	Source string
 	// Query and Limit repeat a read-only query with more rows.
-	Query     string
-	Limit     int
-	Grid      ui.ListState
-	Selection ui.Selection[int]
+	Query string
+	Limit int
+	// Selection is the rows chosen, by index; Cells the block of columns
+	// chosen across them and the cell cursor's column; Layout the order
+	// and widths of the columns the user arranged.
+	Selection *ui.Set[int]
+	Cells     *ui.Signal[ui.ColumnRange]
+	Layout    *ui.Signal[ui.TableLayout]
 	FocusGrid bool
+	// selectedColumns are the IDs of the columns chosen in the grid
+	// showing the result; nil while none does.
+	selectedColumns func() []string
+}
+
+// SelectedColumns are the IDs of the grid's columns chosen.
+func (v *ResultView) SelectedColumns() []string {
+	if v.selectedColumns == nil {
+		return nil
+	}
+	return v.selectedColumns()
+}
+
+// ready makes the view's signals, for a ResultView made other than by
+// NewState.
+func (v *ResultView) ready() *ResultView {
+	if v.Selection == nil {
+		v.Selection = ui.NewSet[int]()
+	}
+	if v.Cells == nil {
+		v.Cells = ui.NewSignal(ui.ColumnRange{})
+	}
+	if v.Layout == nil {
+		v.Layout = ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal)
+	}
+	return v
+}
+
+// ClearSelection forgets the rows and cells chosen.
+func (v *ResultView) ClearSelection() {
+	v.ready()
+	v.Selection.Clear()
+	v.Cells.Set(ui.ColumnRange{})
+}
+
+// ColumnWidths are the widths the columns were given, by ID.
+func (v *ResultView) ColumnWidths() map[string]float32 {
+	v.ready()
+	widths := maps.Clone(v.Layout.Peek().Widths)
+	if widths == nil {
+		widths = map[string]float32{}
+	}
+	return widths
+}
+
+// SetColumnWidths gives the columns widths, by ID.
+func (v *ResultView) SetColumnWidths(widths map[string]float32) {
+	v.ready()
+	l := v.Layout.Peek()
+	l.Widths = widths
+	v.Layout.Set(l)
 }
 
 func NewState() *State {
@@ -150,10 +209,12 @@ func NewState() *State {
 		BrowserWidth: 26, InspectorWidth: 76, EditorHeight: 180,
 		EditorCollapsed: true, History: map[string][]string{},
 		PageSize: database.DefaultRows, ShowBrowser: true, Region: ResultsRegion,
-		InspectorField: -1,
+		InspectorField: -1, Rev: pane.NewRev(),
 	}
 	for i := range d.Results {
-		d.Results[i].SelectedRow = -1
+		v := &d.Results[i]
+		v.SelectedRow = -1
+		v.ready()
 	}
 	return d
 }
