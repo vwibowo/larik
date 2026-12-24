@@ -10,7 +10,7 @@ import (
 
 type TreeViewOptions struct {
 	State                              *State
-	RootLabel, RefreshShortcut         string
+	RefreshShortcut                    string
 	FolderIcon, ReloadIcon, FilterIcon *ui.SVG
 	Bulk, CanBrowse                    bool
 	Menu                               func(*ui.Menu, string, bool, bool)
@@ -42,19 +42,18 @@ func TreeView(c *ui.Context, theme *ui.Theme, v TreeViewOptions) {
 		}
 	}
 	ui.Column(c).Fill().MinWidth(0).Children(func() {
-		ui.Row(c).Height(40).Gap(6).Padding(0, 8, 0, 12).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
-			ui.Icon(c, v.FolderIcon).FontSize(14).TextColor(theme.Accent)
-			rootLabel := ui.Text(c, v.RootLabel).FontSize(12).Bold().SingleLine().Grow(1).Shrink(1).Tooltip(f.Root).Label("Explorer folder " + filepath.Base(f.Root))
-			rootLabel.ContextMenu(func(m *ui.Menu) { v.Menu(m, f.Root, true, true) })
-			if v.Bulk {
-				v.DropTarget(rootLabel, f.Root, 0.2)
-			}
-			if v.CanBrowse {
-				v.SmallButton("browse-files-root", v.FolderIcon, "Browse folder", v.BrowseRoot)
+		ui.Row(c).Gap(3).Padding(6, 6, 6, 9).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
+			field := ui.SearchField(c.Key("file-search"), &f.Query).Placeholder("Find files").Label("Search files and folders").Grow(1).MinWidth(0).
+				OnChange(func() { f.FocusTreePending = false; v.Search() }).
+				OnShortcut(0, ui.KeyEscape, func() { f.Query = ""; v.Search() })
+			searchField = field
+			if f.FocusSearch {
+				field.Focus()
+				f.FocusSearch = false
 			}
 			v.IconButton("refresh-files", v.ReloadIcon, "Refresh files ("+v.RefreshShortcut+")", false, func() { v.Refresh() })
-			ui.Box(c.Key("file-visibility")).Padding(6).Radius(6).Label("File visibility").Tooltip("File visibility").Children(func() {
-				ui.Icon(c, v.FilterIcon).FontSize(15).TextColor(theme.Text.Alpha(0.75))
+			ui.Box(c.Key("file-visibility")).Size(28, 28).Center().Radius(6).Focusable().Label("File visibility").Tooltip("File visibility").Children(func() {
+				ui.Icon(c, v.FilterIcon).Size(15, 15).TextColor(theme.Text.Alpha(0.75))
 			}).Menu(func(m *ui.Menu) {
 				if m.Item("Show hidden files").Checked(f.ShowHidden).Chosen() {
 					f.ShowHidden = !f.ShowHidden
@@ -65,15 +64,8 @@ func TreeView(c *ui.Context, theme *ui.Theme, v TreeViewOptions) {
 					v.Refresh()
 				}
 			})
-		})
-		ui.Row(c).Padding(7, 9).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
-			field := ui.SearchField(c.Key("file-search"), &f.Query).Placeholder("Find files").Label("Search files and folders").Grow(1).MinWidth(0).
-				OnChange(func() { f.FocusTreePending = false; v.Search() }).
-				OnShortcut(0, ui.KeyEscape, func() { f.Query = ""; v.Search() })
-			searchField = field
-			if f.FocusSearch {
-				field.Focus()
-				f.FocusSearch = false
+			if v.CanBrowse {
+				v.SmallButton("browse-files-root", v.FolderIcon, "Choose folder ("+f.Root+")", v.BrowseRoot)
 			}
 		})
 		if f.HasQuery() {
@@ -91,6 +83,7 @@ func TreeView(c *ui.Context, theme *ui.Theme, v TreeViewOptions) {
 			ui.Text(c, status).FontSize(11).TextColor(theme.TextMuted).Padding(7, 12)
 		}
 		scroll := ui.Scroll(c.Key("files-scroll")).Grow(1).Label("Files tree area " + filepath.Base(f.Root))
+		scroll.ContextMenu(func(m *ui.Menu) { v.Menu(m, f.Root, true, true) })
 		if v.Bulk {
 			v.DropTarget(scroll, f.Root, 0.12)
 		}

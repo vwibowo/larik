@@ -7,6 +7,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
+
 	"larik/internal/desktop/pane"
 )
 
@@ -17,9 +19,18 @@ type PreviewViewOptions struct {
 	WrapIcon     *ui.SVG
 	ExternalIcon *ui.SVG
 	FolderIcon   *ui.SVG
+	EditIcon     *ui.SVG
+	SaveIcon     *ui.SVG
+	SourceIcon   *ui.SVG
+	RenderIcon   *ui.SVG
 	IconButton   func(string, *ui.SVG, string, bool, func())
 	OpenPath     func(string)
 	ShowFile     func(string)
+	// ToggleEdit enters edit mode, or leaves it after asking about
+	// unsaved changes; Save writes the edits.
+	ToggleEdit, Save func()
+	// OpenLink follows a link in a Markdown preview.
+	OpenLink func(string)
 }
 
 func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
@@ -34,7 +45,12 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 				name = filepath.Base(f.Selected)
 			}
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Text(c, name).FontSize(13).Bold().SingleLine().Shrink(1).MinWidth(0).Tooltip(f.Selected)
+				ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					ui.Text(c, name).FontSize(13).Bold().SingleLine().Shrink(1).MinWidth(0).Tooltip(f.Selected)
+					if f.Dirty() {
+						ui.Box(c).Size(7, 7).Radius(4).Background(theme.Text.Alpha(0.7)).Label("Unsaved changes").Tooltip("Unsaved changes")
+					}
+				})
 				if f.Selected != "" {
 					parent, _ := filepath.Rel(f.Root, filepath.Dir(f.Selected))
 					if parent == "." {
@@ -44,11 +60,34 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 					if f.Preview.Path != "" && !f.Preview.Loading {
 						meta += " · " + SizeLabel(f.Preview.Size)
 					}
+					switch {
+					case f.Preview.Saving:
+						meta += " · Saving…"
+					case f.Preview.Editing:
+						meta += " · Editing"
+					}
 					ui.Text(c, meta).FontSize(10).TextColor(theme.TextMuted).SingleLine().Shrink(1).MinWidth(0).Tooltip(meta)
 				}
 			})
 			if f.Preview.Path != "" {
-				if f.Preview.Code != nil {
+				if f.Dirty() && v.Save != nil {
+					v.IconButton("save-file", v.SaveIcon, "Save ("+ShortcutLabel("S")+")", false, v.Save)
+				}
+				if f.CanEdit() && v.ToggleEdit != nil {
+					tip := "Edit (" + ShortcutLabel("E") + ")"
+					if f.Preview.Editing {
+						tip = "Done editing (" + ShortcutLabel("E") + ")"
+					}
+					v.IconButton("edit-file", v.EditIcon, tip, f.Preview.Editing, v.ToggleEdit)
+				}
+				if f.Preview.Markdown && f.Preview.Code != nil && !f.Preview.Editing {
+					graphic, tip := v.SourceIcon, "Show source"
+					if f.MarkdownSource {
+						graphic, tip = v.RenderIcon, "Show rendered"
+					}
+					v.IconButton("markdown-source", graphic, tip, false, func() { f.MarkdownSource = !f.MarkdownSource })
+				}
+				if f.Preview.Code != nil && !f.ShowsRendered() {
 					v.IconButton("wrap-lines", v.WrapIcon, "Wrap lines", f.Wrap, func() {
 						f.Wrap = !f.Wrap
 						f.Preview.Code.SoftWrap = f.Wrap
@@ -89,6 +128,8 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 			})
 		case p.Loading:
 			ui.Text(c, "Loading preview…").FontSize(12).TextColor(theme.TextMuted).Margin(ui.Auto)
+		case p.Code != nil && f.ShowsRendered():
+			markdownPreview(c, theme, f, v)
 		case p.Code != nil:
 			codeTheme := editor.DefaultTheme(theme)
 			if v.Opacity < 1 {
@@ -96,11 +137,55 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 			}
 			p.Code.Theme = codeTheme
 			pane.SolidEditorPopups(p.Code, theme)
-			editor.View(c.Key("code-preview"), p.Code).Grow(1).MinWidth(0).MinHeight(0)
+			view := editor.View(c.Key("code-preview"), p.Code).Grow(1).MinWidth(0).MinHeight(0)
+			if p.focusEditor {
+				view.Focus()
+				f.Preview.focusEditor = false
+			}
 		default:
 			ui.Text(c, "This file cannot be previewed.").FontSize(12).TextColor(theme.TextMuted).Margin(ui.Auto)
 		}
 	})
+}
+
+// markdownPreview renders the previewed Markdown, the buffer's text so
+// edits show once saved or not, in a readable column.
+func markdownPreview(c *ui.Context, theme *ui.Theme, f *State, v PreviewViewOptions) {
+	p := &f.Preview
+	if p.MD == nil {
+		root, file := f.Root, p.Path
+		p.MD = &markdown.Options{LoadImage: RootImages(root, file)}
+		p.MD.OnLink = func(dest string) {
+			if kind, anchor := ResolveLink(root, file, dest); kind == LinkAnchor && f.Preview.MD != nil {
+				f.Preview.MD.Anchor = anchor
+				f.Preview.MD.AnchorVersion++
+				return
+			}
+			if v.OpenLink != nil {
+				v.OpenLink(dest)
+			}
+		}
+	}
+	if version := p.Code.Buffer.Version(); p.mdText == "" || version != p.mdVersion {
+		p.mdText, p.mdVersion = p.Code.Buffer.String(), version
+	}
+	ui.Scroll(c.Key("markdown-preview")).Grow(1).MinWidth(0).MinHeight(0).Label("Markdown preview " + filepath.Base(p.Path)).Children(func() {
+		ui.Column(c).Padding(18, 24, 28, 24).WidthPercent(100).MaxWidth(780).AlignSelf(ui.Center).Children(func() {
+			if p.mdText == "" {
+				ui.Text(c, "This Markdown file is empty.").FontSize(12).TextColor(theme.TextMuted)
+				return
+			}
+			markdown.View(c.Key("markdown-"+p.Path), p.mdText, p.MD)
+		})
+	})
+}
+
+// ShortcutLabel names the Command or Control shortcut of key.
+func ShortcutLabel(key string) string {
+	if runtime.GOOS == "darwin" {
+		return "⌘" + key
+	}
+	return "Ctrl+" + key
 }
 
 func SizeLabel(size int64) string {

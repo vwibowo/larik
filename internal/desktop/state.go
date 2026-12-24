@@ -192,7 +192,7 @@ type App struct {
 	// work go through.
 	quitConfirmed bool
 	// editsDiscardOK records that the user chose to discard staged
-	// Database edits for the quit or window close under way.
+	// Database or Files edits for the quit or window close under way.
 	editsDiscardOK bool
 	// composerInput and composerMention are the Task Board's task line and
 	// the mention typed in it, as built this frame.

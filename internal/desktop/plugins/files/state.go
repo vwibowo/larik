@@ -3,10 +3,12 @@ package files
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
 // State owns the navigation, search, and preview of one Files pane.
@@ -18,6 +20,7 @@ type State struct {
 	ShowHidden             bool
 	ShowIgnored            bool
 	Wrap                   bool
+	MarkdownSource         bool
 	FocusSearch            bool
 	FocusTreePending       bool
 	TreeW                  float32
@@ -63,7 +66,17 @@ type Preview struct {
 	Web              *mygo.WebView
 	WebOff           []func()
 	Size             int64
+	ModTime          time.Time
 	Loading          bool
+	// Markdown files render through MD unless State.MarkdownSource or
+	// editing shows their source.
+	Markdown bool
+	MD       *markdown.Options
+	// Editing makes Code writable; Saving is set while a save runs.
+	Editing, Saving bool
+	focusEditor     bool
+	mdText          string
+	mdVersion       uint64
 }
 
 func NewState(root string) *State {

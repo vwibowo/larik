@@ -2,11 +2,22 @@ package files
 
 import "github.com/egoist/mygo/ui"
 
-func (f *State) Shortcuts(c *ui.Context, refresh func()) {
-	if c.Shortcut(ui.Cmd, ui.KeyR) {
-		refresh()
+// ShortcutActions are the host's handlers for the Files pane's shortcuts.
+type ShortcutActions struct {
+	Refresh, ToggleEdit, Save func()
+}
+
+func (f *State) Shortcuts(c *ui.Context, actions ShortcutActions) {
+	if c.Shortcut(ui.Cmd, ui.KeyR) && actions.Refresh != nil {
+		actions.Refresh()
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyF) {
 		f.FocusSearch = true
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyE) && actions.ToggleEdit != nil && (f.CanEdit() || f.Preview.Editing) {
+		actions.ToggleEdit()
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyS) && actions.Save != nil && f.Dirty() {
+		actions.Save()
 	}
 }

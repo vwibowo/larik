@@ -86,7 +86,7 @@ func Run() error {
 		if !a.confirmQuit(e) {
 			return
 		}
-		if !e.SessionEnding && !a.quitting && !a.guardDatabaseEdits("Discard and Quit", e.PreventDefault, mygo.App.Quit) {
+		if !e.SessionEnding && !a.quitting && !a.guardUnsavedEdits("Discard and Quit", e.PreventDefault, mygo.App.Quit) {
 			return
 		}
 		a.saveNow()
@@ -179,7 +179,7 @@ func (a *App) open() {
 	a.debugHook()
 	win.OnClose(func(e *mygo.CloseEvent) {
 		if !a.quitting {
-			a.guardDatabaseEdits("Discard and Close", e.PreventDefault, func() { win.Close() })
+			a.guardUnsavedEdits("Discard and Close", e.PreventDefault, func() { win.Close() })
 		}
 	})
 	win.OnClosed(func() {

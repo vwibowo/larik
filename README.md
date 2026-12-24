@@ -603,8 +603,14 @@ for controlled local measurements and their limitations.
 
 Files panes explore the focused session's folder beside your work. Choose **Files** from the new-tab chooser (`f` or
 `5`) or **New Files Tab** from the File menu. The explorer searches file and folder names and can reveal hidden and
-ignored files; text opens in a read-only code preview, images in a fitted preview. Right-click an item to open or reveal
-it, copy its path, rename, duplicate, or move it to the system Trash.
+ignored files; text opens in a read-only code preview, images in a fitted preview. Markdown files render as formatted
+documents; the code button shows their source. Links to web pages open in your browser, and relative links select the
+file they name inside the pane's folder. Press **Edit** (`⌘E`, `Ctrl+E` on Linux) to edit a text file in place and
+`⌘S` to save it. Saving replaces the file atomically and keeps its permissions and line endings. If another program
+changed the file since it opened, Desktop asks whether to overwrite it or reload it. Desktop also asks before you
+select another file, choose another folder, close the pane, or quit with unsaved edits. Right-click an item, or the
+empty part of the tree for the folder itself, to open or reveal it, copy its path, rename, duplicate, or move it to the
+system Trash.
 
 The Database pane shows saved connections, schemas, a SQL editor, and paged results you can edit in place. Edits are
 staged and written in one transaction when you commit; a connection marked **Read-only connection** blocks changes.

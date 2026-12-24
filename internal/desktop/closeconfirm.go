@@ -103,7 +103,7 @@ func (a *App) confirmClose(what string, panes []*Pane, close func()) {
 	if a.confirming {
 		return
 	}
-	a.confirmDatabaseEdits(panes, func() { a.confirmPrograms(what, panes, close) })
+	a.confirmUnsavedEdits(panes, func() { a.confirmPrograms(what, panes, close) })
 }
 
 // unsavedDatabaseEdits counts the staged, uncommitted grid changes in panes.
@@ -117,25 +117,50 @@ func unsavedDatabaseEdits(panes []*Pane) int {
 	return n
 }
 
-// confirmDatabaseEdits asks before closing Database panes with staged
-// changes, whatever the "Don't ask again" setting for programs says,
-// since the changes cannot be brought back.
-func (a *App) confirmDatabaseEdits(panes []*Pane, then func()) {
-	a.askDatabaseEdits(panes, "Discard", then, nil)
+// unsavedEditsQuestion describes the database changes and file edits in
+// panes that closing them would lose, or reports false when there are none.
+func unsavedEditsQuestion(panes []*Pane, button string) (closeQuestion, bool) {
+	n, files := unsavedDatabaseEdits(panes), unsavedFileEdits(panes)
+	if n == 0 && len(files) == 0 {
+		return closeQuestion{}, false
+	}
+	var parts []string
+	switch n {
+	case 0:
+	case 1:
+		parts = append(parts, "1 change in the Database pane was not committed and will be lost.")
+	default:
+		parts = append(parts, fmt.Sprintf("%d changes in the Database pane were not committed and will be lost.", n))
+	}
+	if len(files) > 0 {
+		parts = append(parts, "Unsaved edits to "+listNames(files)+" will be lost.")
+	}
+	message := "Discard uncommitted database changes?"
+	switch {
+	case n > 0 && len(files) > 0:
+		message = "Discard unsaved changes?"
+	case len(files) > 0:
+		message = "Discard unsaved file edits?"
+	}
+	return closeQuestion{message: message, detail: strings.Join(parts, " "), button: button, noDontAsk: true}, true
 }
 
-func (a *App) askDatabaseEdits(panes []*Pane, button string, then, cancel func()) {
-	n := unsavedDatabaseEdits(panes)
-	if n == 0 {
+// confirmUnsavedEdits asks before closing Database panes with staged
+// changes or Files panes with unsaved edits, whatever the "Don't ask
+// again" setting for programs says, since the changes cannot be brought
+// back.
+func (a *App) confirmUnsavedEdits(panes []*Pane, then func()) {
+	a.askUnsavedEdits(panes, "Discard", then, nil)
+}
+
+func (a *App) askUnsavedEdits(panes []*Pane, button string, then, cancel func()) {
+	q, ok := unsavedEditsQuestion(panes, button)
+	if !ok {
 		then()
 		return
 	}
-	detail := fmt.Sprintf("%d changes in the Database pane were not committed and will be lost.", n)
-	if n == 1 {
-		detail = "1 change in the Database pane was not committed and will be lost."
-	}
 	a.confirming = true
-	askClose(a, closeQuestion{message: "Discard uncommitted database changes?", detail: detail, button: button, noDontAsk: true}, func(ok, _ bool) {
+	askClose(a, q, func(ok, _ bool) {
 		a.confirming = false
 		if ok {
 			then()
@@ -155,19 +180,20 @@ func (a *App) allPanes() []*Pane {
 	return out
 }
 
-// guardDatabaseEdits reports whether quitting or closing the window may
-// go ahead. With staged Database edits it calls prevent, asks, and on
-// "Discard" runs proceed again with the question answered.
-func (a *App) guardDatabaseEdits(button string, prevent, proceed func()) bool {
+// guardUnsavedEdits reports whether quitting or closing the window may
+// go ahead. With staged Database edits or unsaved file edits it calls
+// prevent, asks, and on "Discard" runs proceed again with the question
+// answered.
+func (a *App) guardUnsavedEdits(button string, prevent, proceed func()) bool {
 	if a.editsDiscardOK || a.confirming {
 		return true
 	}
 	panes := a.allPanes()
-	if unsavedDatabaseEdits(panes) == 0 {
+	if _, ok := unsavedEditsQuestion(panes, button); !ok {
 		return true
 	}
 	prevent()
-	a.askDatabaseEdits(panes, button, func() {
+	a.askUnsavedEdits(panes, button, func() {
 		a.editsDiscardOK = true
 		proceed()
 	}, func() { a.quitConfirmed = false })

@@ -108,14 +108,14 @@ func TestUncommittedDatabaseEditsAskBeforeClosingAndQuitting(t *testing.T) {
 
 	// Quitting asks once; "Discard and Quit" quits again with the answer kept.
 	prevented, proceeded := 0, 0
-	if a.guardDatabaseEdits("Discard and Quit", func() { prevented++ }, func() { proceeded++ }) || prevented != 1 || proceeded != 0 {
+	if a.guardUnsavedEdits("Discard and Quit", func() { prevented++ }, func() { proceeded++ }) || prevented != 1 || proceeded != 0 {
 		t.Fatalf("cancelled quit went ahead: prevented %d proceeded %d", prevented, proceeded)
 	}
 	stubAskClose(t, true, false)
-	if a.guardDatabaseEdits("Discard and Quit", func() { prevented++ }, func() { proceeded++ }) || proceeded != 1 || !a.editsDiscardOK {
+	if a.guardUnsavedEdits("Discard and Quit", func() { prevented++ }, func() { proceeded++ }) || proceeded != 1 || !a.editsDiscardOK {
 		t.Fatalf("discard: proceeded %d ok %v", proceeded, a.editsDiscardOK)
 	}
-	if !a.guardDatabaseEdits("Discard and Close", func() { prevented++ }, func() {}) {
+	if !a.guardUnsavedEdits("Discard and Close", func() { prevented++ }, func() {}) {
 		t.Fatal("window close asked again after the quit was confirmed")
 	}
 }

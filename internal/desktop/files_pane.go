@@ -149,7 +149,35 @@ func (a *App) searchFiles(p *Pane) {
 	})
 }
 
+// selectFile previews path, first asking what to do with unsaved edits
+// to another file. Selecting the file being edited again keeps its edits.
 func (a *App) selectFile(p *Pane, path string, dir bool) {
+	f := p.filesState()
+	if f == nil || path != "" && !filesPathInside(f.Root, path) {
+		return
+	}
+	if f.Preview.Editing && path != "" && path == f.Preview.Path {
+		f.Selected = path
+		if f.Narrow {
+			f.PreviewOnly = true
+		}
+		a.changed()
+		return
+	}
+	if f.Dirty() {
+		a.guardFilesEdits(p, func() { a.loadFile(p, path, dir, false) }, func() {
+			if cur := p.filesState(); cur != nil {
+				cur.Picked, cur.Anchor = nil, cur.Selected
+			}
+		})
+		return
+	}
+	a.loadFile(p, path, dir, false)
+}
+
+// loadFile reads path into the preview, in edit mode when edit is set and
+// the file is text.
+func (a *App) loadFile(p *Pane, path string, dir, edit bool) {
 	f := p.filesState()
 	if f == nil || path != "" && !filesPathInside(f.Root, path) {
 		return
@@ -212,6 +240,9 @@ func (a *App) selectFile(p *Pane, path string, dir bool) {
 					NoActiveLine: true, NoScrollPastEnd: true, Label: "Preview " + filepath.Base(path)}
 			}
 			f.Preview = preview
+			if edit {
+				f.SetEditing(true)
+			}
 			a.changed()
 		})
 	})
@@ -223,10 +254,21 @@ func (a *App) refreshFiles(p *Pane) {
 		return
 	}
 	saved := p.filesSnapshot()
+	// Unsaved edits survive a refresh; a file open for editing without
+	// changes reloads, still in edit mode.
+	var keep *filespane.Preview
+	editing := f.Preview.Editing && f.Preview.Path == saved.Selected
+	if editing && f.Dirty() {
+		carried := f.Preview
+		carried.MD = nil
+		keep = &carried
+		f.Preview = filespane.Preview{}
+	}
 	f.Close()
 	p.instance = filespane.NewState(f.Root)
 	next := p.filesState()
 	next.Query, next.ShowHidden, next.ShowIgnored, next.Wrap, next.TreeW = saved.Query, saved.ShowHidden, saved.ShowIgnored, saved.Wrap, saved.TreeWidth
+	next.MarkdownSource = saved.MarkdownSource
 	next.Anchor = f.Anchor
 	for _, path := range f.Picked {
 		if filespane.WithinRoot(next.Root, path) {
@@ -242,9 +284,11 @@ func (a *App) refreshFiles(p *Pane) {
 	if next.HasQuery() {
 		a.searchFiles(p)
 	}
-	if saved.Selected != "" && filesPathInside(next.Root, saved.Selected) {
+	if keep != nil {
+		next.Selected, next.Preview = saved.Selected, *keep
+	} else if saved.Selected != "" && filesPathInside(next.Root, saved.Selected) {
 		if info, err := os.Stat(saved.Selected); err == nil {
-			a.selectFile(p, saved.Selected, info.IsDir())
+			a.loadFile(p, saved.Selected, info.IsDir(), editing && !info.IsDir())
 		}
 	}
 	a.changed()
@@ -252,6 +296,13 @@ func (a *App) refreshFiles(p *Pane) {
 
 func (a *App) chooseFilesRoot(p *Pane) {
 	if a.win == nil || p.filesState() == nil {
+		return
+	}
+	a.guardFilesEdits(p, func() { a.openFilesRootDialog(p) }, nil)
+}
+
+func (a *App) openFilesRootDialog(p *Pane) {
+	if a.win == nil || p.closed || p.filesState() == nil {
 		return
 	}
 	win, old := a.win, p.filesState()
@@ -269,6 +320,7 @@ func (a *App) chooseFilesRoot(p *Pane) {
 					old.Close()
 					p.instance = filespane.NewState(filepath.Clean(paths[0]))
 					p.filesState().ShowHidden, p.filesState().ShowIgnored, p.filesState().Wrap, p.filesState().TreeW = settings.ShowHidden, settings.ShowIgnored, settings.Wrap, settings.TreeWidth
+					p.filesState().MarkdownSource = settings.MarkdownSource
 					p.startDir, p.info.Dir = p.filesState().Root, p.filesState().Root
 					a.changed()
 				}
@@ -281,6 +333,11 @@ var (
 	filesBackIcon     = databaseSVG(`<path d="m15 18-6-6 6-6"/>`)
 	filesWrapIcon     = databaseSVG(`<path d="M4 6h12a4 4 0 0 1 0 8H7m3-3-3 3 3 3M4 19h6"/>`)
 	filesExternalIcon = databaseSVG(`<path d="M14 3h7v7m0-7-9 9"/><path d="M20 13v7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7"/>`)
+	filesEditIcon     = databaseSVG(`<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>`)
+	filesSaveIcon     = databaseSVG(`<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>`)
+	filesSourceIcon   = databaseSVG(`<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>`)
+	filesEyeIcon      = databaseSVG(`<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>`)
+	filesRenderIcon   = databaseSVG(`<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>`)
 )
 
 func (a *App) filesButton(c *ui.Context, key string, graphic *ui.SVG, tip string, on bool, fn func()) {
@@ -326,8 +383,8 @@ func (a *App) filesView(c *ui.Context, p *Pane, opacity float32) {
 	filespane.PaneView(c, filespane.PaneViewOptions{
 		State: f, Focus: wantFocus, OnFocusHandled: func() { a.focusReq = nil },
 		Tree: filespane.TreeViewOptions{
-			RootLabel: shortDir(f.Root), RefreshShortcut: "⌘R", OnTreeFocus: func() { a.focusReq = nil },
-			FolderIcon: icon("folder-open"), ReloadIcon: icon("rotate-ccw"), FilterIcon: icon("search"),
+			RefreshShortcut: "⌘R", OnTreeFocus: func() { a.focusReq = nil },
+			FolderIcon: icon("folder-open"), ReloadIcon: icon("rotate-ccw"), FilterIcon: filesEyeIcon,
 			CanBrowse: a.win != nil, Bulk: true,
 			Menu: func(m *ui.Menu, path string, dir, root bool) { a.filesMenu(m, p, path, dir, root) },
 			DropTarget: func(item ui.Element, path string, opacity float32) {
@@ -350,6 +407,10 @@ func (a *App) filesView(c *ui.Context, p *Pane, opacity float32) {
 		Preview: filespane.PreviewViewOptions{
 			Opacity: opacity, BackIcon: filesBackIcon, WrapIcon: filesWrapIcon,
 			ExternalIcon: filesExternalIcon, FolderIcon: icon("folder-open"),
+			EditIcon: filesEditIcon, SaveIcon: filesSaveIcon, SourceIcon: filesSourceIcon, RenderIcon: filesRenderIcon,
+			ToggleEdit: func() { a.toggleFilesEdit(p) },
+			Save:       func() { a.saveFilesEdits(p, false, nil) },
+			OpenLink:   func(dest string) { a.openFilesLink(p, dest) },
 			IconButton: func(key string, graphic *ui.SVG, tip string, on bool, fn func()) {
 				a.filesButton(c, key, graphic, tip, on, fn)
 			},
@@ -365,5 +426,9 @@ func (a *App) filesShortcuts(c *ui.Context) {
 		return
 	}
 	p := t.Focus
-	p.filesState().Shortcuts(c, func() { a.refreshFiles(p) })
+	p.filesState().Shortcuts(c, filespane.ShortcutActions{
+		Refresh:    func() { a.refreshFiles(p) },
+		ToggleEdit: func() { a.toggleFilesEdit(p) },
+		Save:       func() { a.saveFilesEdits(p, false, nil) },
+	})
 }

@@ -13,18 +13,20 @@ func (f *State) Save() json.RawMessage {
 
 // Saved contains Files navigation preferences, never file contents.
 type Saved struct {
-	Root        string  `json:"root,omitempty"`
-	Selected    string  `json:"selected,omitempty"`
-	Query       string  `json:"query,omitempty"`
-	ShowHidden  bool    `json:"show_hidden,omitempty"`
-	ShowIgnored bool    `json:"show_ignored,omitempty"`
-	Wrap        bool    `json:"wrap,omitempty"`
-	TreeWidth   float32 `json:"tree_width,omitempty"`
+	Root        string `json:"root,omitempty"`
+	Selected    string `json:"selected,omitempty"`
+	Query       string `json:"query,omitempty"`
+	ShowHidden  bool   `json:"show_hidden,omitempty"`
+	ShowIgnored bool   `json:"show_ignored,omitempty"`
+	Wrap        bool   `json:"wrap,omitempty"`
+	// MarkdownSource shows Markdown files as text rather than rendered.
+	MarkdownSource bool    `json:"markdown_source,omitempty"`
+	TreeWidth      float32 `json:"tree_width,omitempty"`
 }
 
 func (f *State) Snapshot() *Saved {
 	return &Saved{Root: f.Root, Selected: f.Selected, Query: f.Query, ShowHidden: f.ShowHidden,
-		ShowIgnored: f.ShowIgnored, Wrap: f.Wrap, TreeWidth: f.TreeW}
+		ShowIgnored: f.ShowIgnored, Wrap: f.Wrap, MarkdownSource: f.MarkdownSource, TreeWidth: f.TreeW}
 }
 
 type Defaults struct {
@@ -44,6 +46,7 @@ func NewRestoredState(dir string, saved *Saved, defaults Defaults) *State {
 	f.ShowHidden, f.ShowIgnored, f.Wrap = defaults.ShowHidden, defaults.ShowIgnored, defaults.Wrap
 	if saved != nil {
 		f.Query, f.ShowHidden, f.ShowIgnored, f.Wrap = saved.Query, saved.ShowHidden, saved.ShowIgnored, saved.Wrap
+		f.MarkdownSource = saved.MarkdownSource
 		if saved.TreeWidth >= 120 && saved.TreeWidth <= 800 {
 			f.TreeW = saved.TreeWidth
 		}

@@ -159,7 +159,7 @@ func ReadPreview(path string) Preview {
 		r.Note = fmt.Sprintf("Can't read this file: %v", err)
 		return r
 	}
-	r.Size = info.Size()
+	r.Size, r.ModTime = info.Size(), info.ModTime()
 	if !info.Mode().IsRegular() {
 		r.Note = "This item cannot be previewed."
 		return r
@@ -205,9 +205,7 @@ func ReadPreview(path string) Preview {
 		return r
 	}
 	r.Text = string(data)
-	if r.Text == "" {
-		r.Note = "This file is empty."
-	}
+	r.Markdown = IsMarkdown(path)
 	return r
 }
 
