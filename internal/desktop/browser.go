@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+
 	browserplugin "larik/internal/desktop/plugins/browser"
 	"larik/internal/desktop/rex"
 )
@@ -185,6 +185,7 @@ func (a *App) bindBrowserView(p *Pane, tab *browserTab, v *mygo.WebView) {
 			e.Path = path
 		} else if err != nil {
 			tab.DownloadText = "Download folder unavailable; using Downloads"
+			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 			a.win.Invalidate()
 		}
 	})
@@ -277,6 +278,7 @@ func (a *App) closeBrowserTab(p *Pane, tab *browserTab) {
 	a.focusReq = p
 	a.changed()
 	if a.win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	}
 }
@@ -289,6 +291,7 @@ func (a *App) selectBrowserTab(p *Pane, i int) {
 	a.focusReq = p
 	a.changed()
 	if a.win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	}
 }
@@ -301,6 +304,7 @@ func (a *App) openBrowserTab(p *Pane) {
 	tab.AddrFocus = true
 	a.changed()
 	if a.win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	}
 }
@@ -385,6 +389,7 @@ func (a *App) configureBrowserPage(p *Pane, tab *browserTab, page *mygo.Page) {
 			}
 		})
 		if a.win != nil {
+			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 			a.win.Invalidate()
 		}
 	})
@@ -448,6 +453,7 @@ func (a *App) openBrowserLink(p *Pane, from *browserTab, u string) {
 		_ = from.View.Page().LoadURL(a.pageURL(u))
 	}
 	if a.win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	}
 }
@@ -460,8 +466,8 @@ func permissionNames(ps []mygo.Permission) []string {
 	return names
 }
 
-func (a *App) browserView(c *ui.Context, k *colors, t *Tab, p *Pane) {
-	browserplugin.View(c, browserplugin.ViewOptions{
+func (a *App) browserView(k *colors, t *Tab, p *Pane) {
+	browserplugin.View(browserplugin.ViewOptions{
 		State:       p.browserState(),
 		Colors:      browserplugin.ViewColors{Hover: k.hover, Attention: k.attention, TextFaint: k.textFaint, TextMuted: k.textMuted, Text: k.text, TabActive: k.tabActive},
 		ShouldFocus: func() bool { return a.focusReq == p && a.tab() == t },
@@ -474,7 +480,7 @@ func (a *App) browserView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 		SelectTab:   func(i int) { a.selectBrowserTab(p, i) },
 		CloseTab:    func(tab *browserTab) { a.closeBrowserTab(p, tab) },
 		NewTab:      func() { a.openBrowserTab(p) },
-		Later:       func(fn func()) { a.later(c, fn) },
+		Later:       func(fn func()) { a.later(fn) },
 		ShownURL:    a.shownURL,
 	})
 }
@@ -501,12 +507,12 @@ func (a *App) focusedBrowser() *Pane {
 	return nil
 }
 
-func (a *App) browserShortcuts(c *ui.Context) {
+func (a *App) browserShortcuts() {
 	p := a.focusedBrowser()
 	if p == nil {
 		return
 	}
-	p.browserState().Shortcuts(c, browserplugin.ShortcutOptions{
+	p.browserState().Shortcuts(browserplugin.ShortcutOptions{
 		ReloadIgnoringCache: prefs.Shortcuts[cmdRenameTab.Title] == "",
 		GoBack:              prefs.Shortcuts[cmdFocusLeft.Title] == "",
 		GoForward:           prefs.Shortcuts[cmdFocusRight.Title] == "",
@@ -518,7 +524,7 @@ func (a *App) browserShortcuts(c *ui.Context) {
 		OpenTab:             a.newBrowserTab,
 		ClosePane:           func() { a.closePane(p, closeUser) },
 		Zoom:                a.browserZoom,
-		Later:               func(fn func()) { a.later(c, fn) },
+		Later:               func(fn func()) { a.later(fn) },
 	})
 }
 

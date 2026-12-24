@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -316,18 +317,19 @@ func trayIcon(dot, dark bool) []byte {
 		return b
 	}
 	const px = 36 // 18 points
-	mark := ui.Hex("#000000")
+	mark := style.Hex("#000000")
 	if dot && dark {
-		mark = ui.Hex("#ffffff")
+		mark = style.Hex("#ffffff")
 	}
-	view := func(c *ui.Context) {
-		c.Root().Background(ui.Transparent)
-		ui.Box(c).Fill().Children(func() {
-			ui.Column(c).Fill().Center().Children(func() {
-				ui.Icon(c, iconMark).FontSize(px * 0.86).TextColor(mark)
+	view := func() {
+		c := ui.Current()
+		c.Root().Style(style.Background(style.Transparent))
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Icon(iconMark).Style(style.FontSize(px*0.86), style.TextColor(mark))
 			})
 			if dot {
-				ui.Box(c).Absolute().Right(0).Top(1).Size(13, 13).Radius(6.5).Background(ui.Hex("#f97316"))
+				ui.Box().Style(style.Position(style.Absolute), style.Right(0), style.Top(1), style.Width(13), style.Height(13), style.Radius(6.5), style.Background(style.Hex("#f97316")))
 			}
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"rsc.io/qr"
 )
@@ -115,58 +116,63 @@ func (a *App) phonePaired(name string) {
 	}
 }
 
-func (a *App) pairView(c *ui.Context) {
-	applyDesktopTheme(c)
+func (a *App) pairView() {
+	c := ui.Current()
+	applyDesktopTheme()
 	t := c.Theme()
 	p := a.pairWin
-	bg := ui.Hex("#f5f5f7")
+	bg := s.Hex("#f5f5f7")
 	if t.Dark {
-		bg = ui.Hex("#1c1c1e")
+		bg = s.Hex("#1c1c1e")
 	}
-	ui.Column(c).Fill().Background(bg).Padding(28, 24).Gap(14).Center().Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bg), s.Padding(28, 24), s.Gap(14), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		if p == nil {
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.paired != "" {
-			ui.Icon(c, icon("check")).Size(44, 44).TextColor(t.Success)
-			ui.Text(c, p.paired+" is paired").FontSize(17).Bold()
-			ui.Text(c, "It can follow your sessions now. Unpair it any time with larik desktop phone revoke.").
-				FontSize(12.5).TextColor(t.TextMuted).MaxWidth(300).LineHeight(1.4)
-			if ui.Button(c.Key("pair-done"), "Done").Clicked() {
+			ui.Icon(icon("check")).Style(s.Width(44), s.Height(44), s.TextColor(s.Palette.Success))
+			ui.Text(p.paired+" is paired").Style(s.FontSize(17), s.FontWeight(s.Bold))
+			ui.Text("It can follow your sessions now. Unpair it any time with larik desktop phone revoke.").
+				Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.MaxWidth(300), s.LineHeight(1.4))
+			ui.Button("Done").Key("pair-done").OnClick(func() {
 				p.win.Close()
-			}
+			})
 			return
 		}
 		if p.setup {
-			a.pairSetupView(c, p)
+			a.pairSetupView(p)
 			return
 		}
-		ui.Text(c, "Pair a Phone").FontSize(17).Bold()
-		ui.Text(c, "Scan this with your phone’s camera. It opens Larik and pairs, with nothing to type.").
-			FontSize(12.5).TextColor(t.TextMuted).MaxWidth(300).LineHeight(1.4)
+		ui.Text("Pair a Phone").Style(s.FontSize(17), s.FontWeight(s.Bold))
+		ui.Text("Scan this with your phone’s camera. It opens Larik and pairs, with nothing to type.").
+			Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.MaxWidth(300), s.LineHeight(1.4))
 		// White behind the code in both themes: scanners want dark on light.
-		ui.Column(c).Background(ui.Hex("#ffffff")).Radius(14).Padding(10).Children(func() {
-			ui.Image(c, p.qr).Size(236, 236)
+		ui.Column().Style(s.Background(s.Hex("#ffffff")), s.Radius(14), s.Padding(10)).Children(func() {
+			ui.Image(p.qr).Style(s.Width(236), s.Height(236))
 		})
-		ui.Text(c, "Can’t scan? Open "+p.info.URL+" and enter").FontSize(12).TextColor(t.TextMuted)
-		ui.Text(c, p.info.Code).FontSize(22).Bold()
-		ui.Text(c, "Same network only. Works once, until "+p.info.Expires.Format("15:04")+".").
-			FontSize(11).TextColor(t.TextMuted).MaxWidth(300).LineHeight(1.35)
-		if ui.Button(c.Key("pair-setup"), "First Time on This Phone?").Clicked() {
+		ui.Text("Can’t scan? Open "+p.info.URL+" and enter").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Text(p.info.Code).Style(s.FontSize(22), s.FontWeight(s.Bold))
+		ui.Text("Same network only. Works once, until "+p.info.Expires.Format("15:04")+".").
+			Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxWidth(300), s.LineHeight(1.35))
+		// TODO(mygo 1.0): this handler changes p.setup, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		ui.Button("First Time on This Phone?").Key("pair-setup").OnClick(func() {
 			p.setup = true
-		}
+		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.err != "" {
-			ui.Text(c, p.err).FontSize(11.5).TextColor(t.Danger)
+			ui.Text(p.err).Style(s.FontSize(11.5), s.TextColor(s.Palette.Danger))
 		}
-		ui.Row(c).Gap(8).Children(func() {
-			if ui.Button(c.Key("pair-new"), "New Code").Clicked() {
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): this handler changes p.err, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button("New Code").Key("pair-new").OnClick(func() {
 				if err := a.newPairing(p); err != nil {
 					p.err = err.Error()
 				}
-			}
-			if ui.Button(c.Key("pair-close"), "Close").Clicked() {
+			})
+			ui.Button("Close").Key("pair-close").OnClick(func() {
 				p.win.Close()
-			}
+			})
 		})
 		// Past its time the code no longer pairs: say so, and offer a new one.
 		if time.Now().After(p.info.Expires) && p.err == "" {
@@ -177,18 +183,18 @@ func (a *App) pairView(c *ui.Context) {
 
 // pairSetupView shows the setup page's QR code: a phone's first time, it
 // installs Larik's certificate there, then scans the pairing code.
-func (a *App) pairSetupView(c *ui.Context, p *pairWindow) {
-	t := c.Theme()
-	ui.Text(c, "Set Up a Phone").FontSize(17).Bold()
-	ui.Text(c, "Once per phone: scan this to install Larik’s certificate, so the phone trusts Larik Desktop’s encrypted connection. Then come back and scan the pairing code.").
-		FontSize(12.5).TextColor(t.TextMuted).MaxWidth(300).LineHeight(1.4)
-	ui.Column(c).Background(ui.Hex("#ffffff")).Radius(14).Padding(10).Children(func() {
-		ui.Image(c, p.setupQR).Size(200, 200)
+func (a *App) pairSetupView(p *pairWindow) {
+	ui.Text("Set Up a Phone").Style(s.FontSize(17), s.FontWeight(s.Bold))
+	ui.Text("Once per phone: scan this to install Larik’s certificate, so the phone trusts Larik Desktop’s encrypted connection. Then come back and scan the pairing code.").
+		Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.MaxWidth(300), s.LineHeight(1.4))
+	ui.Column().Style(s.Background(s.Hex("#ffffff")), s.Radius(14), s.Padding(10)).Children(func() {
+		ui.Image(p.setupQR).Style(s.Width(200), s.Height(200))
 	})
-	ui.Text(c, "Or open "+p.info.Setup).FontSize(12).TextColor(t.TextMuted)
-	ui.Text(c, "Certificate SHA-256, as the phone’s settings show it:").FontSize(11).TextColor(t.TextMuted)
-	ui.Text(c, p.info.Fingerprint).FontSize(10).TextColor(t.TextMuted).MaxWidth(320).LineHeight(1.35)
-	if ui.Button(c.Key("pair-setup-back"), "Back to Pairing").Clicked() {
+	ui.Text("Or open "+p.info.Setup).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	ui.Text("Certificate SHA-256, as the phone’s settings show it:").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+	ui.Text(p.info.Fingerprint).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.MaxWidth(320), s.LineHeight(1.35))
+	// TODO(mygo 1.0): this handler changes p.setup, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	ui.Button("Back to Pairing").Key("pair-setup-back").OnClick(func() {
 		p.setup = false
-	}
+	})
 }

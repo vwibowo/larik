@@ -170,7 +170,7 @@ func TestFilesPaneRendersMarkdownAndEditMode(t *testing.T) {
 	p := &Pane{instance: f}
 	a, _ := focusTestApp(p)
 	a.selectFile(p, md, false)
-	tt := ui.NewTester(func(c *ui.Context) { a.filesView(c, p, 1) }, 900, 550)
+	tt := ui.NewTester(func() { a.filesView(p, 1) }, 900, 550)
 	tt.Frame()
 	dump := func(name string) {
 		if dir := os.Getenv("LARIK_FILES_PNG"); dir != "" {
@@ -218,7 +218,7 @@ func TestFilesSidebarMoreMenu(t *testing.T) {
 	f.Dirs[root] = &filespane.Directory{Loaded: true}
 	p := &Pane{instance: f}
 	a, _ := focusTestApp(p)
-	tt := ui.NewTester(func(c *ui.Context) { a.filesView(c, p, 1) }, 900, 550)
+	tt := ui.NewTester(func() { a.filesView(p, 1) }, 900, 550)
 	tt.Frame()
 	if dir := os.Getenv("LARIK_FILES_PNG"); dir != "" {
 		out, _ := os.Create(filepath.Join(dir, "sidebar.png"))
@@ -311,7 +311,7 @@ func TestFilesCmdFFindsInEditor(t *testing.T) {
 	p := &Pane{instance: f}
 	a, _ := focusTestApp(p)
 	a.selectFile(p, path, false)
-	tt := ui.NewTester(func(c *ui.Context) { a.filesView(c, p, 1); a.filesShortcuts(c) }, 900, 550)
+	tt := ui.NewTester(func() { a.filesView(p, 1); a.filesShortcuts() }, 900, 550)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Frame()
@@ -341,7 +341,7 @@ func TestFilesDiscardButtonRevertsAndUndoRestores(t *testing.T) {
 	p := &Pane{instance: f}
 	a, _ := focusTestApp(p)
 	a.selectFile(p, path, false)
-	tt := ui.NewTester(func(c *ui.Context) { a.filesView(c, p, 1) }, 900, 550)
+	tt := ui.NewTester(func() { a.filesView(p, 1) }, 900, 550)
 	a.toggleFilesEdit(p)
 	tt.Frame()
 	if tt.HasText("Discard changes") {

@@ -102,7 +102,7 @@ func TestTaskQueueReasonsMatchListKanbanAndControl(t *testing.T) {
 				if !ok || queue["code"] != code || queue["message"] != reason.Message {
 					t.Fatalf("JSON missing queue schema: %s", encoded)
 				}
-				tt := ui.NewTester(func(c *ui.Context) { a.tasksView(c, &lightColors, tab, p) }, 1600, 1000)
+				tt := ui.NewTester(func() { a.tasksView(&lightColors, tab, p) }, 1600, 1000)
 				if !tt.HasText(reason.Message) {
 					t.Fatalf("%s UI lacks control's queue reason %q: %v", layout, reason.Message, tt.Texts())
 				}

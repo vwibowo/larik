@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -271,31 +272,34 @@ func launcherKey(i int) string {
 }
 
 // launcherSettings edits the global launchers, and tells of a project's.
-func (a *App) launcherSettings(c *ui.Context) {
+func (a *App) launcherSettings() {
+	c := ui.Current()
 	t := c.Theme()
-	settingsGroup(c, "Launchers", func() {
-		settingsRow(c, "Your launchers", "Your own buttons in every new pane: a terminal that runs a command, or a browser at a URL. Keys 1–9 open them.", func() {
-			if ui.Button(c.Key("launcher-add"), "Add launcher").Clicked() {
+	settingsGroup("Launchers", func() {
+		settingsRow("Your launchers", "Your own buttons in every new pane: a terminal that runs a command, or a browser at a URL. Keys 1–9 open them.", func() {
+			// TODO(mygo 1.0): this handler changes prefs.Launchers, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button("Add launcher").Key("launcher-add").OnClick(func() {
 				prefs.Launchers = append(prefs.Launchers, launcher{Name: "New launcher", Run: "echo hello"})
 				a.savePreferences()
-			}
+			})
 		})
 		// A move or a removal waits for the list to be drawn.
 		var after func()
 		for i := range prefs.Launchers {
-			settingsDivider(c)
-			if fn := a.launcherRow(c, t, i); fn != nil {
+			settingsDivider()
+			if fn := a.launcherRow(t, i); fn != nil {
 				after = fn
 			}
 		}
 		if after != nil {
 			after()
 			a.savePreferences()
+			// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 			c.Invalidate()
 		}
 	})
-	settingsGroup(c, "Launchers in a project", func() {
-		settingsRow(c, "Project launchers", "Save a "+projectLaunchersFile+" in a project to add its own buttons to new panes in it. Their commands run in the project’s folder, and only when clicked. "+
+	settingsGroup("Launchers in a project", func() {
+		settingsRow("Project launchers", "Save a "+projectLaunchersFile+" in a project to add its own buttons to new panes in it. Their commands run in the project’s folder, and only when clicked. "+
 			`For example: {"launchers": [{"name": "Dev server", "run": "npm run dev"}, {"name": "App", "url": "http://localhost:3000"}]}`, func() {})
 	})
 }
@@ -303,7 +307,7 @@ func (a *App) launcherSettings(c *ui.Context) {
 // launcherRow edits the i-th global launcher: its name, whether it opens a
 // terminal or a browser, its command line or URL, its place in the list.
 // It returns a move or a removal, to be done once the list is drawn.
-func (a *App) launcherRow(c *ui.Context, t *ui.Theme, i int) func() {
+func (a *App) launcherRow(t *ui.Theme, i int) func() {
 	l := &prefs.Launchers[i]
 	kinds := []string{"Terminal", "Browser"}
 	kind := kinds[0]
@@ -312,12 +316,18 @@ func (a *App) launcherRow(c *ui.Context, t *ui.Theme, i int) func() {
 	}
 	changed := false
 	remove, up, down := false, false, false
-	ui.Column(c.Key(fmt.Sprintf("launcher-row-%d", i))).FillWidth().Padding(12, 16).Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.TextInput(c.Key(fmt.Sprintf("launcher-name-%d", i)), &l.Name).Width(150).Placeholder("Name").Label("Launcher name").Changed() {
+	ui.Column().Key(fmt.Sprintf("launcher-row-%d", i)).Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep l.Name in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.TextInput(&l.Name).Placeholder("Name").Key(fmt.Sprintf("launcher-name-%d", i)).Style(s.Width(150)).Label("Launcher name").Changed() {
 				changed = true
 			}
-			if ui.Select(c.Key(fmt.Sprintf("launcher-kind-%d", i)), &kind, kinds).Width(110).Changed() {
+			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep kind in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Select(&kind, kinds).Key(fmt.Sprintf("launcher-kind-%d", i)).Style(s.Width(110)).Changed() {
 				// The command line and the URL trade places, so switching
 				// back and forth loses nothing typed.
 				if kind == kinds[1] {
@@ -334,15 +344,21 @@ func (a *App) launcherRow(c *ui.Context, t *ui.Theme, i int) func() {
 			if kind == kinds[1] {
 				value, placeholder = &l.URL, "URL, e.g. http://localhost:3000"
 			}
-			if ui.TextInput(c.Key(fmt.Sprintf("launcher-value-%d", i)), value).Grow(1).MinWidth(120).Placeholder(placeholder).Label(placeholder).Changed() {
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.TextInput(value).Placeholder(placeholder).Key(fmt.Sprintf("launcher-value-%d", i)).Style(s.Grow(1), s.MinWidth(120)).Label(placeholder).Changed() {
 				changed = true
 			}
-			up = ui.Button(c.Key(fmt.Sprintf("launcher-up-%d", i)), "↑").Disabled(i == 0).Label("Move up").Clicked()
-			down = ui.Button(c.Key(fmt.Sprintf("launcher-down-%d", i)), "↓").Disabled(i == len(prefs.Launchers)-1).Label("Move down").Clicked()
-			remove = ui.Button(c.Key(fmt.Sprintf("launcher-remove-%d", i)), "Remove").Label("Remove launcher").Clicked()
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			up = ui.Button("↑").Key(fmt.Sprintf("launcher-up-%d", i)).Disabled(i == 0).Label("Move up").Clicked()
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			down = ui.Button("↓").Key(fmt.Sprintf("launcher-down-%d", i)).Disabled(i == len(prefs.Launchers)-1).Label("Move down").Clicked()
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			remove = ui.Button("Remove").Key(fmt.Sprintf("launcher-remove-%d", i)).Label("Remove launcher").Clicked()
 		})
 		if err := l.validate(); err != nil {
-			ui.Text(c, err.Error()).FontSize(11.5).TextColor(t.Danger)
+			// TODO(mygo 1.0): .TextColor(t.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(err.Error()).Style(s.FontSize(11.5), s.TextColor(t.Danger))
 		}
 	})
 	list := prefs.Launchers

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -78,7 +79,7 @@ func TestThemeVariantsAreReadable(t *testing.T) {
 					t.Errorf("%s %s: ansi color %d contrast %.1f", th.id, kind, i, got)
 				}
 			}
-			distinct := map[ui.Color]bool{}
+			distinct := map[s.Color]bool{}
 			for _, c := range term.Palette[1:7] {
 				distinct[c] = true
 			}
@@ -106,7 +107,7 @@ func TestThemeFollowsAppearance(t *testing.T) {
 	if nord.light.bg == nord.dark.bg || luminance(nord.light.bg) < luminance(nord.dark.bg) {
 		t.Fatalf("nord light %v dark %v", nord.light.bg, nord.dark.bg)
 	}
-	if nord.dark.bg != ui.Hex("#2e3440") {
+	if nord.dark.bg != s.Hex("#2e3440") {
 		t.Errorf("nord dark background = %v, want its nord0", nord.dark.bg)
 	}
 	// lucent-orng's backgrounds are transparent in its file: it gets faces.
@@ -163,11 +164,11 @@ func TestThemePaintsWindowAndPanes(t *testing.T) {
 	at := func(x, y float64) color.RGBA {
 		return color.RGBAModel.Convert(img.At(int(x*scale), int(y*scale))).(color.RGBA)
 	}
-	near := func(got color.RGBA, c ui.Color) bool {
+	near := func(got color.RGBA, c s.Color) bool {
 		d := func(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }
 		return d(got.R, c.R) <= 2 && d(got.G, c.G) <= 2 && d(got.B, c.B) <= 2
 	}
-	want := func(c ui.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, 255} }
+	want := func(c s.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, 255} }
 	b := a.tab().Focus.bounds
 	if got := at(float64(b.X+b.W/2), float64(b.Y+b.H-14)); !near(got, v.bg) {
 		t.Errorf("pane face = %v, want %v", got, want(v.bg))

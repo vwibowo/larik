@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -34,10 +35,12 @@ type PreviewViewOptions struct {
 	OpenLink func(string)
 }
 
-func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
+func PreviewView(theme *ui.Theme, v PreviewViewOptions) {
+	c := ui.Current()
 	f := v.State
-	ui.Column(c).Fill().MinWidth(0).Children(func() {
-		ui.Row(c).Height(48).Gap(7).Padding(0, 9, 0, 12).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+		// TODO(mygo 1.0): .BorderColor(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Height(48), s.Gap(7), s.Padding(0, 9, 0, 12), s.Align(s.Center), s.BorderColor(theme.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			if f.Narrow {
 				v.IconButton("back-to-files", v.BackIcon, "Back to Files", false, func() { f.PreviewOnly = false })
 			}
@@ -45,11 +48,12 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 			if f.Selected != "" {
 				name = filepath.Base(f.Selected)
 			}
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-					ui.Text(c, name).FontSize(13).Bold().SingleLine().Shrink(1).MinWidth(0).Tooltip(f.Selected)
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+					ui.Text(name).Style(s.FontSize(13), s.FontWeight(s.Bold), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Tooltip(f.Selected)
 					if f.Dirty() {
-						ui.Box(c).Size(7, 7).Radius(4).Background(theme.Text.Alpha(0.7)).Label("Unsaved changes").Tooltip("Unsaved changes")
+						// TODO(mygo 1.0): .Background(theme.Text.Alpha(0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(theme.Text.Alpha(0.7))).Label("Unsaved changes").Tooltip("Unsaved changes")
 					}
 				})
 				if f.Selected != "" {
@@ -73,7 +77,8 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 					case f.Preview.Editing:
 						meta += " · Editing"
 					}
-					ui.Text(c, meta).FontSize(10).TextColor(theme.TextMuted).SingleLine().Shrink(1).MinWidth(0).Tooltip(meta)
+					// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(meta).Style(s.FontSize(10), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Tooltip(meta)
 				}
 			})
 			if f.Preview.Path != "" {
@@ -116,31 +121,37 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 			}
 		})
 		if f.Selected == "" {
-			ui.Column(c).Grow(1).Center().Gap(7).Children(func() {
-				ui.Icon(c, v.FolderIcon).FontSize(28).TextColor(theme.TextMuted)
-				ui.Text(c, "Select a file to preview").FontSize(13).TextColor(theme.TextMuted)
+			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(7)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(v.FolderIcon).Style(s.FontSize(28), s.TextColor(theme.TextMuted))
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("Select a file to preview").Style(s.FontSize(13), s.TextColor(theme.TextMuted))
 			})
 			return
 		}
 		p := f.Preview
 		switch {
 		case p.Path == "":
-			ui.Text(c, "Choose a file in this folder to preview it.").FontSize(12).TextColor(theme.TextMuted).Margin(ui.Auto)
+			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("Choose a file in this folder to preview it.").Style(s.FontSize(12), s.TextColor(theme.TextMuted), s.Margin(s.AutoMargin))
 		case p.Note != "":
-			ui.Text(c, p.Note).FontSize(12).TextColor(theme.TextMuted).Padding(14)
+			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(p.Note).Style(s.FontSize(12), s.TextColor(theme.TextMuted), s.Padding(14))
 		case p.Image != nil:
-			ui.Image(c, p.Image).Grow(1).MinHeight(0).Fit(ui.Contain).Padding(12)
+			ui.Image(p.Image).Fit(ui.Contain).Style(s.Grow(1), s.MinHeight(0), s.Padding(12))
 		case p.Web != nil:
-			ui.WebView(c.Key("pdf-preview"), p.Web).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+			ui.WebView(p.Web).Key("pdf-preview").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 				if p.Loading {
-					ui.Text(c, "Loading preview…").FontSize(12).Padding(6, 10).Radius(6).Background(theme.Background).Absolute().Top(12).Left(12)
+					// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("Loading preview…").Style(s.FontSize(12), s.Padding(6, 10), s.Radius(6), s.Background(theme.Background), s.Position(s.Absolute), s.Top(12), s.Left(12))
 				}
 			})
 		case p.Loading:
-			ui.Text(c, "Loading preview…").FontSize(12).TextColor(theme.TextMuted).Margin(ui.Auto)
+			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("Loading preview…").Style(s.FontSize(12), s.TextColor(theme.TextMuted), s.Margin(s.AutoMargin))
 		case p.Code != nil && f.ShowsRendered():
 			f.Preview.editorFocused = false
-			markdownPreview(c, theme, f, v)
+			markdownPreview(theme, f, v)
 		case p.Code != nil:
 			codeTheme := editor.DefaultTheme(theme)
 			if v.Opacity < 1 {
@@ -148,6 +159,7 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 			}
 			p.Code.Theme = codeTheme
 			pane.SolidEditorPopups(p.Code, theme)
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			view := editor.View(c.Key("code-preview"), p.Code).Grow(1).MinWidth(0).MinHeight(0)
 			f.Preview.editorFocused = view.FocusWithin()
 			if p.focusEditor {
@@ -155,14 +167,16 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 				f.Preview.focusEditor = false
 			}
 		default:
-			ui.Text(c, "This file cannot be previewed.").FontSize(12).TextColor(theme.TextMuted).Margin(ui.Auto)
+			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("This file cannot be previewed.").Style(s.FontSize(12), s.TextColor(theme.TextMuted), s.Margin(s.AutoMargin))
 		}
 	})
 }
 
 // markdownPreview renders the previewed Markdown, the buffer's text so
 // edits show once saved or not, in a readable column.
-func markdownPreview(c *ui.Context, theme *ui.Theme, f *State, v PreviewViewOptions) {
+func markdownPreview(theme *ui.Theme, f *State, v PreviewViewOptions) {
+	c := ui.Current()
 	p := &f.Preview
 	if p.MD == nil {
 		root, file := f.Root, p.Path
@@ -181,12 +195,15 @@ func markdownPreview(c *ui.Context, theme *ui.Theme, f *State, v PreviewViewOpti
 	if version := p.Code.Buffer.Version(); p.mdText == "" || version != p.mdVersion {
 		p.mdText, p.mdVersion = p.Code.Buffer.String(), version
 	}
-	ui.Scroll(c.Key("markdown-preview")).Grow(1).MinWidth(0).MinHeight(0).Label("Markdown preview " + filepath.Base(p.Path)).Children(func() {
-		ui.Column(c).Padding(18, 24, 28, 24).WidthPercent(100).MaxWidth(780).AlignSelf(ui.Center).Children(func() {
+	ui.ScrollView().Key("markdown-preview").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Label("Markdown preview " + filepath.Base(p.Path)).Children(func() {
+		ui.Column().Style(s.Padding(18, 24, 28, 24), s.Width(s.Percent(100)), s.MaxWidth(780), s.AlignSelf(s.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.mdText == "" {
-				ui.Text(c, "This Markdown file is empty.").FontSize(12).TextColor(theme.TextMuted)
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("This Markdown file is empty.").Style(s.FontSize(12), s.TextColor(theme.TextMuted))
 				return
 			}
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			markdown.View(c.Key("markdown-"+p.Path), p.mdText, p.MD)
 		})
 	})

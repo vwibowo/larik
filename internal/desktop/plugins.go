@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
-
 	"larik/internal/desktop/pane"
 	browserplugin "larik/internal/desktop/plugins/browser"
 	databaseplugin "larik/internal/desktop/plugins/database"
@@ -23,8 +21,8 @@ var panePlugins = mustPaneRegistry()
 type desktopPluginBinding struct {
 	open    func(*App, *Pane)
 	restore func(*App, *Pane, *savedNode)
-	render  func(*App, *ui.Context, *colors, *Tab, *Pane, float32)
-	keys    func(*App, *ui.Context)
+	render  func(*App, *colors, *Tab, *Pane, float32)
+	keys    func(*App)
 }
 
 // paneBindings is set in init: the bindings' functions reach back to
@@ -90,8 +88,8 @@ func mustPaneBindings() map[string]desktopPluginBinding {
 	bindings := map[string]desktopPluginBinding{
 		"terminal": {
 			open: func(a *App, p *Pane) { a.startTerminal(p, 0, 0) },
-			render: func(a *App, c *ui.Context, _ *colors, t *Tab, p *Pane, _ float32) {
-				a.renderTerminal(c, t, p)
+			render: func(a *App, _ *colors, t *Tab, p *Pane, _ float32) {
+				a.renderTerminal(t, p)
 			},
 		},
 		"browser": {
@@ -100,8 +98,8 @@ func mustPaneBindings() map[string]desktopPluginBinding {
 			restore: func(a *App, p *Pane, node *savedNode) {
 				a.startBrowserSaved(p, decodePaneData(node.Data, node.Browser))
 			},
-			render: func(a *App, c *ui.Context, k *colors, t *Tab, p *Pane, _ float32) {
-				a.browserView(c, k, t, p)
+			render: func(a *App, k *colors, t *Tab, p *Pane, _ float32) {
+				a.browserView(k, t, p)
 			},
 		},
 		"files": {
@@ -110,8 +108,8 @@ func mustPaneBindings() map[string]desktopPluginBinding {
 			restore: func(a *App, p *Pane, node *savedNode) {
 				a.startFilesSaved(p, decodePaneData(node.Data, node.Files))
 			},
-			render: func(a *App, c *ui.Context, _ *colors, _ *Tab, p *Pane, opacity float32) {
-				a.filesView(c, p, opacity)
+			render: func(a *App, _ *colors, _ *Tab, p *Pane, opacity float32) {
+				a.filesView(p, opacity)
 			},
 		},
 		"database": {
@@ -120,8 +118,8 @@ func mustPaneBindings() map[string]desktopPluginBinding {
 			restore: func(a *App, p *Pane, node *savedNode) {
 				a.startDatabaseSaved(p, decodePaneData(node.Data, node.Database))
 			},
-			render: func(a *App, c *ui.Context, _ *colors, _ *Tab, p *Pane, opacity float32) {
-				a.databaseView(c, p, opacity)
+			render: func(a *App, _ *colors, _ *Tab, p *Pane, opacity float32) {
+				a.databaseView(p, opacity)
 			},
 		},
 		"tasks": {
@@ -129,8 +127,8 @@ func mustPaneBindings() map[string]desktopPluginBinding {
 			restore: func(a *App, p *Pane, node *savedNode) {
 				a.startTasks(p, decodePaneData[tasksplugin.Saved](node.Data, nil))
 			},
-			render: func(a *App, c *ui.Context, k *colors, t *Tab, p *Pane, _ float32) {
-				a.tasksView(c, k, t, p)
+			render: func(a *App, k *colors, t *Tab, p *Pane, _ float32) {
+				a.tasksView(k, t, p)
 			},
 		},
 	}

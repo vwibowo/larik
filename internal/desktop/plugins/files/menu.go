@@ -34,22 +34,25 @@ func Menu(m *ui.Menu, v MenuOptions) {
 		f.Picked, f.Anchor = []string{path}, path
 	}
 	if v.Dir {
-		if m.Item("New File…").Chosen() {
+		m.Item("New File…").OnClick(func() {
 			v.BeginEdit(path, "file")
-		}
-		if m.Item("New Folder…").Chosen() {
+		})
+		m.Item("New Folder…").OnClick(func() {
 			v.BeginEdit(path, "folder")
-		}
+		})
 		m.Separator()
 	}
 	if !v.Remote {
+		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 		if m.Item("Open externally").Chosen() && v.OpenPath != nil {
 			v.OpenPath(path)
 		}
+		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 		if m.Item(RevealLabel()).Chosen() && v.ShowFile != nil {
 			v.ShowFile(path)
 		}
 	}
+	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 	if m.Item("Copy Path").Chosen() && v.CopyText != nil {
 		v.CopyText(path)
 	}
@@ -60,24 +63,27 @@ func Menu(m *ui.Menu, v MenuOptions) {
 	if bulk {
 		paths = slices.Clone(f.Picked)
 	}
+	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 	if m.Item("Copy Relative Path").Chosen() && v.CopyText != nil {
 		rel, _ := filepath.Rel(f.Root, path)
 		v.CopyText(rel)
 	}
 	m.Separator()
+	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 	if len(paths) == 1 && m.Item("Rename…").Chosen() {
 		v.BeginEdit(path, "rename")
 	}
+	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 	if len(paths) == 1 && m.Item("Duplicate").Chosen() {
 		v.Duplicate(path)
 	}
-	if m.Item("Copy To…").Chosen() {
+	m.Item("Copy To…").OnClick(func() {
 		v.Copy(paths)
-	}
-	if m.Item("Move To…").Chosen() {
+	})
+	m.Item("Move To…").OnClick(func() {
 		v.Move(paths)
-	}
-	if m.Item("Move to Trash…").Chosen() {
+	})
+	m.Item("Move to Trash…").OnClick(func() {
 		v.Trash(paths, bulk)
-	}
+	})
 }

@@ -1,6 +1,7 @@
 package database
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,8 +35,8 @@ func (d *State) PlanFocus(wantFocus, profileExists, storeReady bool) FocusPlan {
 	return plan
 }
 
-func View(c *ui.Context, theme *ui.Theme, v DatabaseView) ui.Element {
-	pane := ui.Column(c.Key(v.ID + "-database")).Grow(1).MinWidth(0).MinHeight(0).
+func View(theme *ui.Theme, v DatabaseView) ui.Element {
+	pane := ui.Column().Key(v.ID+"-database").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).
 		Focusable()
 	if bounds := pane.Bounds(); bounds.W > 0 {
 		*v.Narrow, *v.Compact = bounds.W < 600, bounds.W < 980
@@ -58,7 +59,8 @@ func View(c *ui.Context, theme *ui.Theme, v DatabaseView) ui.Element {
 			return
 		}
 		if err := v.StoreError(); err != nil {
-			ui.Text(c, "Cannot load saved connections: "+err.Error()).Padding(16).TextColor(theme.Danger)
+			// TODO(mygo 1.0): .TextColor(theme.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("Cannot load saved connections: "+err.Error()).Style(s.Padding(16), s.TextColor(theme.Danger))
 			return
 		}
 		profile := v.Profile()
@@ -67,11 +69,12 @@ func View(c *ui.Context, theme *ui.Theme, v DatabaseView) ui.Element {
 			return
 		}
 		if !v.ProfileExists(profile) {
-			ui.Text(c, "Connection removed. Choose another from the toolbar.").Padding(16)
+			ui.Text("Connection removed. Choose another from the toolbar.").Style(s.Padding(16))
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if *v.Compact {
-			ui.Tabs(c.Key("db-regions"), v.Region, "Tables", "Results", "Details").Label("Database region")
+			ui.Tabs(v.Region, "Tables", "Results", "Details").Key("db-regions").Label("Database region")
 			switch *v.Region {
 			case TablesRegion:
 				v.Objects()
@@ -85,10 +88,10 @@ func View(c *ui.Context, theme *ui.Theme, v DatabaseView) ui.Element {
 		main := v.Center
 		if v.ShowBrowser() {
 			center := main
-			main = func() { ui.SplitPercent(c, v.BrowserWidth, v.Objects, center).Grow(1) }
+			main = func() { ui.SplitPercent(v.BrowserWidth, v.Objects, center).Style(s.Grow(1)) }
 		}
 		if v.ShowDetails() && v.HasSelectedRow() {
-			ui.SplitPercent(c, v.InspectorWidth, main, v.Inspector).Grow(1)
+			ui.SplitPercent(v.InspectorWidth, main, v.Inspector).Style(s.Grow(1))
 		} else {
 			main()
 		}

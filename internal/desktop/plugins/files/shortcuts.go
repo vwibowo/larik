@@ -7,7 +7,9 @@ type ShortcutActions struct {
 	Refresh, ToggleEdit, Save func()
 }
 
-func (f *State) Shortcuts(c *ui.Context, actions ShortcutActions) {
+func (f *State) Shortcuts(actions ShortcutActions) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
 	if c.Shortcut(ui.Cmd, ui.KeyR) && actions.Refresh != nil {
 		actions.Refresh()
 	}

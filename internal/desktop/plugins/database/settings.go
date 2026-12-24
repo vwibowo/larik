@@ -3,6 +3,7 @@ package database
 import (
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"larik/internal/desktop/pane"
@@ -20,18 +21,24 @@ type SettingsOptions struct {
 var timeoutLabels = []string{"10 seconds", "30 seconds", "1 minute", "5 minutes"}
 var timeoutSeconds = []int{10, 30, 60, 300}
 
-func Settings(c *ui.Context, options SettingsOptions) {
+func Settings(options SettingsOptions) {
 	options.Chrome.Group("", func() {
 		options.Chrome.Row("Rows per page", "Number of rows in the data grid.", func() {
 			rows := strconv.Itoa(*options.PageSize)
-			if ui.Select(c.Key("database-rows"), &rows, []string{"25", "50", "100", "250", "500"}).Width(100).Changed() {
+			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep rows in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Select(&rows, []string{"25", "50", "100", "250", "500"}).Key("database-rows").Style(style.Width(100)).Changed() {
 				*options.PageSize, _ = strconv.Atoi(rows)
 				options.Save()
 			}
 		})
 		options.Chrome.Divider()
 		options.Chrome.Row("Object sidebar", "Show schemas and tables on the left.", func() {
-			if ui.Switch(c.Key("database-browser"), options.ShowBrowser).Label("Show object sidebar").Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(options.ShowBrowser).Key("database-browser").Label("Show object sidebar").Changed() {
 				options.Save()
 			}
 		})
@@ -44,7 +51,10 @@ func Settings(c *ui.Context, options SettingsOptions) {
 						label = timeoutLabels[i]
 					}
 				}
-				if ui.Select(c.Key("database-timeout"), &label, timeoutLabels).Width(130).Label("Query time limit").Changed() {
+				// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep label in a *ui.Signal and pass it
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if ui.Select(&label, timeoutLabels).Key("database-timeout").Style(style.Width(130)).Label("Query time limit").Changed() {
 					for i, l := range timeoutLabels {
 						if l == label {
 							*options.Timeout = timeoutSeconds[i]

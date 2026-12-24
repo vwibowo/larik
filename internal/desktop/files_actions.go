@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	filespane "larik/internal/desktop/plugins/files"
@@ -58,11 +59,11 @@ type filesDrag struct {
 	copying bool
 }
 
-func (a *App) filesDialogs(c *ui.Context) {
-	a.filesEditDialog(c)
-	a.filesPickerDialog(c)
-	a.filesConflictDialog(c)
-	a.filesTrashDialog(c)
+func (a *App) filesDialogs() {
+	a.filesEditDialog()
+	a.filesPickerDialog()
+	a.filesConflictDialog()
+	a.filesTrashDialog()
 }
 
 func (a *App) beginFilesEdit(p *Pane, path, kind string) {
@@ -76,7 +77,7 @@ func (a *App) beginFilesEdit(p *Pane, path, kind string) {
 	a.filesEdit = &filesEdit{pane: p, path: path, kind: kind, name: name, open: true, focus: true}
 }
 
-func (a *App) filesEditDialog(c *ui.Context) {
+func (a *App) filesEditDialog() {
 	e := a.filesEdit
 	if e == nil {
 		return
@@ -85,7 +86,7 @@ func (a *App) filesEditDialog(c *ui.Context) {
 		a.filesEdit = nil
 		return
 	}
-	filespane.EditDialog(c, filespane.EditDialogOptions{
+	filespane.EditDialog(filespane.EditDialogOptions{
 		Open: &e.open, Path: e.path, Kind: e.kind, Name: &e.name,
 		Error: e.err, Busy: e.busy, Focus: &e.focus,
 		Commit: func() { a.commitFilesEdit(e) },
@@ -259,7 +260,7 @@ func (a *App) beginFilesPicker(p *Pane, paths []string, copying bool) {
 	a.filesPicker = &filesPicker{source: p, target: p, paths: paths, dest: p.filesState().Root, copying: copying, open: true}
 }
 
-func (a *App) filesPickerDialog(c *ui.Context) {
+func (a *App) filesPickerDialog() {
 	q := a.filesPicker
 	if q == nil {
 		return
@@ -272,7 +273,7 @@ func (a *App) filesPickerDialog(c *ui.Context) {
 	if q.copying {
 		action = "Copy"
 	}
-	filespane.MoveDialog(c, filespane.MoveDialogOptions{
+	filespane.MoveDialog(filespane.MoveDialogOptions{
 		Open: &q.open, Count: len(q.paths), Action: action, Dest: &q.dest, State: q.target.filesState(),
 		LoadDir: func(path string) { a.loadFilesDir(q.target, path) },
 		Cancel:  func() { a.filesPicker = nil },
@@ -337,7 +338,7 @@ func (a *App) nextFilesTransfer(b *filesTransfer) {
 	a.finishFilesTransfer(b)
 }
 
-func (a *App) filesConflictDialog(c *ui.Context) {
+func (a *App) filesConflictDialog() {
 	q := a.filesConflict
 	if q == nil {
 		return
@@ -371,7 +372,7 @@ func (a *App) filesConflictDialog(c *ui.Context) {
 			a.nextFilesTransfer(b)
 		}
 	}
-	filespane.ConflictDialog(c, filespane.ConflictDialogOptions{Open: &q.open, Dest: q.dest, Choose: choose})
+	filespane.ConflictDialog(filespane.ConflictDialogOptions{Open: &q.open, Dest: q.dest, Choose: choose})
 	if !q.open && a.filesConflict == q {
 		choose("skip")
 	}
@@ -445,7 +446,7 @@ func (a *App) beginTrashFiles(p *Pane, paths []string) {
 	a.filesTrash = &filesTrash{pane: p, root: p.filesState().Root, paths: paths, open: true}
 }
 
-func (a *App) filesTrashDialog(c *ui.Context) {
+func (a *App) filesTrashDialog() {
 	q := a.filesTrash
 	if q == nil {
 		return
@@ -458,8 +459,12 @@ func (a *App) filesTrashDialog(c *ui.Context) {
 	if len(q.paths) == 1 {
 		title = fmt.Sprintf("Move “%s” to Trash?", filepath.Base(q.paths[0]))
 	}
-	switch ui.AlertDialog(c.Key("files-trash"), &q.open, title,
-		"You can restore the items from the system Trash until it is emptied.", "Cancel", "Move to Trash") {
+	// TODO(mygo 1.0): ui.AlertDialog takes a signal in 1.0, not a pointer: keep q.open in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.AlertDialog returns nothing in 1.0: each button is a ui.AlertButton{Label, Destructive, OnClick} that runs what it does; Escape closes the alert, running none
+	// TODO(mygo 1.0): ui.AlertDismissed is gone: Escape closes an alert, running none of its buttons' OnClick
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch ui.AlertDialog(&q.open, title,
+		"You can restore the items from the system Trash until it is emptied.", "Cancel", "Move to Trash").Key("files-trash") {
 	case 1:
 		a.filesTrash = nil
 		a.filesWork(func() {
@@ -509,14 +514,18 @@ func (a *App) rightClickFilesEntry(p *Pane, path string, dir bool) {
 	}
 }
 
-func (a *App) dragFilesEntry(c *ui.Context, item ui.Element, p *Pane, entry filespane.Entry) {
+func (a *App) dragFilesEntry(item ui.Element, p *Pane, entry filespane.Entry) {
+	c := ui.Current()
 	item.Drag(filesDrag{source: p, paths: p.filesState().DragPaths(entry.Path), copying: c.Modifiers()&ui.Alt != 0})
 }
 
-func (a *App) filesDropTarget(item ui.Element, p *Pane, dest string, opacity float32, accent ui.Color) {
+func (a *App) filesDropTarget(item ui.Element, p *Pane, dest string, opacity float32, accent s.Color) {
+	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
 	if _, over := ui.DragOver[filesDrag](item); over {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		item.Background(accent.Alpha(opacity))
 	}
+	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
 	if drag, ok := ui.Drop[filesDrag](item); ok {
 		a.startFilesTransfer(drag.source, p, drag.paths, dest, drag.copying)
 	}

@@ -15,7 +15,8 @@ type PaneViewOptions struct {
 	Preview        PreviewViewOptions
 }
 
-func PaneView(c *ui.Context, options PaneViewOptions) {
+func PaneView(options PaneViewOptions) {
+	c := ui.Current()
 	f := options.State
 	if f == nil {
 		return
@@ -45,11 +46,12 @@ func PaneView(c *ui.Context, options PaneViewOptions) {
 	preview := options.Preview
 	preview.State = f
 	theme := c.Theme()
-	pane := View(c, "files-"+filepath.Clean(f.Root), &f.Narrow, &f.PreviewOnly, &f.TreeW,
-		func() { TreeView(c, theme, tree) },
-		func() { PreviewView(c, theme, preview) })
+	pane := View("files-"+filepath.Clean(f.Root), &f.Narrow, &f.PreviewOnly, &f.TreeW,
+		func() { TreeView(theme, tree) },
+		func() { PreviewView(theme, preview) })
 	if pendingFocus {
 		if !focusSearch {
+			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 			pane.Focus()
 		}
 		if options.OnFocusHandled != nil {

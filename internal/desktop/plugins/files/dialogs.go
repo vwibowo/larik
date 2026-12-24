@@ -1,10 +1,10 @@
 package files
 
 import (
-	"fmt"
 	"path/filepath"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,7 +20,7 @@ type EditDialogOptions struct {
 	Cancel func()
 }
 
-func EditDialog(c *ui.Context, v EditDialogOptions) {
+func EditDialog(v EditDialogOptions) {
 	title := "Rename"
 	switch v.Kind {
 	case "file":
@@ -28,28 +28,31 @@ func EditDialog(c *ui.Context, v EditDialogOptions) {
 	case "folder":
 		title = "New Folder"
 	}
-	ui.Modal(c.Key("files-edit"), v.Open, func() {
-		ui.Column(c).Width(340).Gap(10).Children(func() {
-			ui.Text(c, title).FontSize(16).Bold()
-			ui.Text(c, filepath.Base(v.Path)).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine()
-			field := ui.TextInput(c.Key("files-name"), v.Name).Label("Name").Placeholder("Name").FillWidth().OnSubmit(v.Commit)
+	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
+	ui.Modal(v.Open, func() {
+		ui.Column().Style(s.Width(340), s.Gap(10)).Children(func() {
+			ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Bold))
+			ui.Text(filepath.Base(v.Path)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+			field := ui.TextInput(v.Name).Placeholder("Name").OnSubmit(v.Commit).Key("files-name").Label("Name").Style(s.Width(s.Fill))
 			if *v.Focus {
+				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 				field.Focus().SetTextSelection(0, utf8.RuneCountInString(*v.Name))
 				*v.Focus = false
 			}
 			if v.Error != "" {
-				ui.Text(c, v.Error).FontSize(12).TextColor(c.Theme().Danger)
+				ui.Text(v.Error).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 			}
-			ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-				if ui.Button(c.Key("cancel"), "Cancel").Clicked() {
+			ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+				ui.Button("Cancel").Key("cancel").OnClick(func() {
 					v.Cancel()
-				}
-				if ui.Button(c.Key("commit"), title).Disabled(v.Busy).Clicked() {
+				})
+				ui.Button(title).Key("commit").Disabled(v.Busy).OnClick(func() {
 					v.Commit()
-				}
+				})
 			})
 		})
-	}).Label(title)
+	}).Key("files-edit").
+		Label(title)
 }
 
 type MoveDialogOptions struct {
@@ -63,32 +66,34 @@ type MoveDialogOptions struct {
 	Cancel  func()
 }
 
-func MoveDialog(c *ui.Context, v MoveDialogOptions) {
+func MoveDialog(v MoveDialogOptions) {
 	action := v.Action
 	if action == "" {
 		action = "Move"
 	}
-	ui.Modal(c.Key("files-move"), v.Open, func() {
-		ui.Column(c).Width(410).Gap(10).Children(func() {
-			ui.Text(c, fmt.Sprintf("%s %d item(s) to…", action, v.Count)).FontSize(16).Bold()
-			ui.Text(c, "Choose a folder in this explorer").FontSize(12).TextColor(c.Theme().TextMuted)
-			ui.Scroll(c).Height(300).Children(func() {
-				ui.Tree(c, func() { moveFolders(c, v, v.State.Root, 0) })
+	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
+	ui.Modal(v.Open, func() {
+		ui.Column().Style(s.Width(410), s.Gap(10)).Children(func() {
+			ui.Textf("%s %d item(s) to…", action, v.Count).Style(s.FontSize(16), s.FontWeight(s.Bold))
+			ui.Text("Choose a folder in this explorer").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.ScrollView().Style(s.Height(300)).Children(func() {
+				ui.Tree(func() { moveFolders(v, v.State.Root, 0) })
 			})
-			ui.Text(c, *v.Dest).FontSize(11).SingleLine().Tooltip(*v.Dest)
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if ui.Button(c, "Cancel").Clicked() {
+			ui.Text(*v.Dest).Style(s.FontSize(11), s.SingleLine(true)).Tooltip(*v.Dest)
+			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				ui.Button("Cancel").OnClick(func() {
 					v.Cancel()
-				}
-				if ui.Button(c, action).Clicked() {
+				})
+				ui.Button(action).OnClick(func() {
 					v.Move()
-				}
+				})
 			})
 		})
-	}).Label(action + " files")
+	}).Key("files-move").
+		Label(action + " files")
 }
 
-func moveFolders(c *ui.Context, v MoveDialogOptions, dir string, depth int) {
+func moveFolders(v MoveDialogOptions, dir string, depth int) {
 	if depth > 80 {
 		return
 	}
@@ -100,17 +105,19 @@ func moveFolders(c *ui.Context, v MoveDialogOptions, dir string, depth int) {
 		open = &value
 		f.Open[dir] = open
 	}
-	item := ui.TreeItem(c.Key("move-"+dir), filepath.Base(dir), open, func() {
+	// TODO(mygo 1.0): ui.TreeItem is gone: ui.Tree(roots, key, children, row) makes the tree from data, and what is open is .Expanded(set), a *ui.Set of keys
+	item := ui.TreeItem(filepath.Base(dir), open, func() {
 		if *open {
 			if entries := f.Dirs[dir]; entries != nil && entries.Loaded {
 				for _, e := range entries.Entries {
 					if e.Dir {
-						moveFolders(c, v, e.Path, depth+1)
+						moveFolders(v, e.Path, depth+1)
 					}
 				}
 			}
 		}
-	}).Selected(*v.Dest == dir)
+	}).Key("move-" + dir).
+		Selected(*v.Dest == dir)
 	if item.Clicked() {
 		*v.Dest = dir
 		*open = true
@@ -123,22 +130,24 @@ type ConflictDialogOptions struct {
 	Choose func(string)
 }
 
-func ConflictDialog(c *ui.Context, v ConflictDialogOptions) {
-	ui.Modal(c.Key("files-conflict"), v.Open, func() {
-		ui.Column(c).Width(410).Gap(10).Children(func() {
-			ui.Text(c, "An item already exists").FontSize(16).Bold()
-			ui.Text(c, fmt.Sprintf("“%s” already exists in %s. Replace moves the existing item to Trash.", filepath.Base(v.Dest), filepath.Dir(v.Dest))).FontSize(12)
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if ui.Button(c, "Skip").Clicked() {
+func ConflictDialog(v ConflictDialogOptions) {
+	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
+	ui.Modal(v.Open, func() {
+		ui.Column().Style(s.Width(410), s.Gap(10)).Children(func() {
+			ui.Text("An item already exists").Style(s.FontSize(16), s.FontWeight(s.Bold))
+			ui.Textf("“%s” already exists in %s. Replace moves the existing item to Trash.", filepath.Base(v.Dest), filepath.Dir(v.Dest)).Style(s.FontSize(12))
+			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				ui.Button("Skip").OnClick(func() {
 					v.Choose("skip")
-				}
-				if ui.Button(c, "Keep Both").Clicked() {
+				})
+				ui.Button("Keep Both").OnClick(func() {
 					v.Choose("both")
-				}
-				if ui.Button(c, "Replace").Clicked() {
+				})
+				ui.Button("Replace").OnClick(func() {
 					v.Choose("replace")
-				}
+				})
 			})
 		})
-	}).Label("File name conflict")
+	}).Key("files-conflict").
+		Label("File name conflict")
 }

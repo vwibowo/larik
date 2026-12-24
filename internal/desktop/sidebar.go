@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -61,14 +62,17 @@ func (a *App) sidebarExpanded(t *Tab) *bool {
 
 // sidebarView is a card like the panes', left of them under the title bar.
 // Its list is transparent, over the card's face.
-func (a *App) sidebarView(c *ui.Context, k *colors) {
-	side := ui.Column(c.Key("desktop-sidebar")).Fill().MinWidth(0).MinHeight(0)
-	styleCard(c, k, side, k.cardBorder)
+func (a *App) sidebarView(k *colors) {
+	c := ui.Current()
+	side := ui.Column().Key("desktop-sidebar").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
+	styleCard(k, side, k.cardBorder)
 	side.Children(func() {
 		var search ui.Element
-		ui.Row(c).FillWidth().Padding(10, 10, 10, 10).Children(func() {
-			search = ui.SearchField(c.Key("sidebar-search"), &a.sidebarSearch).
-				FillWidth().Height(30).Background(ui.Transparent).Label("Search tabs and panes").Placeholder("Search tabs and panes").
+		ui.Row().Style(s.Width(s.Fill), s.Padding(10, 10, 10, 10)).Children(func() {
+			// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep a.sidebarSearch in a *ui.Signal and pass it
+			search = ui.SearchField(&a.sidebarSearch).
+				Placeholder("Search tabs and panes").Key("sidebar-search").
+				Style(s.Width(s.Fill), s.Height(30), s.Background(s.Transparent)).Label("Search tabs and panes").
 				OnShortcut(0, ui.KeyEscape, func() {
 					// Escape clears the search, and then gives the focus
 					// back to the pane.
@@ -80,13 +84,15 @@ func (a *App) sidebarView(c *ui.Context, k *colors) {
 				})
 			if a.searchFocus {
 				a.searchFocus = false
+				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 				search.Focus()
 			}
 		})
 		now := c.Now()
 		feed := a.sidebarFeed(now)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(feed.needs) > 0 || a.sidebarNeedsOnly {
-			ui.Row(c).FillWidth().Padding(0, 10, 8, 10).Children(func() { a.needsOnlyChip(c, k, len(feed.needs)) })
+			ui.Row().Style(s.Width(s.Fill), s.Padding(0, 10, 8, 10)).Children(func() { a.needsOnlyChip(k, len(feed.needs)) })
 		}
 		query := strings.ToLower(strings.TrimSpace(a.sidebarSearch))
 		selected := ""
@@ -95,17 +101,19 @@ func (a *App) sidebarView(c *ui.Context, k *colors) {
 		}
 		targets := make(map[string]sidebarTarget)
 		visibleTabs := 0
-		list := ui.Sidebar(c.Key("desktop-sidebar-list"), &selected, func() {
-			a.feedSections(c, k, feed, query, now, targets)
+		// TODO(mygo 1.0): ui.Sidebar takes a signal in 1.0, not a pointer: keep selected in a *ui.Signal and pass it
+		list := ui.Sidebar(&selected, func() {
+			a.feedSections(k, feed, query, now, targets)
 			if a.sidebarNeedsOnly {
 				return
 			}
-			a.workspacesSection(c, k, query, targets)
+			a.workspacesSection(k, query, targets)
 			machineName := a.currentMachine().Name
 			if n := a.attentionCount(); n > 0 {
 				machineName = fmt.Sprintf("%s · %d need you", machineName, n)
 			}
-			ui.SidebarSection(c, machineName, a.sidebarSection("machine:"+a.current), func() {
+			ui.SidebarSection(machineName, a.sidebarSection("machine:"+a.current), func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, tab := range slices.Clone(a.tabs) {
 					if tab == nil || tab.Root == nil {
 						continue
@@ -132,11 +140,14 @@ func (a *App) sidebarView(c *ui.Context, k *colors) {
 					targets[id] = sidebarTarget{tab: t}
 					open := a.sidebarExpanded(t)
 					active := a.tab() == t
-					row := ui.SidebarItem(c, id, nil, name).Height(32).MinWidth(0).ClipX().PaddingStart(70).Level(2).
+					row := ui.SidebarItem(id, nil, name).Style(s.Height(32), s.MinWidth(0), s.Overflow(s.ClipX), s.PaddingStart(70)).Level(2).
 						Tooltip(strings.TrimSpace(name + "  " + detail))
 					if active {
+						// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
+						// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 						row.TextColor(k.text).FontWeight(600)
 					} else {
+						// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 						row.TextColor(k.textMuted)
 					}
 					row.Children(func() {
@@ -144,9 +155,10 @@ func (a *App) sidebarView(c *ui.Context, k *colors) {
 						if *open {
 							label = "Collapse " + name
 						}
-						arrow := ui.ButtonBase(c.Key("disclose-"+id)).Absolute().Start(4).Top(3).Size(22, 26).
-							Center().Radius(5).Label(label).Tooltip(label)
+						arrow := ui.ButtonBase().Key("disclose-"+id).Style(s.Position(s.Absolute), s.InsetStart(4), s.Top(3), s.Width(22), s.Height(26), s.Align(s.Center), s.Justify(s.Center), s.Radius(5)).Label(label).Tooltip(label)
+						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 						if arrow.Hovered() {
+							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 							arrow.Background(k.hover)
 						}
 						arrow.Children(func() {
@@ -154,14 +166,17 @@ func (a *App) sidebarView(c *ui.Context, k *colors) {
 							if !*open {
 								rotation = -90
 							}
-							ui.Icon(c, icon("chevron-down")).Size(12, 12).Rotate(rotation).TextColor(k.iconMuted)
+							// TODO(mygo 1.0): .TextColor(k.iconMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+							ui.Icon(icon("chevron-down")).Style(s.Width(12), s.Height(12), s.TextColor(k.iconMuted)).Rotate(rotation)
 						})
-						if arrow.Clicked() {
+						// TODO(mygo 1.0): this handler changes *open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+						arrow.OnClick(func() {
 							*open = !*open
-						}
-						a.tiles(c, k, t).Absolute().Start(28).Top(6)
+						})
+						a.tiles(k, t).Style(s.Position(s.Absolute), s.InsetStart(28), s.Top(6))
 						if n := a.tabAttention(t); n > 0 {
-							attentionMark(c, k, n, 10)
+							attentionMark(k, n, 10)
 						}
 					})
 					row.ContextMenu(func(m *ui.Menu) { a.tabMenu(m, t) })
@@ -178,36 +193,45 @@ func (a *App) sidebarView(c *ui.Context, k *colors) {
 						paneID := fmt.Sprintf("pane:%d", p.ID)
 						targets[paneID] = sidebarTarget{tab: t, pane: p}
 						picked := active && t.Focus == p
-						item := ui.SidebarItem(c, paneID, nil, paneName).Height(30).MinWidth(0).ClipX().PaddingStart(68).Level(3).
+						item := ui.SidebarItem(paneID, nil, paneName).Style(s.Height(30), s.MinWidth(0), s.Overflow(s.ClipX), s.PaddingStart(68)).Level(3).
 							Tooltip(strings.TrimSpace(paneName + "  " + paneDetail))
 						if picked {
 							if a.focusedWin {
-								item.Background(c.Theme().Accent).TextColor(c.Theme().AccentText)
+								// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+								// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+								item.Background(s.Palette.Accent).TextColor(s.Palette.AccentText)
 							} else {
+								// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+								// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 								item.Background(k.pressed).TextColor(k.text)
 							}
 						} else {
+							// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 							item.TextColor(k.text)
 						}
 						item.Children(func() {
 							if a.needsYou(p) {
-								attentionMark(c, k, 1, 10)
+								attentionMark(k, 1, 10)
 							}
-							ui.Box(c).Absolute().Start(35).Top(5).Size(tileW+2, tileH+4).Draw(func(painter *ui.Painter, r ui.Rect) {
+							ui.Box().Style(s.Position(s.Absolute), s.InsetStart(35), s.Top(5), s.Width(tileW+2), s.Height(tileH+4)).Draw(func(painter *ui.Painter, r ui.Rect) {
 								drawTile(painter, k, ui.Rect{X: r.X + 1, Y: r.Y + 2, W: tileW, H: tileH}, paneProgram(p), true)
 							})
 						})
 					}
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if query != "" && visibleTabs == 0 {
-					ui.Text(c, "No matching tabs or panes").FontSize(12).TextColor(k.textMuted).Padding(10, 8)
+					// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("No matching tabs or panes").Style(s.FontSize(12), s.TextColor(k.textMuted), s.Padding(10, 8))
 				}
 			})
 			for _, m := range feed.machines {
-				a.machineSection(c, k, m, query, now, targets)
+				a.machineSection(k, m, query, now, targets)
 			}
-		}).Grow(1).MinHeight(0).FillWidth().Padding(0, 10, 10, 10).Background(ui.Transparent).Label("Tabs and panes")
+		}).Key("desktop-sidebar-list").
+			Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(0, 10, 10, 10), s.Background(s.Transparent)).Label("Tabs and panes")
 		a.sidebarFocused = search.Focused() || list.FocusWithin()
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		if list.Changed() {
 			if target, ok := targets[selected]; ok && target.jump != nil {
 				target.jump()

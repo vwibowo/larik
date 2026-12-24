@@ -105,7 +105,7 @@ func TestBoardShowsOnlyItsWorkspace(t *testing.T) {
 	a.openWorkspaceID(one.ID)
 	tab := a.tab()
 	p := tab.Focus
-	tt := ui.NewTester(func(c *ui.Context) { a.tasksView(c, &lightColors, tab, p) }, 900, 600)
+	tt := ui.NewTester(func() { a.tasksView(&lightColors, tab, p) }, 900, 600)
 	if !tt.HasText("first thing") || tt.HasText("second thing") || !tt.HasText("One") {
 		t.Fatalf("board of One shows %v", tt.Texts())
 	}

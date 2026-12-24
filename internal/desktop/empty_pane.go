@@ -7,53 +7,59 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
-	ui.Column(c).Fill().MinWidth(0).MinHeight(0).Justify(ui.Center).Children(func() {
-		ui.Scroll(c).FillWidth().MaxHeightPercent(100).MinHeight(0).Children(func() {
+func (a *App) emptyPaneView(k *colors, t *Tab, p *Pane) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Justify(style.Center)).Children(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(style.Percent(100)), style.MinHeight(0)).Children(func() {
 			// The scroll area takes its content height in a tall pane and
 			// shrinks to the available height in a short split.
-			ui.Column(c).MinHeight(490).MinWidth(0).
-				Padding(24, 18, 18, 18).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Column(c).Width(380).MaxWidthPercent(100).MinWidth(0).Gap(15).Children(func() {
-					ui.Text(c, "New Pane").FontSize(17).FontWeight(700).TextColor(k.text).
-						TextAlign(ui.Center).FillWidth()
-					ui.Row(c).Gap(5).AlignItems(ui.Center).Justify(ui.Center).MinWidth(0).Children(func() {
-						ui.Text(c, "in").FontSize(11.5).TextColor(k.textFaint).Shrink(0)
-						ui.Text(c, shortDir(p.startDir)).FontSize(11.5).TextColor(k.textMuted).
-							SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			ui.Column().Style(style.MinHeight(490), style.MinWidth(0), style.Padding(24, 18, 18, 18), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Column().Style(style.Width(380), style.MaxWidth(style.Percent(100)), style.MinWidth(0), style.Gap(15)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("New Pane").Style(style.FontSize(17), style.FontWeight(700), style.TextColor(k.text), style.TextAlign(style.Center), style.Width(style.Fill))
+					ui.Row().Style(style.Gap(5), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text("in").Style(style.FontSize(11.5), style.TextColor(k.textFaint), style.NoShrink(true))
+						// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(shortDir(p.startDir)).Style(style.FontSize(11.5), style.TextColor(k.textMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if a.isRemote() {
 							// The folder picker shows this machine's disk.
-							ui.Text(c, "on "+a.currentMachine().Name).FontSize(11.5).TextColor(k.textFaint).Shrink(0)
+							// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text("on "+a.currentMachine().Name).Style(style.FontSize(11.5), style.TextColor(k.textFaint), style.NoShrink(true))
 							return
 						}
-						change := ui.ButtonBase(c).Padding(0, 3).Role(ui.RoleButton).
-							Label("Change folder").Tooltip("Change folder (O)").Cursor(ui.CursorPointer).Shrink(0)
+						change := ui.ButtonBase().Style(style.Padding(0, 3), style.Cursor(style.CursorPointer), style.NoShrink(true)).Role(ui.RoleButton).
+							Label("Change folder").Tooltip("Change folder (O)")
 						change.Children(func() {
-							ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, "Change…").FontSize(11.5).TextColor(k.accent)
-								ui.Text(c, "O").FontSize(10.5).TextColor(k.textFaint)
+							ui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
+								// TODO(mygo 1.0): .TextColor(k.accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text("Change…").Style(style.FontSize(11.5), style.TextColor(k.accent))
+								// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text("O").Style(style.FontSize(10.5), style.TextColor(k.textFaint))
 							})
 						})
-						if change.Clicked() {
+						change.OnClick(func() {
 							a.chooseEmptyDir(p)
-						}
+						})
 					})
-					ui.Column(c).Gap(4).Children(func() {
+					ui.Column().Style(style.Gap(4)).Children(func() {
 						for i, choice := range panePlugins.All() {
 							if !a.paneOffered(choice.Kind) {
 								continue
 							}
 							kind := choice.Kind
-							a.paneChoice(c.Key(i), k, t, p, choice.Name, choice.Detail, kindTile(choice.Kind), choice.Shortcut, choice.Default,
+							// TODO(mygo 1.0): paneChoice no longer takes a context: give the key to the element it makes with .Key
+							a.paneChoice(k, t, p, choice.Name, choice.Detail, kindTile(choice.Kind), choice.Shortcut, choice.Default,
 								func() { a.startRegisteredPane(p, kind) })
 						}
 					})
 					launchers, root, launchErr := launchersFor(p.startDir)
 					if len(launchers) > 0 || launchErr != nil {
-						a.launcherChoices(c, k, t, p, launchers, root, launchErr)
+						a.launcherChoices(k, t, p, launchers, root, launchErr)
 					}
 					var hints []string
 					for _, plugin := range panePlugins.All() {
@@ -76,8 +82,8 @@ func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 						hints = append(hints, "O to change folder")
 					}
 					hint := strings.Join(hints, " · ")
-					ui.Text(c, hint).FontSize(11).TextColor(k.textFaint).
-						TextAlign(ui.Center).FillWidth().Margin(6, 0, 0, 0)
+					// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(hint).Style(style.FontSize(11), style.TextColor(k.textFaint), style.TextAlign(style.Center), style.Width(style.Fill), style.Margin(6, 0, 0, 0))
 				})
 			})
 		})
@@ -86,10 +92,11 @@ func (a *App) emptyPaneView(c *ui.Context, k *colors, t *Tab, p *Pane) {
 
 // launcherChoices lists the user's launchers under the built-in choices:
 // the global ones, then the project's under its folder's name.
-func (a *App) launcherChoices(c *ui.Context, k *colors, t *Tab, p *Pane, launchers []paneLauncher, root string, err error) {
-	ui.Column(c.Key("launchers")).Gap(4).Children(func() {
+func (a *App) launcherChoices(k *colors, t *Tab, p *Pane, launchers []paneLauncher, root string, err error) {
+	ui.Column().Key("launchers").Style(style.Gap(4)).Children(func() {
 		heading := func(s string) {
-			ui.Text(c, s).FontSize(11).FontWeight(600).TextColor(k.textFaint).Padding(8, 10, 2, 10)
+			// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(s).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(k.textFaint), style.Padding(8, 10, 2, 10))
 		}
 		heading("Launchers")
 		project := false
@@ -99,29 +106,32 @@ func (a *App) launcherChoices(c *ui.Context, k *colors, t *Tab, p *Pane, launche
 				heading(filepath.Base(root))
 			}
 			l := l
-			a.paneChoice(c.Key(fmt.Sprintf("launcher-%d", i)), k, t, p, l.Name, l.detail(), l.tile(), launcherKey(i), false,
+			// TODO(mygo 1.0): paneChoice no longer takes a context: give the key to the element it makes with .Key
+			a.paneChoice(k, t, p, l.Name, l.detail(), l.tile(), launcherKey(i), false,
 				func() { a.openLauncher(p, l) })
 		}
 		if err != nil {
-			ui.Text(c, err.Error()).FontSize(11).TextColor(k.textFaint).MaxLines(2).Ellipsis("…").Padding(2, 10)
+			// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(err.Error()).Style(style.FontSize(11), style.TextColor(k.textFaint), style.MaxLines(2), style.Ellipsis("…"), style.Padding(2, 10))
 		}
 	})
 }
 
 // paneChoice is a row of the empty pane: a built-in pane or a launcher,
 // which open opens.
-func (a *App) paneChoice(c *ui.Context, k *colors, t *Tab, p *Pane, name, detail string, tile program, shortcut string, isDefault bool, open func()) {
+func (a *App) paneChoice(k *colors, t *Tab, p *Pane, name, detail string, tile program, shortcut string, isDefault bool, open func()) {
 	available := true
 	label := name + " coming soon"
 	if available {
 		label = "Open " + name
 	}
-	row := ui.ButtonBase(c).Height(52).FillWidth().MinWidth(0).Padding(6, 10).
-		Gap(11).Radius(9).AlignItems(ui.Center).Role(ui.RoleButton).
+	row := ui.ButtonBase().Style(style.Height(52), style.Width(style.Fill), style.MinWidth(0), style.Padding(6, 10), style.Gap(11), style.Radius(9), style.Align(style.Center)).Role(ui.RoleButton).
 		Label(label).Disabled(!available)
 	if available {
-		row.Cursor(ui.CursorPointer)
+		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
+		row.Cursor(style.CursorPointer)
 		if isDefault && a.focusReq == p && a.tab() == t {
+			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 			row.Focus()
 			a.focusReq = nil
 		}
@@ -132,25 +142,28 @@ func (a *App) paneChoice(c *ui.Context, k *colors, t *Tab, p *Pane, name, detail
 	}
 	row.Children(func() {
 		// The same tile the pane will show in its tab and the sidebar.
-		ui.Box(c).Size(tileW+2, tileH+4).Shrink(0).Draw(func(painter *ui.Painter, r ui.Rect) {
+		ui.Box().Style(style.Width(tileW+2), style.Height(tileH+4), style.NoShrink(true)).Draw(func(painter *ui.Painter, r ui.Rect) {
 			drawTile(painter, k, ui.Rect{X: r.X + 1, Y: r.Y + 2, W: tileW, H: tileH}, tile, true)
 		})
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, name).FontSize(12.5).FontWeight(650).TextColor(k.text).
-				SingleLine().Ellipsis("…")
-			ui.Text(c, detail).FontSize(11).TextColor(k.textFaint).
-				MaxLines(2).Ellipsis("…")
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(name).Style(style.FontSize(12.5), style.FontWeight(650), style.TextColor(k.text), style.SingleLine(true), style.Ellipsis("…"))
+			// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(detail).Style(style.FontSize(11), style.TextColor(k.textFaint), style.MaxLines(2), style.Ellipsis("…"))
 		})
 		if available {
-			ui.Text(c, shortcut).FontSize(11).TextColor(k.textFaint).Shrink(0)
+			// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(shortcut).Style(style.FontSize(11), style.TextColor(k.textFaint), style.NoShrink(true))
 		} else {
-			ui.Text(c, "Soon").FontSize(10.5).TextColor(k.textFaint).
-				Padding(3, 6).Radius(5).Background(k.hover).Shrink(0)
+			// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(k.hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("Soon").Style(style.FontSize(10.5), style.TextColor(k.textFaint), style.Padding(3, 6), style.Radius(5), style.Background(k.hover), style.NoShrink(true))
 		}
 	})
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if available && row.Clicked() {
 		t.setFocus(p)
-		a.later(c, open)
+		a.later(open)
 	}
 }
 

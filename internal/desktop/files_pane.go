@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -342,12 +343,15 @@ var (
 	filesRenderIcon   = databaseSVG(`<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>`)
 )
 
-func (a *App) filesButton(c *ui.Context, key string, graphic *ui.SVG, tip string, on bool, fn func()) {
-	b := ui.Box(c.Key(key)).Size(28, 28).Center().Radius(6).Focusable().Label(tip).Tooltip(tip)
+func (a *App) filesButton(key string, graphic *ui.SVG, tip string, on bool, fn func()) {
+	b := ui.Box().Key(key).Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(6)).Focusable().Label(tip).Tooltip(tip)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if on || b.Hovered() {
-		b.Background(c.Theme().SurfaceHover)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(s.Palette.SurfaceHover)
 	}
-	b.Children(func() { ui.Icon(c, graphic).Size(15, 15).TextColor(c.Theme().Text) })
+	b.Children(func() { ui.Icon(graphic).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.Text)) })
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if b.Clicked() && fn != nil {
 		fn()
 	}
@@ -355,12 +359,12 @@ func (a *App) filesButton(c *ui.Context, key string, graphic *ui.SVG, tip string
 
 func (a *App) filesMenu(m *ui.Menu, p *Pane, path string, dir, root bool) {
 	if root {
-		if m.Item("Choose Folder…").Chosen() {
+		m.Item("Choose Folder…").OnClick(func() {
 			a.chooseFilesRoot(p)
-		}
-		if m.Item("Refresh").Chosen() {
+		})
+		m.Item("Refresh").OnClick(func() {
 			a.refreshFiles(p)
-		}
+		})
 		m.Separator()
 	}
 	filespane.Menu(m, filespane.MenuOptions{
@@ -376,20 +380,20 @@ func (a *App) filesMenu(m *ui.Menu, p *Pane, path string, dir, root bool) {
 	})
 }
 
-func (a *App) filesView(c *ui.Context, p *Pane, opacity float32) {
+func (a *App) filesView(p *Pane, opacity float32) {
 	f := p.filesState()
 	if f == nil {
 		return
 	}
 	wantFocus := a.focusReq == p && a.tab() == p.Tab
-	filespane.PaneView(c, filespane.PaneViewOptions{
+	filespane.PaneView(filespane.PaneViewOptions{
 		State: f, Focus: wantFocus, OnFocusHandled: func() { a.focusReq = nil },
 		Tree: filespane.TreeViewOptions{
 			MoreIcon: filesMoreIcon, OnTreeFocus: func() { a.focusReq = nil },
 			CanBrowse: a.win != nil, Bulk: true,
 			Menu: func(m *ui.Menu, path string, dir, root bool) { a.filesMenu(m, p, path, dir, root) },
 			DropTarget: func(item ui.Element, path string, opacity float32) {
-				a.filesDropTarget(item, p, path, opacity, colorsOf(c).accent)
+				a.filesDropTarget(item, p, path, opacity, colorsOf().accent)
 			},
 			BrowseRoot: func() { a.chooseFilesRoot(p) }, Refresh: func() { a.refreshFiles(p) }, Search: func() { a.searchFiles(p) },
 			LoadDir:    func(path string) { a.loadFilesDir(p, path) },
@@ -397,7 +401,7 @@ func (a *App) filesView(c *ui.Context, p *Pane, opacity float32) {
 			Trash:      func(paths []string) { a.beginTrashFiles(p, paths) },
 			ClickFile:  func(path string, dir bool, mods ui.Modifiers) { a.clickFilesEntry(p, path, dir, mods) },
 			RightClick: func(path string, dir bool) { a.rightClickFilesEntry(p, path, dir) },
-			DragItem:   func(item ui.Element, entry filespane.Entry) { a.dragFilesEntry(c, item, p, entry) },
+			DragItem:   func(item ui.Element, entry filespane.Entry) { a.dragFilesEntry(item, p, entry) },
 		},
 		Preview: filespane.PreviewViewOptions{
 			Opacity: opacity, BackIcon: filesBackIcon, WrapIcon: filesWrapIcon,
@@ -408,7 +412,7 @@ func (a *App) filesView(c *ui.Context, p *Pane, opacity float32) {
 			Discard:    func() { a.discardFilesEdits(p) },
 			OpenLink:   func(dest string) { a.openFilesLink(p, dest) },
 			IconButton: func(key string, graphic *ui.SVG, tip string, on bool, fn func()) {
-				a.filesButton(c, key, graphic, tip, on, fn)
+				a.filesButton(key, graphic, tip, on, fn)
 			},
 			OpenPath: func(path string) { _ = mygo.Shell.OpenExternal(path) },
 			ShowFile: func(path string) { mygo.Shell.ShowItemInFolder(path) },
@@ -416,13 +420,13 @@ func (a *App) filesView(c *ui.Context, p *Pane, opacity float32) {
 	})
 }
 
-func (a *App) filesShortcuts(c *ui.Context) {
+func (a *App) filesShortcuts() {
 	t := a.tab()
 	if t == nil || t.Focus == nil || t.Focus.filesState() == nil || a.paletteOpen || a.cheatOpen {
 		return
 	}
 	p := t.Focus
-	p.filesState().Shortcuts(c, filespane.ShortcutActions{
+	p.filesState().Shortcuts(filespane.ShortcutActions{
 		Refresh:    func() { a.refreshFiles(p) },
 		ToggleEdit: func() { a.toggleFilesEdit(p) },
 		Save:       func() { a.saveFilesEdits(p, false, nil, nil) },

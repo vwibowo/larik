@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -258,7 +259,7 @@ func (a *App) openCheatSheet() {
 
 // cheatSheet draws every keyboard shortcut over the window, in two
 // columns, with a filter.
-func (a *App) cheatSheet(c *ui.Context, k *colors) {
+func (a *App) cheatSheet(k *colors) {
 	if !a.cheatOpen {
 		return
 	}
@@ -275,33 +276,55 @@ func (a *App) cheatSheet(c *ui.Context, k *colors) {
 		heights[i] += len(g.rows) + 2
 	}
 	was := a.cheatOpen
-	ui.DialogBase(c, &a.cheatOpen, func(backdrop, panel ui.Element) {
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.cheatOpen in a *ui.Signal and pass it
+	ui.DialogBase(&a.cheatOpen, func(backdrop, panel ui.Element) {
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		backdrop.Background(k.backdrop).Padding(40, 24)
+		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MaxHeightPercent is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MaxWidthPercent is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(860).MaxWidthPercent(100).MaxHeightPercent(100).Radius(16).Background(k.panel).Border(1, k.panelBorder).
-			Shadow(0, 24, 60, -8, ui.RGBA(0, 0, 0, 0.28)).Clip().Label("Keyboard shortcuts")
-		ui.Row(c).Padding(14, 18).Gap(12).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.panelBorder).Children(func() {
-			ui.Icon(c, icon("keyboard")).Size(18, 18).TextColor(k.textMuted)
-			ui.Text(c, "Keyboard Shortcuts").FontSize(15).FontWeight(700).TextColor(k.text).Shrink(0)
-			ui.TextInputBase(c, &a.cheatQuery).Grow(1).MinWidth(0).FontSize(13.5).Placeholder("Filter").
+			Shadow(0, 24, 60, -8, style.RGBA(0, 0, 0, 0.28)).Clip().Label("Keyboard shortcuts")
+		// TODO(mygo 1.0): .BorderColor(k.panelBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Padding(14, 18), style.Gap(12), style.Align(style.Center), style.BorderColor(k.panelBorder), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(icon("keyboard")).Style(style.Width(18), style.Height(18), style.TextColor(k.textMuted))
+			// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("Keyboard Shortcuts").Style(style.FontSize(15), style.FontWeight(700), style.TextColor(k.text), style.NoShrink(true))
+			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.cheatQuery in a *ui.Signal and pass it
+			ui.TextInputBase(&a.cheatQuery).Placeholder("Filter").Style(style.Grow(1), style.MinWidth(0), style.FontSize(13.5)).
 				Label("Filter shortcuts").AutoFocus()
-			edit := ui.ButtonBase(c).Padding(3, 6).Radius(6).Role(ui.RoleButton).Label("Customize shortcuts").
-				Cursor(ui.CursorPointer).Shrink(0)
-			edit.Children(func() { ui.Text(c, "Customize…").FontSize(12.5).TextColor(k.accent) })
-			if edit.Clicked() {
+			edit := ui.ButtonBase().Style(style.Padding(3, 6), style.Radius(6), style.Cursor(style.CursorPointer), style.NoShrink(true)).Role(ui.RoleButton).Label("Customize shortcuts")
+
+			edit.Children(func() {
+				// TODO(mygo 1.0): .TextColor(k.accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("Customize…").Style(style.FontSize(12.5), style.TextColor(k.accent))
+			})
+			// TODO(mygo 1.0): this handler changes a.cheatOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			edit.OnClick(func() {
 				a.cheatOpen = false
 				a.openShortcutSettings()
-			}
+			})
 		})
-		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(groups) == 0 {
-				ui.Text(c, "No matching shortcuts").FontSize(13).TextColor(k.textFaint).Padding(18)
+				// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("No matching shortcuts").Style(style.FontSize(13), style.TextColor(k.textFaint), style.Padding(18))
 				return
 			}
-			ui.Row(c).Padding(10, 18, 18, 18).Gap(28).AlignItems(ui.Start).Children(func() {
+			ui.Row().Style(style.Padding(10, 18, 18, 18), style.Gap(28), style.Align(style.Start)).Children(func() {
 				for ci, col := range cols {
-					ui.Column(c.Key(ci)).Grow(1).Basis(0).MinWidth(0).Gap(14).Children(func() {
+					ui.Column().Key(ci).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(14)).Children(func() {
 						for _, g := range col {
-							a.cheatGroupView(c.Key(g.name), k, g)
+							// TODO(mygo 1.0): cheatGroupView no longer takes a context: give the key to the element it makes with .Key
+							a.cheatGroupView(k, g)
 						}
 					})
 				}
@@ -315,13 +338,17 @@ func (a *App) cheatSheet(c *ui.Context, k *colors) {
 	}
 }
 
-func (a *App) cheatGroupView(c *ui.Context, k *colors, g cheatGroup) {
-	ui.Column(c).Gap(1).Children(func() {
-		ui.Text(c, g.name).FontSize(11.5).FontWeight(700).TextColor(k.textFaint).Padding(6, 0, 4, 0)
+func (a *App) cheatGroupView(k *colors, g cheatGroup) {
+	ui.Column().Style(style.Gap(1)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(g.name).Style(style.FontSize(11.5), style.FontWeight(700), style.TextColor(k.textFaint), style.Padding(6, 0, 4, 0))
 		for i, r := range g.rows {
-			ui.Row(c.Key(i)).MinHeight(24).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, r.title).FontSize(12.5).TextColor(k.text).Grow(1).MinWidth(0).MaxLines(2).Ellipsis("…")
-				ui.Text(c, r.keys).FontSize(12).TextColor(k.textMuted).Padding(1, 7).Radius(5).Background(k.hover).Shrink(0)
+			ui.Row().Key(i).Style(style.MinHeight(24), style.Gap(12), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(r.title).Style(style.FontSize(12.5), style.TextColor(k.text), style.Grow(1), style.MinWidth(0), style.MaxLines(2), style.Ellipsis("…"))
+				// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Background(k.hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(r.keys).Style(style.FontSize(12), style.TextColor(k.textMuted), style.Padding(1, 7), style.Radius(5), style.Background(k.hover), style.NoShrink(true))
 			})
 		}
 	})

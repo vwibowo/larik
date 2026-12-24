@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"larik/internal/desktop/team"
@@ -279,7 +280,7 @@ func (a *App) workspaceSummary(w team.Workspace, tasks []team.Task) string {
 
 // workspacesSection lists the workspaces in the sidebar, and a row to make
 // one. The team works on this computer, so it shows there only.
-func (a *App) workspacesSection(c *ui.Context, k *colors, query string, targets map[string]sidebarTarget) {
+func (a *App) workspacesSection(k *colors, query string, targets map[string]sidebarTarget) {
 	if a.team == nil || a.isRemote() {
 		return
 	}
@@ -298,23 +299,24 @@ func (a *App) workspacesSection(c *ui.Context, k *colors, query string, targets 
 		title = fmt.Sprintf("Workspaces · %d need you", n)
 	}
 	open := a.sidebarSection("workspaces")
-	ui.SidebarSection(c, title, open, func() {
+	ui.SidebarSection(title, open, func() {
 		for _, w := range shown {
-			a.workspaceItem(c, k, w, targets)
+			a.workspaceItem(k, w, targets)
 		}
 		if query == "" {
 			id := "ws:new"
 			targets[id] = sidebarTarget{jump: a.newWorkspace}
-			item := ui.SidebarItem(c, id, nil, "New Workspace…").Height(30).MinWidth(0).PaddingStart(36).
-				TextColor(k.textMuted).Tooltip("Make a Workspace for a project folder: a task board of its own for the AI team")
+			// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			item := ui.SidebarItem(id, nil, "New Workspace…").Style(style.Height(30), style.MinWidth(0), style.PaddingStart(36), style.TextColor(k.textMuted)).Tooltip("Make a Workspace for a project folder: a task board of its own for the AI team")
 			item.Children(func() {
-				ui.Icon(c, icon("plus")).Absolute().Start(12).Top(8).Size(14, 14).TextColor(k.iconMuted)
+				// TODO(mygo 1.0): .TextColor(k.iconMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(icon("plus")).Style(style.Position(style.Absolute), style.InsetStart(12), style.Top(8), style.Width(14), style.Height(14), style.TextColor(k.iconMuted))
 			})
 		}
 	})
 }
 
-func (a *App) workspaceItem(c *ui.Context, k *colors, w team.Workspace, targets map[string]sidebarTarget) {
+func (a *App) workspaceItem(k *colors, w team.Workspace, targets map[string]sidebarTarget) {
 	id := fmt.Sprintf("ws:%d", w.ID)
 	wid := w.ID
 	targets[id] = sidebarTarget{jump: func() { a.openWorkspaceID(wid) }}
@@ -343,50 +345,55 @@ func (a *App) workspaceItem(c *ui.Context, k *colors, w team.Workspace, targets 
 		// The field takes the row's place.
 		title, summary = "", ""
 	}
-	item := twoLineItem(c, k, id, title, summary, "", tip, 36, func() {
-		ui.Box(c).Absolute().Start(8).Top(8).Size(tileW+2, tileH+4).Draw(func(p *ui.Painter, r ui.Rect) {
+	item := twoLineItem(k, id, title, summary, "", tip, 36, func() {
+		ui.Box().Style(style.Position(style.Absolute), style.InsetStart(8), style.Top(8), style.Width(tileW+2), style.Height(tileH+4)).Draw(func(p *ui.Painter, r ui.Rect) {
 			drawTile(p, k, ui.Rect{X: r.X + 1, Y: r.Y + 2, W: tileW, H: tileH}, boardProgram, true)
 		})
 		if busy && needs == 0 {
-			ui.Box(c).Absolute().Start(8+tileW-3).Top(6).Size(8, 8).Draw(func(p *ui.Painter, r ui.Rect) {
-				p.Stroke(r, k.busy, 4, 1.6)
+			ui.Box().Style(style.Position(style.Absolute), style.InsetStart(8+tileW-3), style.Top(6), style.Width(8), style.Height(8)).Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Border(r, k.busy, 1.6, 4)
 			})
 		}
 		if needs > 0 {
-			attentionMark(c, k, needs, 10)
+			attentionMark(k, needs, 10)
 		}
 		if a.renamingWorkspace == w.ID {
-			a.workspaceRenameField(c, w)
+			a.workspaceRenameField(w)
 		}
 	})
 	if shown {
+		// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 		item.FontWeight(600)
 	}
 	item.ContextMenu(func(m *ui.Menu) {
-		if m.Item("Open").Chosen() {
+		m.Item("Open").OnClick(func() {
 			a.openWorkspaceID(wid)
-		}
-		if m.Item("Rename…").Chosen() {
+		})
+		// TODO(mygo 1.0): this handler changes a.renamingWorkspace, a.workspaceRenameText, a.workspaceRenameFocus, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		m.Item("Rename…").OnClick(func() {
 			a.renamingWorkspace, a.workspaceRenameText, a.workspaceRenameFocus = wid, w.Name, false
-		}
+		})
 		m.Separator()
-		if m.Item("Delete Workspace…").Chosen() {
+		m.Item("Delete Workspace…").OnClick(func() {
 			a.laterService(func() { a.confirmDeleteWorkspace(wid) })
-		}
+		})
 	})
 }
 
 // workspaceRenameField edits a workspace's name over its row, as the tab
 // strip renames a tab: Enter or moving away keeps it, Escape goes back.
-func (a *App) workspaceRenameField(c *ui.Context, w team.Workspace) {
-	in := compactField(c, ui.TextInput(c.Key("ws-rename"), &a.workspaceRenameText).Placeholder(filepath.Base(w.Dir)).
-		Absolute().Start(32).Right(6).Top(8)).AutoFocus().Label("Workspace name")
+func (a *App) workspaceRenameField(w team.Workspace) {
+	// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.workspaceRenameText in a *ui.Signal and pass it
+	in := compactField(ui.TextInput(&a.workspaceRenameText).Placeholder(filepath.Base(w.Dir)).Key("ws-rename").
+		Style(style.Position(style.Absolute), style.InsetStart(32), style.Right(6), style.Top(8))).AutoFocus().Label("Workspace name")
 	done := func(keep bool) {
 		if keep {
 			a.renameWorkspace(w.ID, a.workspaceRenameText)
 		}
 		a.renamingWorkspace, a.workspaceRenameFocus = 0, false
 	}
+	// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
+	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 	switch {
 	case in.Shortcut(0, ui.KeyEscape):
 		done(false)

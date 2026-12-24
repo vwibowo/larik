@@ -219,8 +219,9 @@ func TestGridEditingFlow(t *testing.T) {
 	d := editableState()
 	defer d.Close()
 	loads, commits := 0, 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		Results(c, c.Theme(), ResultsOptions{State: d, LoadRows: func() { loads++ }, Commit: func() { commits++ },
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		Results(c.Theme(), ResultsOptions{State: d, LoadRows: func() { loads++ }, Commit: func() { commits++ },
 			Discard: func() { d.Edits = Edits{} }, Preview: func() (string, error) { return "UPDATE …", nil }})
 	}, 1100, 550)
 	if err := tt.Click("hello"); err != nil {
@@ -287,8 +288,9 @@ func TestReadOnlyGridHasNoEditControls(t *testing.T) {
 	d := editableState()
 	defer d.Close()
 	d.ReadOnly = true
-	tt := ui.NewTester(func(c *ui.Context) {
-		Results(c, c.Theme(), ResultsOptions{State: d, LoadRows: func() {}})
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		Results(c.Theme(), ResultsOptions{State: d, LoadRows: func() {}})
 	}, 1100, 550)
 	if tt.HasText("Add row") || !tt.HasText("Read-only connection") {
 		t.Fatalf("read-only grid: %q", tt.Texts())

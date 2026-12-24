@@ -80,7 +80,7 @@ func TestTeamSmokePermissionWaitRetainsWorkerInRealSession(t *testing.T) {
 	tab := a.newTab(dir)
 	p := tab.Focus
 	a.startTasksIn(p, w, dir)
-	tt := ui.NewTester(func(c *ui.Context) { a.tasksView(c, &lightColors, tab, p) }, 1000, 800)
+	tt := ui.NewTester(func() { a.tasksView(&lightColors, tab, p) }, 1000, 800)
 	if !tt.HasText("Needs you") || !tt.HasText("FakeAgent needs permission") || !tt.HasText("Queued") ||
 		!tt.HasText("Worker limit reached — 1 of 1 slots occupied") {
 		t.Fatalf("board hid permission/queue state: %v", tt.Texts())
@@ -123,7 +123,7 @@ func TestTeamSmokeReviewRetryAndApproveThroughUI(t *testing.T) {
 			if _, err := a.team.Do(task.ID, "done", "ready for review"); err != nil {
 				t.Fatal(err)
 			}
-			tt := ui.NewTester(func(c *ui.Context) { a.tasksView(c, &lightColors, tab, p) }, 1600, 1100)
+			tt := ui.NewTester(func() { a.tasksView(&lightColors, tab, p) }, 1600, 1100)
 			click := func(label string) {
 				t.Helper()
 				if err := tt.Click(label); err != nil {

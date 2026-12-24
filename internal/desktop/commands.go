@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -606,47 +607,50 @@ func (a *App) openPalette() {
 // shortcuts handles the keys the menus do not: Control-Tab between tabs,
 // and commands given keys by a preset or the settings. The window's
 // shortcuts come before the terminal's keys.
-func (a *App) shortcuts(c *ui.Context) {
+func (a *App) shortcuts() {
+	c := ui.Current()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.empty && !a.sidebarFocused && !a.paletteOpen && !a.hostOpen && !a.cheatOpen && a.renaming == nil {
 		p := t.Focus
 		for _, plugin := range panePlugins.All() {
 			if !a.paneOffered(plugin.Kind) {
 				continue
 			}
-			if c.Shortcut(0, plugin.Key) {
+			ui.Shortcut(0, plugin.Key, func() {
 				kind := plugin.Kind
-				a.later(c, func() { a.startRegisteredPane(p, kind) })
-			}
+				a.later(func() { a.startRegisteredPane(p, kind) })
+			})
 		}
+		// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
 		if c.Shortcut(0, ui.KeyO) && !a.isRemote() {
-			a.later(c, func() { a.chooseEmptyDir(p) })
+			a.later(func() { a.chooseEmptyDir(p) })
 		}
 		launchers, _, _ := launchersFor(p.startDir)
 		for i, key := range launcherKeys {
 			if i < len(launchers) && c.Shortcut(0, key) {
 				l := launchers[i]
-				a.later(c, func() { a.openLauncher(p, l) })
+				a.later(func() { a.openLauncher(p, l) })
 			}
 		}
 	}
 	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.instance != nil {
 		if binding, ok := paneBindings[t.Focus.instance.Kind()]; ok && binding.keys != nil {
-			binding.keys(a, c)
+			binding.keys(a)
 		}
 	}
-	if c.Shortcut(ui.Ctrl, ui.KeyTab) {
+	ui.Shortcut(ui.Ctrl, ui.KeyTab, func() {
 		a.cycleBrowserOrTab(1)
-	}
-	if c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
+	})
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab, func() {
 		a.cycleBrowserOrTab(-1)
-	}
+	})
 	for _, cmd := range commands {
 		if len(a.menuCommands[cmd]) > 0 {
 			continue
 		}
 		if acc := effectiveAccel(cmd); acc != "" && (prefs.KeyboardPreset != "" || prefs.Shortcuts[cmd.Title] != "") {
 			if mods, key, ok := parsePresetShortcut(acc); ok && c.Shortcut(mods, key) {
-				a.later(c, func() { cmd.Run(a) })
+				a.later(func() { cmd.Run(a) })
 			}
 		}
 	}
@@ -732,7 +736,8 @@ func fuzzy(s, q string) bool {
 }
 
 // palette draws the command palette, over the window.
-func (a *App) palette(c *ui.Context, k *colors) {
+func (a *App) palette(k *colors) {
+	c := ui.Current()
 	if !a.paletteOpen {
 		return
 	}
@@ -751,22 +756,39 @@ func (a *App) palette(c *ui.Context, k *colors) {
 	// reveal scrolls the selection into view in the frame the keys or the
 	// query move it, and only then, so that the wheel scrolls the list.
 	reveal := false
-	ui.DialogBase(c, &a.paletteOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(k.backdrop).Justify(ui.Start).Padding(78, 0, 0, 0)
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.paletteOpen in a *ui.Signal and pass it
+	ui.DialogBase(&a.paletteOpen, func(backdrop, panel ui.Element) {
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		backdrop.Background(k.backdrop).Justify(style.Start).Padding(78, 0, 0, 0)
+		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(560).MaxHeight(440).Radius(16).Background(k.panel).Border(1, k.panelBorder).
-			Shadow(0, 24, 60, -8, ui.RGBA(0, 0, 0, 0.28)).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.06)).Clip()
-		ui.Row(c).Padding(12, 16).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.panelBorder).Children(func() {
-			ui.Icon(c, icon("search")).Size(17, 17).TextColor(k.textFaint)
-			in := ui.TextInputBase(c, &a.paletteQuery).Grow(1).FontSize(15).Placeholder(placeholder).AutoFocus()
+			Shadow(0, 24, 60, -8, style.RGBA(0, 0, 0, 0.28)).Shadow(0, 2, 6, 0, style.RGBA(0, 0, 0, 0.06)).Clip()
+		// TODO(mygo 1.0): .BorderColor(k.panelBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Padding(12, 16), style.Gap(10), style.Align(style.Center), style.BorderColor(k.panelBorder), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(icon("search")).Style(style.Width(17), style.Height(17), style.TextColor(k.textFaint))
+			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.paletteQuery in a *ui.Signal and pass it
+			in := ui.TextInputBase(&a.paletteQuery).Placeholder(placeholder).Style(style.Grow(1), style.FontSize(15)).AutoFocus()
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			if in.Changed() {
 				a.paletteSel, reveal = 0, true
 			}
+			// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 			if in.Shortcut(0, ui.KeyDown) {
 				a.paletteSel, reveal = min(a.paletteSel+1, len(items)-1), true
 			}
 			if in.Shortcut(0, ui.KeyUp) {
 				a.paletteSel, reveal = max(a.paletteSel-1, 0), true
 			}
+			// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 			if in.Submitted() && len(items) > 0 {
 				a.paletteOpen = false
 				items[a.paletteSel].run()
@@ -779,36 +801,51 @@ func (a *App) palette(c *ui.Context, k *colors) {
 			}
 		}
 		listH := float32(min(max(len(items), 1)*34+sections*26+12, 384))
-		ui.Scroll(c).Height(listH).Padding(6).Children(func() {
+		// TODO(mygo 1.0): .Height(listH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().Style(style.Height(listH), style.Padding(6)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(items) == 0 {
-				ui.Text(c, empty).FontSize(13).TextColor(k.textFaint).Padding(14)
+				// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(empty).Style(style.FontSize(13), style.TextColor(k.textFaint), style.Padding(14))
 			}
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, it := range items {
 				if it.section != "" {
-					ui.Text(c.Key("section-"+it.section), it.section).FontSize(11.5).FontWeight(600).TextColor(k.textFaint).Padding(8, 10, 4, 10).Height(26)
+					// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(it.section).Key("section-"+it.section).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(k.textFaint), style.Padding(8, 10, 4, 10), style.Height(26))
 				}
-				row := ui.Row(c.Key(i)).Height(34).Padding(0, 10).Gap(10).Radius(8).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+				row := ui.Row().Key(i).Style(style.Height(34), style.Padding(0, 10), style.Gap(10), style.Radius(8), style.Align(style.Center), style.Cursor(style.CursorPointer))
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if i == a.paletteSel {
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					row.Background(k.panelSel)
 					if reveal {
+						// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
 						row.ScrollIntoView()
 					}
 				} else if row.Hovered() {
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					row.Background(k.hover)
 				}
-				if row.Clicked() {
+				// TODO(mygo 1.0): this handler changes a.paletteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				row.OnClick(func() {
 					a.paletteOpen = false
 					it.run()
-				}
+				})
 				row.Children(func() {
-					ui.Icon(c, programIcon(it.glyph)).Size(15, 15).TextColor(k.textMuted)
-					ui.Text(c, it.title).FontSize(13.5).FontWeight(500).TextColor(k.text).SingleLine().Ellipsis("…").Shrink(0.3).MinWidth(0)
+					// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(programIcon(it.glyph)).Style(style.Width(15), style.Height(15), style.TextColor(k.textMuted))
+					// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(it.title).Style(style.FontSize(13.5), style.FontWeight(500), style.TextColor(k.text), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(0.3), style.MinWidth(0))
 					if it.detail != "" {
-						ui.Text(c, it.detail).FontSize(13).TextColor(k.textFaint).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+						// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(it.detail).Style(style.FontSize(13), style.TextColor(k.textFaint), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 					}
-					ui.Spacer(c)
+					ui.Spacer()
 					if it.keys != "" {
-						ui.Text(c, it.keys).FontSize(12).TextColor(k.textFaint).Padding(2, 7).Radius(6).Background(k.hover).Shrink(0)
+						// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .Background(k.hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(it.keys).Style(style.FontSize(12), style.TextColor(k.textFaint), style.Padding(2, 7), style.Radius(6), style.Background(k.hover), style.NoShrink(true))
 					}
 				})
 			}

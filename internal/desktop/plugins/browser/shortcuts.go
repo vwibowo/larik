@@ -14,11 +14,13 @@ type ShortcutOptions struct {
 	Later                                  func(func())
 }
 
-func (b *State) Shortcuts(c *ui.Context, options ShortcutOptions) {
+func (b *State) Shortcuts(options ShortcutOptions) {
+	c := ui.Current()
 	if b.View == nil {
 		return
 	}
 	page, cmd := b.View.Page(), ui.Cmd
+	// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
 	if c.Shortcut(0, ui.KeyEscape) && page.IsLoading() && !b.AddrActive && !b.FindOpen {
 		page.Stop()
 	}
@@ -26,39 +28,41 @@ func (b *State) Shortcuts(c *ui.Context, options ShortcutOptions) {
 		// The Browser menu runs the other keys; handling them again
 		// would reload, find or reopen twice. Its Back and Forward
 		// accelerators do not fire for the bracket keys, so these stay.
-		if c.Shortcut(cmd, ui.KeyBracketLeft) {
+		ui.Shortcut(cmd, ui.KeyBracketLeft, func() {
 			page.GoBack()
-		}
-		if c.Shortcut(cmd, ui.KeyBracketRight) {
+		})
+		ui.Shortcut(cmd, ui.KeyBracketRight, func() {
 			page.GoForward()
-		}
+		})
 		return
 	}
-	if c.Shortcut(cmd, ui.KeyL) {
+	// TODO(mygo 1.0): this handler changes b.AddrFocus, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	ui.Shortcut(cmd, ui.KeyL, func() {
 		b.AddrFocus = true
-	}
-	if c.Shortcut(cmd, ui.KeyR) {
+	})
+	ui.Shortcut(cmd, ui.KeyR, func() {
 		page.Reload()
-	}
+	})
 	if options.ReloadIgnoringCache && c.Shortcut(cmd|ui.Shift, ui.KeyR) {
 		page.ReloadIgnoringCache()
 	}
-	if c.Shortcut(cmd, ui.KeyF) {
+	// TODO(mygo 1.0): this handler changes b.FindOpen, b.FindFocus, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	ui.Shortcut(cmd, ui.KeyF, func() {
 		b.FindOpen, b.FindFocus = true, true
-	}
-	if c.Shortcut(cmd|ui.Shift, ui.KeyT) {
+	})
+	ui.Shortcut(cmd|ui.Shift, ui.KeyT, func() {
 		options.Later(options.Reopen)
-	}
+	})
 	if c.Shortcut(cmd|ui.Alt, ui.KeyI) || c.Shortcut(cmd|ui.Shift, ui.KeyI) {
 		page.OpenDevTools()
 	}
 	if runtime.GOOS == "darwin" {
-		if c.Shortcut(cmd, ui.KeyBracketLeft) {
+		ui.Shortcut(cmd, ui.KeyBracketLeft, func() {
 			page.GoBack()
-		}
-		if c.Shortcut(cmd, ui.KeyBracketRight) {
+		})
+		ui.Shortcut(cmd, ui.KeyBracketRight, func() {
 			page.GoForward()
-		}
+		})
 	} else {
 		if options.GoBack && c.Shortcut(ui.Alt, ui.KeyLeft) {
 			page.GoBack()

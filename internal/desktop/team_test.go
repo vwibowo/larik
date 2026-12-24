@@ -111,7 +111,7 @@ func TestTaskBoardAddsADraftAndRenders(t *testing.T) {
 	tab := a.newTab(t.TempDir())
 	p := tab.Focus
 	a.startTasks(p, nil)
-	view := func(c *ui.Context) { a.tasksView(c, &lightColors, tab, p) }
+	view := func() { a.tasksView(&lightColors, tab, p) }
 	tt := ui.NewTester(view, 900, 600)
 	if !tt.HasText("Give your AI team work") {
 		t.Fatal("empty board shows no guide")
@@ -248,7 +248,7 @@ func TestUnreadableTaskBoardDisablesTeamAndShowsRecoveryError(t *testing.T) {
 	tab := a.newTab(t.TempDir())
 	p := tab.Focus
 	a.startTasks(p, nil)
-	tt := ui.NewTester(func(c *ui.Context) { a.tasksView(c, &lightColors, tab, p) }, 900, 600)
+	tt := ui.NewTester(func() { a.tasksView(&lightColors, tab, p) }, 900, 600)
 	if !tt.HasText("Task Board unavailable") || tt.HasText("Give your AI team work") {
 		t.Fatal("failed board displayed as empty board")
 	}
@@ -310,7 +310,7 @@ func editBoard(t *testing.T) (*App, *Tab, *Pane, team.Task) {
 }
 
 func boardTester(a *App, tab *Tab, p *Pane) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) { a.runPosted(); a.tasksView(c, &lightColors, tab, p) }, 1400, 900)
+	return ui.NewTester(func() { a.runPosted(); a.tasksView(&lightColors, tab, p) }, 1400, 900)
 }
 
 func clickOrFail(t *testing.T, tt *ui.Tester, name string) {

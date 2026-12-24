@@ -102,7 +102,7 @@ func composerTester(t *testing.T) (*App, *ui.Tester, func() string) {
 	tab := a.newTab(t.TempDir())
 	p := tab.Focus
 	a.startTasks(p, nil)
-	tt := ui.NewTester(func(c *ui.Context) { a.tasksView(c, &lightColors, tab, p) }, 900, 600)
+	tt := ui.NewTester(func() { a.tasksView(&lightColors, tab, p) }, 900, 600)
 	tt.Frame()
 	return a, tt, func() string { return p.tasksState().Draft }
 }

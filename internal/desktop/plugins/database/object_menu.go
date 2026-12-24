@@ -13,40 +13,42 @@ type ObjectMenuActions struct {
 func ObjectMenu(m *ui.Menu, object database.Table, driver string, actions ObjectMenuActions) {
 	isFunction := database.IsFunction(object.Type)
 	if isFunction {
-		if m.Item("Open Definition").Chosen() {
+		m.Item("Open Definition").OnClick(func() {
 			actions.Open()
-		}
+		})
 	} else {
-		if m.Item("Open").Chosen() {
+		m.Item("Open").OnClick(func() {
 			actions.Open()
-		}
-		if m.Item("Open Structure").Chosen() {
+		})
+		m.Item("Open Structure").OnClick(func() {
 			actions.OpenStructure()
-		}
+		})
 	}
 	m.Separator()
+	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 	if m.Item("Copy Name").Chosen() && actions.CopyText != nil {
 		actions.CopyText(object.Name)
 	}
 	m.Submenu("Copy Script As", func(sub *ui.Menu) {
 		if isFunction {
-			if sub.Item("Function Definition").Chosen() {
+			sub.Item("Function Definition").OnClick(func() {
 				actions.CopyFunction()
-			}
+			})
 			return
 		}
+		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 		if sub.Item("SELECT statement").Chosen() && actions.CopyText != nil {
 			actions.CopyText(database.SelectStatement(driver, object.Schema, object.Name))
 		}
-		if sub.Item("Creation").Chosen() {
+		sub.Item("Creation").OnClick(func() {
 			actions.CopyCreation()
-		}
+		})
 	})
 	if !isFunction {
 		m.Submenu("Export", func(sub *ui.Menu) {
-			if sub.Item("CSV").Chosen() {
+			sub.Item("CSV").OnClick(func() {
 				actions.ExportCSV()
-			}
+			})
 		})
 	}
 }

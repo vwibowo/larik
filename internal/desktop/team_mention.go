@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	tasksplugin "larik/internal/desktop/plugins/tasks"
@@ -133,14 +134,17 @@ func (a *App) mentionInput(in ui.Element, s *tasksplugin.State, cfg team.Config)
 		return m, false
 	}
 	// A whole handle typed, followed by nothing: Enter adds the task.
+	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 	if len(m.matches) == 1 && m.matches[0].Handle == query && in.Submitted() {
 		return mentionState{}, false
 	}
 	s.MentionSel = min(max(s.MentionSel, 0), len(m.matches)-1)
 	// Each key is asked every frame the list shows, so the input claims
 	// them all: Tab doesn't move the focus, nor the arrows the caret.
+	// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 	down, up := in.Shortcut(0, ui.KeyDown), in.Shortcut(0, ui.KeyUp)
 	esc, tab := in.Shortcut(0, ui.KeyEscape), in.Shortcut(0, ui.KeyTab)
+	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 	switch {
 	case down:
 		s.MentionSel = (s.MentionSel + 1) % len(m.matches)
@@ -164,16 +168,19 @@ func (a *App) chooseMention(in ui.Element, s *tasksplugin.State, m mentionState,
 
 // mentionList is the list of roles that match the mention being typed,
 // under the task line; a click chooses one.
-func (a *App) mentionList(c *ui.Context, k *colors, in ui.Element, s *tasksplugin.State, m mentionState) {
-	ui.Column(c.Key("mentions")).FillWidth().Padding(4).Gap(1).Radius(10).Background(k.panel).Border(1, k.panelBorder).
-		Shadow(0, 8, 24, -6, ui.RGBA(0, 0, 0, 0.3)).Role(ui.RoleList).Label("Teammates").KeepFocus().Children(func() {
+func (a *App) mentionList(k *colors, in ui.Element, s *tasksplugin.State, m mentionState) {
+	// TODO(mygo 1.0): .Background(k.panel) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(k.panelBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("mentions").Style(style.Width(style.Fill), style.Padding(4), style.Gap(1), style.Radius(10), style.Background(k.panel), style.BorderWidth(1), style.BorderColor(k.panelBorder), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: -6, Color: style.RGBA(0, 0, 0, 0.3)})).Role(ui.RoleList).Label("Teammates").KeepFocus().Children(func() {
 		for i, r := range m.matches {
-			row := ui.ButtonBase(c.Key(r.Handle)).FillWidth().Padding(6, 9).Gap(9).Radius(7).AlignItems(ui.Center).Justify(ui.Start).
-				Role(ui.RoleButton).Label("Assign to @" + r.Handle).Cursor(ui.CursorPointer)
+			row := ui.ButtonBase().Key(r.Handle).Style(style.Width(style.Fill), style.Padding(6, 9), style.Gap(9), style.Radius(7), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Role(ui.RoleButton).Label("Assign to @" + r.Handle)
 			selected := i == s.MentionSel
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if selected {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				row.Background(k.accent.Alpha(0.22))
 			} else if row.Hovered() {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				row.Background(k.hover)
 			}
 			row.Children(func() {
@@ -183,48 +190,61 @@ func (a *App) mentionList(c *ui.Context, k *colors, in ui.Element, s *tasksplugi
 				} else if r.Branch {
 					glyph = "git-branch"
 				}
-				ui.Box(c).Size(24, 24).Radius(12).Center().Background(k.accent.Alpha(0.16)).Shrink(0).Children(func() {
-					ui.Icon(c, icon(glyph)).Size(13, 13).TextColor(k.accent)
+				// TODO(mygo 1.0): .Background(k.accent.Alpha(0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Width(24), style.Height(24), style.Radius(12), style.Align(style.Center), style.Justify(style.Center), style.Background(k.accent.Alpha(0.16)), style.NoShrink(true)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(k.accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(icon(glyph)).Style(style.Width(13), style.Height(13), style.TextColor(k.accent))
 				})
-				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-					ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "@"+r.Handle).FontSize(12.5).FontWeight(650).TextColor(k.text)
-						ui.Text(c, r.Name).FontSize(12).TextColor(k.textMuted).SingleLine()
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+					ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text("@"+r.Handle).Style(style.FontSize(12.5), style.FontWeight(650), style.TextColor(k.text))
+						// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(r.Name).Style(style.FontSize(12), style.TextColor(k.textMuted), style.SingleLine(true))
 					})
-					ui.Text(c, roleBlurb(r)).FontSize(11).TextColor(k.textFaint).SingleLine().Ellipsis("…")
+					// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(roleBlurb(r)).Style(style.FontSize(11), style.TextColor(k.textFaint), style.SingleLine(true), style.Ellipsis("…"))
 				})
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if selected {
-					ui.Text(c, "↩").FontSize(11).TextColor(k.textFaint).Shrink(0)
+					// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("↩").Style(style.FontSize(11), style.TextColor(k.textFaint), style.NoShrink(true))
 				}
 			})
-			if row.Clicked() {
+			row.OnClick(func() {
 				a.chooseMention(in, s, m, r)
 				in.Focus()
-			}
+			})
 		}
 	})
 }
 
 // assignChips are the team's roles under the task line, the one the task
 // goes to now marked; a click makes it that one's.
-func (a *App) assignChips(c *ui.Context, k *colors, in ui.Element, s *tasksplugin.State, cfg team.Config) {
+func (a *App) assignChips(k *colors, in ui.Element, s *tasksplugin.State, cfg team.Config) {
 	current, start, end, _ := findMention(s.Draft, cfg)
 	defaulted := current == ""
 	if defaulted {
 		current = defaultRole(cfg)
 	}
-	ui.Row(c.Key("assign")).FillWidth().Gap(5).AlignItems(ui.Center).Padding(0, 2).ClipX().KeepFocus().Children(func() {
-		ui.Text(c, "Assign to").FontSize(11).TextColor(k.textFaint).Shrink(0).Margin(0, 3, 0, 0)
+	ui.Row().Key("assign").Style(style.Width(style.Fill), style.Gap(5), style.Align(style.Center), style.Padding(0, 2), style.Overflow(style.ClipX)).KeepFocus().Children(func() {
+		// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("Assign to").Style(style.FontSize(11), style.TextColor(k.textFaint), style.NoShrink(true), style.Margin(0, 3, 0, 0))
 		for _, r := range cfg.Roles {
 			on := r.Handle == current
-			chip := ui.ButtonBase(c.Key("chip-"+r.Handle)).Padding(2, 8).Radius(10).Gap(4).AlignItems(ui.Center).
-				Role(ui.RoleButton).Label("Assign to @" + r.Handle).Tooltip(r.Name + ": " + roleBlurb(r)).Cursor(ui.CursorPointer).Shrink(0)
+			chip := ui.ButtonBase().Key("chip-"+r.Handle).Style(style.Padding(2, 8), style.Radius(10), style.Gap(4), style.Align(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true)).Role(ui.RoleButton).Label("Assign to @" + r.Handle).Tooltip(r.Name + ": " + roleBlurb(r))
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			switch {
 			case on:
+				// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				chip.Background(k.accent.Alpha(0.22)).Border(1, k.accent.Alpha(0.5))
 			case chip.Hovered():
+				// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				chip.Background(k.hover).Border(1, k.cardBorder)
 			default:
+				// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 				chip.Border(1, k.cardBorder)
 			}
 			chip.Children(func() {
@@ -232,15 +252,20 @@ func (a *App) assignChips(c *ui.Context, k *colors, in ui.Element, s *tasksplugi
 				if on {
 					color = k.accent
 				}
-				ui.Text(c, "@"+r.Handle).FontSize(11).FontWeight(600).TextColor(color)
+				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("@"+r.Handle).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(color))
 			})
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			if chip.Clicked() && !on {
 				a.assignTo(in, s, r, start, end)
+				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 				in.Focus()
 			}
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if defaulted && strings.TrimSpace(s.Draft) != "" {
-			ui.Text(c, "by default").FontSize(10.5).TextColor(k.textFaint).Shrink(0)
+			// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("by default").Style(style.FontSize(10.5), style.TextColor(k.textFaint), style.NoShrink(true))
 		}
 	})
 }

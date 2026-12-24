@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,30 +25,34 @@ const (
 // tabStrip draws the tabs, in a track as wide as they are, which shrinks
 // with them when the title bar has no room for them all. The track is part
 // of the title bar: its edges and the gaps between tabs drag the window.
-func (a *App) tabStrip(c *ui.Context, k *colors) {
+func (a *App) tabStrip(k *colors) {
 	widths := make([]float32, len(a.tabs))
 	total := float32(4 + max(len(a.tabs)-1, 0)) // the padding and separators
 	for i, t := range a.tabs {
-		widths[i] = tabWidth(c, t)
+		widths[i] = tabWidth(t)
 		if a.renaming == t {
 			// Room to read the name being typed.
 			widths[i] = max(widths[i], renameTabW)
 		}
 		total += widths[i]
 	}
-	track := ui.Row(c).Basis(total).Shrink(1).MinWidth(0).Height(tabH+4).Padding(2).Radius((tabH+4)/2).
-		Background(k.track).Border(0.5, k.trackBorder).AlignItems(ui.Center).ClipX().
+	// TODO(mygo 1.0): .Basis(total) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Basis(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(k.track) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(k.trackBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	track := ui.Row().Style(style.Basis(total), style.Shrink(1), style.MinWidth(0), style.Height(tabH+4), style.Padding(2), style.Radius((tabH+4)/2), style.Background(k.track), style.BorderWidth(0.5), style.BorderColor(k.trackBorder), style.Align(style.Center), style.Overflow(style.ClipX)).
 		DragWindow().Role(ui.RoleTabList).Label("Tabs")
 	tabs := slices.Clone(a.tabs)
 	track.Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, t := range tabs {
 			if i > 0 {
-				sep := ui.Box(c).Size(1, 16).Shrink(0)
+				sep := ui.Box().Style(style.Width(1), style.Height(16), style.NoShrink(true))
 				if i != a.active && i-1 != a.active {
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					sep.Background(k.tabSep)
 				}
 			}
-			a.tabItem(c, k, i, t, widths[i])
+			a.tabItem(k, i, t, widths[i])
 		}
 	})
 }
@@ -55,18 +60,20 @@ func (a *App) tabStrip(c *ui.Context, k *colors) {
 // tabWidth returns the width a tab takes when the title bar has room: its
 // tiles and its label, the label faded out past tabMaxW, and room for its
 // close button or its dot.
-func tabWidth(c *ui.Context, t *Tab) float32 {
+func tabWidth(t *Tab) float32 {
+	c := ui.Current()
 	name, detail := t.label()
-	w, _ := c.MeasureText(0, tabLabel(name, detail, ui.Color{}, ui.Color{})...)
+	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+	w, _ := c.MeasureText(0, tabLabel(name, detail, style.Color{}, style.Color{})...)
 	tiles := float32(tileW + tileStep*min(len(t.panes())-1, 2) + 2)
 	return min(max(6+tiles+9+w+9+18+10, tabMinW), tabMaxW)
 }
 
 // tabLabel is the label of a tab: the name and, fainter, the detail.
-func tabLabel(name, detail string, nameColor, detailColor ui.Color) []ui.Span {
+func tabLabel(name, detail string, nameColor, detailColor style.Color) []ui.Span {
 	return []ui.Span{
-		{Text: name, Size: 13.5, Weight: 500, Color: nameColor},
-		{Text: " " + detail, Size: 13.5, Weight: 400, Color: detailColor},
+		{Text: name, Style: style.Of(style.FontSize(13.5), style.FontWeight(500), style.TextColor(nameColor))},
+		{Text: " " + detail, Style: style.Of(style.FontSize(13.5), style.FontWeight(400), style.TextColor(detailColor))},
 	}
 }
 
@@ -78,35 +85,49 @@ const renameTabW = 220
 const titleFree = 56
 
 // tabItem draws a tab: the tiles of its panes' programs and its label.
-func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
+func (a *App) tabItem(k *colors, i int, t *Tab, width float32) {
 	active := i == a.active
 	minWidth := float32(64)
 	if a.renaming == t {
 		minWidth = renameTabW
 	}
-	e := ui.Row(c.Key(t.ID)).Height(tabH).Basis(width).Shrink(1).MinWidth(minWidth).
-		Padding(0, 10, 0, 6).Gap(9).AlignItems(ui.Center).Radius(tabH / 2).Role(ui.RoleTab).Selected(active)
+	e := ui.Row().Key(t.ID).Style(style.Height(tabH), style.Basis(width), style.Shrink(1), style.MinWidth(minWidth), style.Padding(0, 10, 0, 6), style.Gap(9), style.Align(style.Center), style.Radius(tabH/2)).Role(ui.RoleTab).Selected(active)
 	name, detail := t.label()
 	e.Label(name + " " + detail)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if active {
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		e.Background(k.tabActive).Shadow(0, 1, 2, 0, k.shadow).Shadow(0, 2, 8, 0, k.shadow)
 	} else if e.Hovered() {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		e.Background(k.hover)
 	}
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
 	e.Transition(ui.ElementTransition{Colors: true, Position: true, Duration: 160 * time.Millisecond})
 	e.Drag(t)
+	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if dragged, ok := ui.Drop[*Tab](e); ok && dragged != t {
 		a.moveTab(dragged, i)
 	}
+	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if _, over := ui.DragOver[*Tab](e); over {
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		e.Border(1.5, k.busy.Alpha(0.6))
 	}
+	// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
 	if e.Dragging() {
-		e.Opacity(0.4)
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		e.Style(ui.LiveOpacity(0.4))
 	}
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if e.Clicked() && !active {
 		a.selectTab(i)
 	}
+	// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
 	if e.DoubleClicked() {
 		a.selectTab(i)
 		a.startRename()
@@ -114,30 +135,31 @@ func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
 	e.ContextMenu(func(m *ui.Menu) { a.tabMenu(m, t) })
 	// The tab stays hovered while its close button is pressed, which it
 	// shows then.
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := e.Hovered()
 	e.Children(func() {
-		a.tiles(c, k, t)
+		a.tiles(k, t)
 		if a.renaming == t {
-			a.renameField(c, t, name)
+			a.renameField(t, name)
 			return
 		}
 		nameColor, detailColor := k.text, k.textFaint
 		if !active {
 			nameColor = k.textMuted
 		}
-		label := ui.Box(c).Grow(1).MinWidth(0).Height(18)
+		label := ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Height(18))
 		label.Draw(func(p *ui.Painter, r ui.Rect) {
 			fadeText(p, r, tabLabel(name, detail, nameColor, detailColor))
 		})
 		if hovered && len(a.tabs) > 1 {
-			x := iconButton(c, k, "x", "Close Tab", 18, 12).Tooltip("Close Tab")
-			if x.Clicked() {
-				a.later(c, func() { a.requestCloseTabs([]*Tab{t}) })
-			}
+			x := iconButton(k, "x", "Close Tab", 18, 12).Tooltip("Close Tab")
+			x.OnClick(func() {
+				a.later(func() { a.requestCloseTabs([]*Tab{t}) })
+			})
 		} else if n := a.tabAttention(t); n > 0 {
-			attentionMark(c, k, n, 0)
-		} else if a.tabBusy(c, t) {
-			activityDot(c, k.busy, 5.5)
+			attentionMark(k, n, 0)
+		} else if a.tabBusy(t) {
+			activityDot(k.busy, 5.5)
 		}
 	})
 }
@@ -145,8 +167,9 @@ func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
 // renameField edits the name of a tab in place: Enter or moving the focus
 // away keeps it, Escape goes back, and an empty name follows the panes
 // again.
-func (a *App) renameField(c *ui.Context, t *Tab, name string) {
-	in := compactField(c, ui.TextInput(c, &a.renameText).Placeholder(name).Grow(1).MinWidth(0)).AutoFocus().Label("Tab name")
+func (a *App) renameField(t *Tab, name string) {
+	// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.renameText in a *ui.Signal and pass it
+	in := compactField(ui.TextInput(&a.renameText).Placeholder(name).Style(style.Grow(1), style.MinWidth(0))).AutoFocus().Label("Tab name")
 	done := func(keep bool) {
 		if keep {
 			t.Name = strings.TrimSpace(a.renameText)
@@ -155,6 +178,8 @@ func (a *App) renameField(c *ui.Context, t *Tab, name string) {
 		a.renaming, a.renameFocus = nil, false
 		a.focusReq = t.Focus
 	}
+	// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
+	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 	switch {
 	case in.Shortcut(0, ui.KeyEscape):
 		done(false)
@@ -168,15 +193,19 @@ func (a *App) renameField(c *ui.Context, t *Tab, name string) {
 }
 
 // boardProgram is the tile of a Task Board, and of a workspace.
-var boardProgram = program{Name: "Task Board", Glyph: "users", TileBg: ui.Hex("#3a2a14"), TileFg: ui.Hex("#ffb547")}
+var boardProgram = program{Name: "Task Board", Glyph: "users", TileBg: style.Hex("#3a2a14"), TileFg: style.Hex("#ffb547")}
 
 // compactField fits a text field in a row as tall as a tab or a sidebar
 // item, as renaming in place does: the field's own padding is for a
 // taller one, and the row's text color, as a selected tab's, is not the
 // one for the field's surface.
-func compactField(c *ui.Context, in ui.Element) ui.Element {
-	t := c.Theme()
-	return in.Height(24).Padding(3, 7).FontSize(13).TextColor(t.Text).Background(t.Surface)
+func compactField(in ui.Element) ui.Element {
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+	return in.Height(24).Padding(3, 7).FontSize(13).TextColor(style.Palette.Text).Background(style.Palette.Surface)
 }
 
 // tabAttention is how many panes of the tab need the user.
@@ -196,27 +225,37 @@ func (a *App) tabAttention(t *Tab) int {
 // attentionMark is the dot of a tab or pane that needs the user, with the
 // count when several panes do. right is where it sits when positioned by
 // the caller's absolute layout; zero places it in the flow.
-func attentionMark(c *ui.Context, k *colors, n int, right float32) {
+func attentionMark(k *colors, n int, right float32) {
 	if n > 1 {
-		pill := ui.Row(c).Padding(0, 5).Height(15).Radius(8).Background(k.attention).AlignItems(ui.Center).Center().Margin(0, 5, 0, 0).
+		// TODO(mygo 1.0): .Background(k.attention) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		pill := ui.Row().Style(style.Padding(0, 5), style.Height(15), style.Radius(8), style.Background(k.attention), style.Align(style.Center), style.Justify(style.Center), style.Margin(0, 5, 0, 0)).
 			Tooltip(fmt.Sprintf("%d panes need you", n))
 		if right > 0 {
+			// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Absolute is an attribute now: put s.Position(s.Absolute) in the element's Style, given a signal or a function of the state
 			pill.Absolute().Right(right).Top(8).Margin(0)
 		}
 		pill.Children(func() {
-			ui.Text(c, strconv.Itoa(n)).FontSize(10).FontWeight(700).TextColor(ui.Hex("#1f1300"))
+			ui.Text(strconv.Itoa(n)).Style(style.FontSize(10), style.FontWeight(700), style.TextColor(style.Hex("#1f1300")))
 		})
 		return
 	}
-	dot := ui.Box(c).Size(8, 8).Radius(4).Background(k.attention).Margin(0, 5, 0, 0).Tooltip("Needs you")
+	// TODO(mygo 1.0): .Background(k.attention) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	dot := ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(k.attention), style.Margin(0, 5, 0, 0)).Tooltip("Needs you")
 	if right > 0 {
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Absolute is an attribute now: put s.Position(s.Absolute) in the element's Style, given a signal or a function of the state
 		dot.Absolute().Right(right).Top(11).Margin(0)
 	}
 }
 
-func (a *App) tabBusy(c *ui.Context, t *Tab) bool {
+func (a *App) tabBusy(t *Tab) bool {
 	for _, p := range t.panes() {
-		if a.statusOf(c, p) == statusRunning {
+		if a.statusOf(p) == statusRunning {
 			return true
 		}
 	}
@@ -236,43 +275,44 @@ func (a *App) moveTab(t *Tab, to int) {
 }
 
 func (a *App) tabMenu(m *ui.Menu, t *Tab) {
-	if m.Item("Rename Tab…").Chosen() {
+	m.Item("Rename Tab…").OnClick(func() {
 		a.selectTab(slices.Index(a.tabs, t))
 		a.startRename()
-	}
+	})
+	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 	if t.Name != "" && m.Item("Reset Name").Chosen() {
 		t.Name = ""
 		a.changed()
 	}
 	m.Separator()
 	i := slices.Index(a.tabs, t)
-	if m.Item("Move Left").Disabled(i <= 0).Chosen() {
+	m.Item("Move Left").Disabled(i <= 0).OnClick(func() {
 		a.moveTab(t, i-1)
-	}
-	if m.Item("Move Right").Disabled(i >= len(a.tabs)-1).Chosen() {
+	})
+	m.Item("Move Right").Disabled(i >= len(a.tabs)-1).OnClick(func() {
 		a.moveTab(t, i+1)
-	}
+	})
 	m.Separator()
 	mods, key := ui.Cmd, ui.KeyT
 	if runtime.GOOS != "darwin" {
 		mods, key = cmdNewTab.Other.Mods, cmdNewTab.Other.Key
 	}
-	if m.Item("New Tab").Shortcut(mods, key).Chosen() {
+	m.Item("New Tab").Shortcut(mods, key).OnClick(func() {
 		a.newTab(a.currentDir())
-	}
-	if m.Item("Close Tab").Chosen() {
+	})
+	m.Item("Close Tab").OnClick(func() {
 		a.laterService(func() { a.requestCloseTabs([]*Tab{t}) })
-	}
-	if m.Item("Close Other Tabs").Disabled(len(a.tabs) < 2).Chosen() {
+	})
+	m.Item("Close Other Tabs").Disabled(len(a.tabs) < 2).OnClick(func() {
 		a.laterService(func() {
 			a.requestCloseTabs(slices.DeleteFunc(slices.Clone(a.tabs), func(o *Tab) bool { return o == t }))
 		})
-	}
+	})
 }
 
 // tiles draws the tiles of a tab's programs: the focused pane's in front,
 // the others peeking out behind it.
-func (a *App) tiles(c *ui.Context, k *colors, t *Tab) ui.Element {
+func (a *App) tiles(k *colors, t *Tab) ui.Element {
 	panes := t.panes()
 	front := t.Focus
 	var back []*Pane
@@ -285,7 +325,8 @@ func (a *App) tiles(c *ui.Context, k *colors, t *Tab) ui.Element {
 		back = back[:2]
 	}
 	w := float32(tileW + tileStep*len(back) + 2)
-	return ui.Box(c).Size(w, tileH+4).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+	// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Box().Style(style.Width(w), style.Height(tileH+4), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		y := r.Y + 2
 		for i := len(back) - 1; i >= 0; i-- {
 			x := r.X + 1 + float32(tileStep*(i+1))
@@ -325,11 +366,11 @@ func paneProgram(p *Pane) program {
 func kindTile(kind string) program {
 	switch kind {
 	case "browser":
-		return program{Name: "Browser", Glyph: "globe", TileBg: ui.Hex("#17324d"), TileFg: ui.Hex("#6cb2ff")}
+		return program{Name: "Browser", Glyph: "globe", TileBg: style.Hex("#17324d"), TileFg: style.Hex("#6cb2ff")}
 	case "database":
-		return program{Name: "Database", Glyph: "database", TileBg: ui.Hex("#2d2450"), TileFg: ui.Hex("#a98cff")}
+		return program{Name: "Database", Glyph: "database", TileBg: style.Hex("#2d2450"), TileFg: style.Hex("#a98cff")}
 	case "files":
-		return program{Name: "Files", Glyph: "folder-open", TileBg: ui.Hex("#183b34"), TileFg: ui.Hex("#75d6b3")}
+		return program{Name: "Files", Glyph: "folder-open", TileBg: style.Hex("#183b34"), TileFg: style.Hex("#75d6b3")}
 	case "tasks":
 		return boardProgram
 	}
@@ -340,15 +381,15 @@ func kindTile(kind string) program {
 // light rim, and its glyph when it is in front.
 func drawTile(p *ui.Painter, k *colors, r ui.Rect, prog program, glyph bool) {
 	const rad = 4.5
-	p.Shadow(r, rad, 0, 0.5, 1.5, 0, ui.RGBA(0, 0, 0, 0.18))
+	p.Shadow(r, rad, 0, 0.5, 1.5, 0, style.RGBA(0, 0, 0, 0.18))
 	rim := ui.Rect{X: r.X - 1, Y: r.Y - 1, W: r.W + 2, H: r.H + 2}
 	p.Fill(rim, k.tileRim, rad+1)
 	p.Fill(r, prog.TileBg, rad)
 	if prog.TileBorder {
-		p.Stroke(r, ui.RGBA(0, 0, 0, 0.12), rad, 0.5)
+		p.Border(r, style.RGBA(0, 0, 0, 0.12), 0.5, rad)
 	}
 	// A sheen along the top, as on the app icons of macOS.
-	p.FillGradient(r, ui.LinearGradient{From: ui.RGBA(255, 255, 255, 0.18), To: ui.RGBA(255, 255, 255, 0), Angle: 180, End: 0.6}, rad)
+	p.FillGradient(r, ui.LinearGradient{From: style.RGBA(255, 255, 255, 0.18), To: style.RGBA(255, 255, 255, 0), Angle: 180, End: 0.6}, rad)
 	if !glyph {
 		return
 	}
@@ -391,6 +432,7 @@ type fadeLayout struct {
 }
 
 func layoutFade(p *ui.Painter, width float32, spans []ui.Span) fadeLayout {
+	// TODO(mygo 1.0): MeasureText is gone: lay the text out with ui.ShapeText (p.ShapeText in a Draw), or its spans with ui.ShapeRichText, and read its Width and Height
 	w, h := p.MeasureText(0, spans...)
 	if w <= width {
 		return fadeLayout{spans, h}

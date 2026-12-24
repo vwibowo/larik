@@ -51,7 +51,7 @@ func TestDatabasePaneFocusOpensSQLAndTypes(t *testing.T) {
 	d.SQL.Buffer.Set("SELECT ")
 	d.SQL.Select(len("SELECT "), len("SELECT "))
 	d.EditorCollapsed = true
-	tt := ui.NewTester(func(c *ui.Context) { a.databaseView(c, p, 1) }, 1100, 600)
+	tt := ui.NewTester(func() { a.databaseView(p, 1) }, 1100, 600)
 	if d.EditorCollapsed || !tt.Focused("SQL query") || a.focusReq != nil {
 		t.Fatalf("SQL focus handoff failed: collapsed=%v focused=%v request=%v", d.EditorCollapsed, tt.Focused("SQL query"), a.focusReq)
 	}
@@ -67,7 +67,7 @@ func TestDatabasePaneFocusUsesVisibleControlWithoutConnection(t *testing.T) {
 	p := &Pane{instance: d}
 	a, _ := focusTestApp(p)
 	a.dbStore = &databaseStore{profiles: map[string]database.ConnectionConfig{}}
-	tt := ui.NewTester(func(c *ui.Context) { a.databaseView(c, p, 1) }, 900, 500)
+	tt := ui.NewTester(func() { a.databaseView(p, 1) }, 900, 500)
 	if !tt.Focused("Database connection") || !d.EditorCollapsed {
 		t.Fatal("unconnected pane did not focus connection chooser")
 	}
@@ -89,7 +89,7 @@ func TestFilesPaneFocusesSelectedTreeItem(t *testing.T) {
 	f.Selected = first
 	p := &Pane{instance: f}
 	a, _ := focusTestApp(p)
-	tt := ui.NewTester(func(c *ui.Context) { a.filesView(c, p, 1) }, 900, 550)
+	tt := ui.NewTester(func() { a.filesView(p, 1) }, 900, 550)
 	if !tt.Focused("first.txt") || a.focusReq != nil {
 		t.Fatalf("Files tree was not focused: focused=%v request=%v", tt.Focused("first.txt"), a.focusReq)
 	}
@@ -106,7 +106,7 @@ func TestFilesPaneFocusWaitsForTreeRows(t *testing.T) {
 	f.Dirs[root] = &filespane.Directory{Loading: true}
 	p := &Pane{instance: f}
 	a, _ := focusTestApp(p)
-	tt := ui.NewTester(func(c *ui.Context) { a.filesView(c, p, 1) }, 900, 550)
+	tt := ui.NewTester(func() { a.filesView(p, 1) }, 900, 550)
 	if !f.FocusTreePending || a.focusReq != nil {
 		t.Fatalf("loading tree lost focus request: pending=%v request=%v", f.FocusTreePending, a.focusReq)
 	}
@@ -150,7 +150,7 @@ func TestRestartShellLeavesOtherPaneKindsAlone(t *testing.T) {
 func TestBlankBrowserFocusesAddress(t *testing.T) {
 	p := &Pane{instance: &browserPane{Current: &browserTab{}}}
 	a, tab := focusTestApp(p)
-	tt := ui.NewTester(func(c *ui.Context) { a.browserView(c, colorsOf(c), tab, p) }, 800, 500)
+	tt := ui.NewTester(func() { a.browserView(colorsOf(), tab, p) }, 800, 500)
 	tt.Type("example.com")
 	if p.browserState().Address != "example.com" || a.focusReq != nil {
 		t.Fatalf("blank browser did not focus address: address=%q request=%v", p.browserState().Address, a.focusReq)
@@ -160,7 +160,7 @@ func TestBlankBrowserFocusesAddress(t *testing.T) {
 func TestChooserFocusesFirstChoice(t *testing.T) {
 	p := &Pane{empty: true}
 	a, tab := focusTestApp(p)
-	tt := ui.NewTester(func(c *ui.Context) { a.emptyPaneView(c, colorsOf(c), tab, p) }, 800, 600)
+	tt := ui.NewTester(func() { a.emptyPaneView(colorsOf(), tab, p) }, 800, 600)
 	if !tt.Focused("Open Terminal") || a.focusReq != nil {
 		t.Fatalf("chooser did not focus Terminal: focused=%v request=%v", tt.Focused("Open Terminal"), a.focusReq)
 	}

@@ -1,16 +1,16 @@
 package database
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 
 	database "larik/internal/desktop/plugins/database/data"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func Objects(c *ui.Context, theme *ui.Theme, d *State, onOpen func(database.Table), menu func(*ui.Menu, database.Table)) {
+func Objects(theme *ui.Theme, d *State, onOpen func(database.Table), menu func(*ui.Menu, database.Table)) {
 	search := strings.ToLower(strings.TrimSpace(d.Search))
 	schemaOptions := []string{"All schemas"}
 	seenSchemas := make(map[string]bool)
@@ -45,15 +45,20 @@ func Objects(c *ui.Context, theme *ui.Theme, d *State, onOpen func(database.Tabl
 			visible[table.Schema] = append(visible[table.Schema], table)
 		}
 	}
-	ui.Column(c).Grow(1).MinWidth(0).BorderWidth(0, 1, 0, 0).BorderColor(theme.Border).Children(func() {
-
-		ui.Row(c).Padding(7, 9).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
-			ui.SearchField(c.Key("db-items-search"), &d.Search).Label("Find database objects").Placeholder("Find tables, views, functions").Grow(1).MinWidth(0).
+	// TODO(mygo 1.0): .BorderColor(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.BorderColor(theme.Border), s.BorderWidth(0, 1, 0, 0)).Children(func() {
+		// TODO(mygo 1.0): .BorderColor(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Padding(7, 9), s.BorderColor(theme.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep d.Search in a *ui.Signal and pass it
+			ui.SearchField(&d.Search).Placeholder("Find tables, views, functions").Key("db-items-search").Label("Find database objects").Style(s.Grow(1), s.MinWidth(0)).
 				OnShortcut(0, ui.KeyEscape, func() { d.Search = "" })
 		})
-		ui.Row(c).Gap(8).Padding(7, 9).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).AlignItems(ui.Center).Children(func() {
-			ui.Select(c.Key("db-schema-filter"), &d.SchemaFilter, schemaOptions).Label("Filter by schema").Grow(1).MinWidth(0)
+		// TODO(mygo 1.0): .BorderColor(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Gap(8), s.Padding(7, 9), s.BorderColor(theme.Border), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep d.SchemaFilter in a *ui.Signal and pass it
+			ui.Select(&d.SchemaFilter, schemaOptions).Key("db-schema-filter").Label("Filter by schema").Style(s.Grow(1), s.MinWidth(0))
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if search != "" {
 			matches := 0
 			for _, tables := range visible {
@@ -69,10 +74,12 @@ func Objects(c *ui.Context, theme *ui.Theme, d *State, onOpen func(database.Tabl
 					total++
 				}
 			}
-			ui.Text(c, fmt.Sprintf("%d of %d objects", matches, total)).FontSize(11).TextColor(theme.TextMuted).Padding(7, 12)
+			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("%d of %d objects", matches, total).Style(s.FontSize(11), s.TextColor(theme.TextMuted), s.Padding(7, 12))
 		}
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Tree(c, func() {
+		ui.ScrollView().Style(s.Grow(1)).Children(func() {
+			ui.Tree(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, schema := range schemas {
 					if d.SchemaOpen == nil {
 						d.SchemaOpen = map[string]*bool{}
@@ -90,32 +97,39 @@ func Objects(c *ui.Context, theme *ui.Theme, d *State, onOpen func(database.Tabl
 					if name == "" {
 						name = "Default"
 					}
-					item := ui.TreeItem(c.Key("db-schema-"+schema), name, open, func() {
+					// TODO(mygo 1.0): ui.TreeItem is gone: ui.Tree(roots, key, children, row) makes the tree from data, and what is open is .Expanded(set), a *ui.Set of keys
+					item := ui.TreeItem(name, open, func() {
 						for _, table := range visible[schema] {
 							label := ObjectMarker(table.Type) + "  " + table.Name
-							row := ui.TreeItem(c.Key("db-table-"+table.Schema+"."+table.Name), label, nil, nil).Selected(d.Schema == table.Schema && d.Table == table.Name)
+							row := ui.TreeItem(label, nil, nil).Key("db-table-" + table.Schema + "." + table.Name).Selected(d.Schema == table.Schema && d.Table == table.Name)
 							if row.Clicked() {
 								onOpen(table)
 							}
 							row.ContextMenu(func(m *ui.Menu) { menu(m, table) })
 						}
-					})
+					}).Key("db-schema-" + schema)
+
 					if item.Clicked() {
 						*open = true
 					}
 				}
-			}).Padding(6, 8)
+			}).Style(s.Padding(6, 8))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(schemas) == 0 && !d.SchemaLoad.Busy {
 				message := "No tables, views, or functions in this connection."
 				if search != "" {
 					message = "No objects match this search."
 				}
-				ui.Text(c, message).Padding(12).TextColor(theme.TextMuted)
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(message).Style(s.Padding(12), s.TextColor(theme.TextMuted))
 			} else if len(schemas) == 0 && d.SchemaLoad.Busy {
-				ui.Text(c, "Loading database objects…").Padding(12).TextColor(theme.TextMuted)
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("Loading database objects…").Style(s.Padding(12), s.TextColor(theme.TextMuted))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if d.SchemaLimited {
-				ui.Text(c, "Showing the first 500 objects. Open others from the SQL editor.").FontSize(11).Padding(8, 12).TextColor(theme.TextMuted)
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("Showing the first 500 objects. Open others from the SQL editor.").Style(s.FontSize(11), s.Padding(8, 12), s.TextColor(theme.TextMuted))
 			}
 		})
 	})

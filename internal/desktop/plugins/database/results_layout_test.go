@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	database "larik/internal/desktop/plugins/database/data"
@@ -20,8 +21,9 @@ func TestResultsControlsFitWideAndNarrowPanes(t *testing.T) {
 		d.Tables = []database.Table{{Schema: "main", Name: "measurements", Columns: []database.Column{{Name: "id", PrimaryKey: true}, {Name: "value"}}}}
 		d.Results[DataResult].Source = "main.measurements"
 		d.Results[DataResult].Result = database.Result{Columns: []string{"id", "value"}, Rows: [][]any{{int64(1), "first"}}}
-		tt := ui.NewTester(func(c *ui.Context) {
-			Results(c, c.Theme(), ResultsOptions{State: d, LoadRows: func() {}, Export: func() {}})
+		tt := ui.NewTester(func() {
+			c := ui.Current()
+			Results(c.Theme(), ResultsOptions{State: d, LoadRows: func() {}, Export: func() {}})
 		}, width, 550)
 		tt.SetDark(true)
 		for _, label := range []string{"Table data", "Query results", "Filter rows", "More", "Previous", "Next"} {
@@ -52,8 +54,9 @@ func TestResultHeaderSortReloadsFirstPage(t *testing.T) {
 	d.Results[DataResult].Offset = 100
 	d.Results[DataResult].Result = database.Result{Columns: []string{"id", "value"}, Rows: [][]any{{int64(1), "first"}}}
 	loads := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		Results(c, c.Theme(), ResultsOptions{State: d, LoadRows: func() { loads++ }})
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		Results(c.Theme(), ResultsOptions{State: d, LoadRows: func() { loads++ }})
 	}, 1100, 550)
 	if err := tt.Click("id"); err != nil {
 		t.Fatal(err)
@@ -70,8 +73,9 @@ func TestResultMoreMenuOpensStructure(t *testing.T) {
 	d.Tables = []database.Table{{Schema: "main", Name: "measurements"}}
 	d.Results[DataResult].Source = "main.measurements"
 	opened := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		Results(c, c.Theme(), ResultsOptions{State: d, OpenStructure: func() { opened = true }})
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		Results(c.Theme(), ResultsOptions{State: d, OpenStructure: func() { opened = true }})
 	}, 1100, 550)
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
@@ -89,8 +93,9 @@ func TestSQLEditorDisclosureShowsRunAction(t *testing.T) {
 	d := NewState()
 	d.Profile = "sample"
 	d.SQL = &editor.State{Buffer: editor.NewBuffer("SELECT 1")}
-	tt := ui.NewTester(func(c *ui.Context) {
-		Center(c, c.Theme(), CenterOptions{State: d, RunShortcut: "⌘↩", DrawResults: func() { ui.Text(c, "Results").Grow(1) }})
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		Center(c.Theme(), CenterOptions{State: d, RunShortcut: "⌘↩", DrawResults: func() { ui.Text("Results").Style(s.Grow(1)) }})
 	}, 1100, 550)
 	if err := tt.Click("▸  SQL editor"); err != nil {
 		t.Fatal(err)
@@ -112,19 +117,20 @@ func TestDatabasePaneUsesCompactEditorAtWideAndNarrowWidths(t *testing.T) {
 		d.Tables = []database.Table{{Schema: "main", Name: "measurements", Columns: []database.Column{{Name: "id", PrimaryKey: true}, {Name: "value"}}}}
 		d.Results[DataResult].Source = "main.measurements"
 		d.Results[DataResult].Result = database.Result{Columns: []string{"id", "value"}, Rows: [][]any{{int64(1), "first"}}}
-		tt := ui.NewTester(func(c *ui.Context) {
-			View(c, c.Theme(), DatabaseView{
+		tt := ui.NewTester(func() {
+			c := ui.Current()
+			View(c.Theme(), DatabaseView{
 				ID: "layout", Narrow: &d.Narrow, Compact: &d.Compact, LegacyEditorPercent: &d.LegacyEditorPercent,
 				EditorHeight: &d.EditorHeight, BrowserWidth: &d.BrowserWidth, InspectorWidth: &d.InspectorWidth,
 				Region: &d.Region, Editing: func() bool { return false }, ShowBrowser: func() bool { return true },
 				ShowDetails: func() bool { return false }, HasSelectedRow: d.HasSelectedRow,
 				Profile: func() string { return d.Profile }, ProfileExists: func(string) bool { return true }, StoreError: func() error { return nil },
-				Header: func() { ui.Text(c, "Database: sample").Height(44) },
+				Header: func() { ui.Text("Database: sample").Style(s.Height(44)) },
 				Form:   func() {}, Empty: func() {},
-				Objects: func() { Objects(c, c.Theme(), d, func(database.Table) {}, func(*ui.Menu, database.Table) {}) },
+				Objects: func() { Objects(c.Theme(), d, func(database.Table) {}, func(*ui.Menu, database.Table) {}) },
 				Center: func() {
-					Center(c, c.Theme(), CenterOptions{State: d, RunShortcut: "⌘↩", DrawResults: func() {
-						Results(c, c.Theme(), ResultsOptions{State: d, LoadRows: func() {}, Export: func() {}})
+					Center(c.Theme(), CenterOptions{State: d, RunShortcut: "⌘↩", DrawResults: func() {
+						Results(c.Theme(), ResultsOptions{State: d, LoadRows: func() {}, Export: func() {}})
 					}})
 				},
 				Inspector: func() {},

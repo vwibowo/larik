@@ -1,9 +1,12 @@
 package files
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-func View(c *ui.Context, id string, narrow, previewOnly *bool, treeWidth *float32, tree, preview func()) ui.Element {
-	pane := ui.Column(c.Key(id + "-files")).Grow(1).MinWidth(0).Focusable()
+func View(id string, narrow, previewOnly *bool, treeWidth *float32, tree, preview func()) ui.Element {
+	pane := ui.Column().Key(id+"-files").Style(s.Grow(1), s.MinWidth(0)).Focusable()
 	if width := pane.Bounds().W; width > 0 {
 		*narrow = width < 520
 		if !*narrow {
@@ -19,6 +22,6 @@ func View(c *ui.Context, id string, narrow, previewOnly *bool, treeWidth *float3
 			}
 			return
 		}
-		ui.Split(c, treeWidth, tree, preview).Grow(1)
+		ui.Split(treeWidth, tree, preview).Style(s.Grow(1))
 	})
 }

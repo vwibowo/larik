@@ -8,6 +8,7 @@ import (
 
 	database "larik/internal/desktop/plugins/database/data"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,14 +37,18 @@ type InspectorOptions struct {
 // gridRowHeight is the height of each row of the results grid.
 const gridRowHeight = 24
 
-func quietDatabaseButton(c *ui.Context, theme *ui.Theme, id, label, tip string, active, disabled bool) ui.Element {
-	b := ui.ButtonBase(c.Key(id)).Height(28).Padding(0, 8).Radius(6).Role(ui.RoleButton).
+func quietDatabaseButton(theme *ui.Theme, id, label, tip string, active, disabled bool) ui.Element {
+	b := ui.ButtonBase().Key(id).Style(style.Height(28), style.Padding(0, 8), style.Radius(6)).Role(ui.RoleButton).
 		Label(tip).Tooltip(tip).Disabled(disabled)
 	if !disabled {
-		b.Cursor(ui.CursorPointer)
+		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
+		b.Cursor(style.CursorPointer)
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if active {
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			b.Background(theme.Accent.Alpha(0.14))
 		} else if b.Hovered() {
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			b.Background(theme.SurfaceHover)
 		}
 	}
@@ -54,7 +59,8 @@ func quietDatabaseButton(c *ui.Context, theme *ui.Theme, id, label, tip string, 
 		} else if disabled {
 			color = theme.TextMuted
 		}
-		ui.Text(c, label).FontSize(12).TextColor(color).SingleLine()
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(style.FontSize(12), style.TextColor(color), style.SingleLine(true))
 	})
 	return b
 }
@@ -180,13 +186,18 @@ func finishEdit(d *State) {
 	v.FocusGrid = true
 }
 
-func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
+func Results(theme *ui.Theme, opts ResultsOptions) {
+	c := ui.Current()
 	d := opts.State
 	v := d.CurrentResult()
 	r := v.Result
-	ui.Column(c).Grow(1).MinHeight(100).Children(func() {
-		ui.Row(c).Height(30).Gap(5).Padding(0, 10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
-			if ui.Tabs(c.Key("db-result-tabs"), &d.ActiveResult, "Table data", "Query results").Label("Database results").Changed() && d.ActiveResult == QueryResult {
+	ui.Column().Style(style.Grow(1), style.MinHeight(100)).Children(func() {
+		// TODO(mygo 1.0): .BorderColor(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Height(30), style.Gap(5), style.Padding(0, 10), style.Align(style.Center), style.BorderColor(theme.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			// TODO(mygo 1.0): ui.Tabs takes a signal in 1.0, not a pointer: keep d.ActiveResult in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Tabs(&d.ActiveResult, "Table data", "Query results").Key("db-result-tabs").Label("Database results").Changed() && d.ActiveResult == QueryResult {
 				d.EditorCollapsed = false
 			}
 			if v.Source != "" {
@@ -194,7 +205,7 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 				if d.ActiveResult == QueryResult {
 					label = v.Source
 				}
-				ui.Text(c, label).FontSize(12).Bold().Grow(1).SingleLine().Tooltip(label)
+				ui.Text(label).Style(style.FontSize(12), style.FontWeight(style.Bold), style.Grow(1), style.SingleLine(true)).Tooltip(label)
 			}
 		})
 		v = d.CurrentResult()
@@ -212,93 +223,109 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 		if data && editable {
 			n = e.Rows(len(r.Rows))
 		}
-		ui.Row(c).Height(30).Gap(6).Padding(0, 10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
+		// TODO(mygo 1.0): .BorderColor(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Height(30), style.Gap(6), style.Padding(0, 10), style.Align(style.Center), style.BorderColor(theme.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 			if data && d.Table != "" {
 				filter := "Filter rows"
 				if n := len(d.Filter.Filters); n > 0 {
 					filter = fmt.Sprintf("Filter rows · %d", n)
 				}
-				if quietDatabaseButton(c, theme, "db-filter-toggle", filter, "Filter table rows", d.FilterOpen || len(d.Filter.Filters) > 0, false).Clicked() {
+				// TODO(mygo 1.0): this handler changes d.FilterOpen, d.FilterDrafts, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				quietDatabaseButton(theme, "db-filter-toggle", filter, "Filter table rows", d.FilterOpen || len(d.Filter.Filters) > 0, false).OnClick(func() {
 					d.FilterOpen = !d.FilterOpen
 					if d.FilterOpen && len(d.FilterDrafts) == 0 {
 						d.FilterDrafts = []database.Filter{{Op: database.OpEquals}}
 					}
-				}
+				})
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if data && editable {
-				if quietDatabaseButton(c, theme, "db-add-row", "Add row", "Add a row to this table", false, e.Saving).Clicked() {
+				// TODO(mygo 1.0): this handler changes v.SelectedRow, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				quietDatabaseButton(theme, "db-add-row", "Add row", "Add a row to this table", false, e.Saving).OnClick(func() {
 					row := e.AddRow(len(r.Rows))
 					v.SelectedRow = row
 					v.Selection.Clear()
 					BeginEdit(d, row, cursorColumn(v))
-				}
+				})
 				rows := selectedRows(v, n)
-				if quietDatabaseButton(c, theme, "db-delete-rows", "Delete", "Mark the selected rows for deletion (⌫)", false, len(rows) == 0 || e.Saving).Clicked() {
+				quietDatabaseButton(theme, "db-delete-rows", "Delete", "Mark the selected rows for deletion (⌫)", false, len(rows) == 0 || e.Saving).OnClick(func() {
 					e.Delete(len(r.Rows), rows)
-				}
+				})
 			} else if data && readOnlyReason != "" {
-				ui.Text(c, readOnlyReason).FontSize(11).TextColor(theme.TextMuted).SingleLine()
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(readOnlyReason).Style(style.FontSize(11), style.TextColor(theme.TextMuted), style.SingleLine(true))
 			}
-			ui.Box(c).Grow(1)
+			ui.Box().Style(style.Grow(1))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if data && e.Count() > 0 {
 				count := e.Count()
 				label := fmt.Sprintf("%d changes", count)
 				if count == 1 {
 					label = "1 change"
 				}
-				ui.Text(c, label).FontSize(11).Bold().TextColor(theme.Accent).SingleLine()
-				if quietDatabaseButton(c, theme, "db-review-edits", "Review SQL", "Show the SQL a commit runs", e.Review, false).Clicked() {
+				// TODO(mygo 1.0): .TextColor(theme.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(label).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(theme.Accent), style.SingleLine(true))
+				// TODO(mygo 1.0): this handler changes e.Review, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				quietDatabaseButton(theme, "db-review-edits", "Review SQL", "Show the SQL a commit runs", e.Review, false).OnClick(func() {
 					e.Review = !e.Review
-				}
-				if quietDatabaseButton(c, theme, "db-discard-edits", "Discard", "Discard staged changes", false, e.Saving).Clicked() && opts.Discard != nil {
+				})
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				if quietDatabaseButton(theme, "db-discard-edits", "Discard", "Discard staged changes", false, e.Saving).Clicked() && opts.Discard != nil {
 					opts.Discard()
 				}
 				commit := "Commit"
 				if e.Saving {
 					commit = "Saving…"
 				}
-				if ui.Button(c.Key("db-commit-edits"), commit).Background(theme.Accent).TextColor(theme.AccentText).
+				// TODO(mygo 1.0): .Background(theme.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(theme.AccentText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				if ui.Button(commit).Key("db-commit-edits").Style(style.Background(theme.Accent), style.TextColor(theme.AccentText)).
 					Tooltip("Write the changes in one transaction (⌘S)").Disabled(e.Saving).Clicked() && opts.Commit != nil {
 					finishEdit(d)
 					opts.Commit()
 				}
 			}
-			quietDatabaseButton(c, theme, "db-table-actions", "More", "Table and result actions", false, false).PopoverMenuButton(func(m *ui.Menu) {
+			quietDatabaseButton(theme, "db-table-actions", "More", "Table and result actions", false, false).PopoverMenuButton(func(m *ui.Menu) {
 				if data && d.Table != "" {
+					// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 					if m.Item("Open structure").Chosen() && opts.OpenStructure != nil {
 						opts.OpenStructure()
 					}
-					if m.Item("Fit columns to loaded rows").Disabled(len(r.Columns) == 0).Chosen() {
+					m.Item("Fit columns to loaded rows").Disabled(len(r.Columns) == 0).OnClick(func() {
 						fitResultColumns(v)
-					}
-					if m.Item("Copy table name").Chosen() {
+					})
+					m.Item("Copy table name").OnClick(func() {
+						// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 						c.Services().WriteClipboard(v.Source)
-					}
-					if m.Item("Copy rows as INSERT").Disabled(len(r.Rows) == 0).Chosen() {
+					})
+					m.Item("Copy rows as INSERT").Disabled(len(r.Rows) == 0).OnClick(func() {
 						CopyRowsAsSQL(d, c.Services().WriteClipboard, false)
-					}
-					if m.Item("Copy rows as UPDATE").Disabled(len(r.Rows) == 0).Chosen() {
+					})
+					m.Item("Copy rows as UPDATE").Disabled(len(r.Rows) == 0).OnClick(func() {
 						CopyRowsAsSQL(d, c.Services().WriteClipboard, true)
-					}
+					})
 					m.Separator()
 				}
-				if m.Item("View row details").Disabled(!d.HasSelectedRow()).Chosen() {
+				// TODO(mygo 1.0): this handler changes d.ShowDetails, d.Region, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				m.Item("View row details").Disabled(!d.HasSelectedRow()).OnClick(func() {
 					d.ShowDetails = true
 					if d.Compact {
 						d.Region = DetailsRegion
 					}
-				}
+				})
 				if len(r.Columns) > 0 {
 					for _, item := range []struct {
 						label   string
 						headers bool
 					}{{"Copy selection", false}, {"Copy with headers", true}} {
-						if m.Item(item.label).Disabled(v.Selection.Len() == 0).Chosen() {
+						m.Item(item.label).Disabled(v.Selection.Len() == 0).OnClick(func() {
 							if selected := SelectedTSV(v, item.headers); selected != "" {
 								c.Services().WriteClipboard(selected)
 							}
-						}
+						})
 					}
+					// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 					if m.Item("Export loaded rows as CSV").Chosen() && opts.Export != nil {
 						opts.Export()
 					}
@@ -306,34 +333,43 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 			})
 		})
 		if d.Pending != nil {
-			ui.Row(c).Gap(8).Padding(6, 14).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Background(theme.Danger.Alpha(0.06)).Children(func() {
-				ui.Text(c, fmt.Sprintf("%d uncommitted table changes would be lost.", d.Edits.Count())).FontSize(12).Grow(1)
-				if ui.Button(c.Key("db-pending-keep"), "Keep editing").Clicked() {
+			// TODO(mygo 1.0): .BorderColor(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(theme.Danger.Alpha(0.06)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(style.Gap(8), style.Padding(6, 14), style.Align(style.Center), style.BorderColor(theme.Border), style.Background(theme.Danger.Alpha(0.06)), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Textf("%d uncommitted table changes would be lost.", d.Edits.Count()).Style(style.FontSize(12), style.Grow(1))
+				// TODO(mygo 1.0): this handler changes d.Pending, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button("Keep editing").Key("db-pending-keep").OnClick(func() {
 					d.Pending = nil
-				}
-				if ui.Button(c.Key("db-pending-discard"), "Discard changes").TextColor(theme.Danger).Clicked() {
+				})
+				// TODO(mygo 1.0): this handler changes d.Edits, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				// TODO(mygo 1.0): .TextColor(theme.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Button("Discard changes").Key("db-pending-discard").Style(style.TextColor(theme.Danger)).OnClick(func() {
 					action := d.Pending
 					d.Pending, d.Edits = nil, Edits{}
 					action()
-				}
+				})
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if data && e.Error != "" {
-			ui.Text(c, e.Error).FontSize(12).TextColor(theme.Danger).Padding(6, 14)
+			// TODO(mygo 1.0): .TextColor(theme.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(e.Error).Style(style.FontSize(12), style.TextColor(theme.Danger), style.Padding(6, 14))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if data && e.Review && e.Count() > 0 && opts.Preview != nil {
 			preview, err := opts.Preview()
 			if err != nil {
 				preview = err.Error()
 			}
-			ui.Column(c).MaxHeight(180).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
-				ui.Scroll(c).Grow(1).Children(func() {
-					ui.Text(c, preview).FontSize(11).Font("monospace").Selectable().Padding(8, 14)
+			// TODO(mygo 1.0): .BorderColor(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(style.MaxHeight(180), style.BorderColor(theme.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.ScrollView().Style(style.Grow(1)).Children(func() {
+					ui.Text(preview).Style(style.FontSize(11), style.Font("monospace"), style.Padding(8, 14)).Selectable()
 				})
 			})
 		}
 		if data && d.FilterOpen {
-			filterBar(c, theme, d, opts)
+			filterBar(theme, d, opts)
 		}
 		if len(r.Columns) == 0 {
 			message := "Select a table to browse its rows."
@@ -347,9 +383,10 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 					message, muted = v.Notice, theme.Text
 				}
 			}
-			ui.Text(c, message).Grow(1).Padding(16).TextColor(muted)
+			// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(message).Style(style.Grow(1), style.Padding(16), style.TextColor(muted))
 		} else {
-			drawGrid(c, theme, d, v, e, n, data, editable, opts)
+			drawGrid(theme, d, v, e, n, data, editable, opts)
 		}
 		noUniqueKey := false
 		if data {
@@ -364,9 +401,11 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 			}
 		}
 		if noUniqueKey && d.Narrow {
-			ui.Text(c, "No unique key; pages may shift").FontSize(11).TextColor(theme.TextMuted).Padding(4, 14)
+			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("No unique key; pages may shift").Style(style.FontSize(11), style.TextColor(theme.TextMuted), style.Padding(4, 14))
 		}
-		ui.Row(c).Height(32).Gap(8).Padding(4, 14).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(theme.Border).Children(func() {
+		// TODO(mygo 1.0): .BorderColor(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Height(32), style.Gap(8), style.Padding(4, 14), style.Align(style.Center), style.BorderColor(theme.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 			hasSharedFailure := opts.HasSharedFailure
 			if v.Status != "" || d.Status != "" {
 				status := v.Status
@@ -378,7 +417,8 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 					if d.Loading() || d.SchemaLoad.Busy || strings.HasPrefix(status, "Exported ") || strings.HasPrefix(status, "Copied ") || strings.HasPrefix(status, "Pasted ") || status == "Query cancelled" {
 						color = theme.TextMuted
 					}
-					ui.Text(c, status).FontSize(11).TextColor(color).Grow(1).SingleLine()
+					// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(status).Style(style.FontSize(11), style.TextColor(color), style.Grow(1), style.SingleLine(true))
 				}
 			} else {
 				label := fmt.Sprintf("%d rows · %s", len(r.Rows), Timing(v.Elapsed))
@@ -403,25 +443,33 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 				if v.Notice != "" && (data || len(r.Columns) > 0) {
 					label = v.Notice + " · " + label
 				}
-				ui.Text(c, label).FontSize(11).TextColor(theme.TextMuted).Grow(1).SingleLine()
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(label).Style(style.FontSize(11), style.TextColor(theme.TextMuted), style.Grow(1), style.SingleLine(true))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !data && v.Query != "" && r.Truncated && v.Limit < database.MaxRows {
-				if ui.Button(c.Key("db-load-more"), "Load more").Disabled(d.QueryLoad.Busy).Tooltip(fmt.Sprintf("Run the query again for up to %d rows", min(database.MaxRows, v.Limit+database.DefaultRows))).Clicked() && opts.LoadMore != nil {
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				if ui.Button("Load more").Key("db-load-more").Disabled(d.QueryLoad.Busy).Tooltip(fmt.Sprintf("Run the query again for up to %d rows", min(database.MaxRows, v.Limit+database.DefaultRows))).Clicked() && opts.LoadMore != nil {
 					opts.LoadMore()
 				}
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if data {
 				if noUniqueKey && !d.Narrow {
-					ui.Text(c, "No unique key; pages may shift").FontSize(11).TextColor(theme.TextMuted).Tooltip("Rows without a primary key have no stable page order")
+					// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("No unique key; pages may shift").Style(style.FontSize(11), style.TextColor(theme.TextMuted)).Tooltip("Rows without a primary key have no stable page order")
 				}
 				if d.PageSize <= 0 {
 					d.PageSize = database.DefaultRows
 				}
 				pageSize := fmt.Sprint(d.PageSize)
 				if !d.Narrow {
-					ui.Text(c, "Rows per page").FontSize(11).TextColor(theme.TextMuted)
+					// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("Rows per page").Style(style.FontSize(11), style.TextColor(theme.TextMuted))
 				}
-				if ui.Select(c.Key("db-page-size"), &pageSize, []string{"25", "50", "100", "250", "500"}).Width(72).Label("Rows per page").Changed() {
+				// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep pageSize in a *ui.Signal and pass it
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+				if ui.Select(&pageSize, []string{"25", "50", "100", "250", "500"}).Key("db-page-size").Style(style.Width(72)).Label("Rows per page").Changed() {
 					size := d.PageSize
 					fmt.Sscan(pageSize, &size)
 					d.Guard(func() {
@@ -432,10 +480,13 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 				}
 				if pages := pageCount(d); pages > 1 {
 					if !d.Narrow {
-						ui.Text(c, "Page").FontSize(11).TextColor(theme.TextMuted)
+						// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text("Page").Style(style.FontSize(11), style.TextColor(theme.TextMuted))
 					}
-					page := ui.TextInput(c.Key("db-page"), &d.PageInput).Width(56).Label("Page number").Placeholder(fmt.Sprint(v.Offset/max(1, d.PageSize) + 1))
-					if page.Submitted() {
+					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep d.PageInput in a *ui.Signal and pass it
+					page := ui.TextInput(&d.PageInput).Placeholder(fmt.Sprint(v.Offset/max(1, d.PageSize) + 1)).Key("db-page").Style(style.Width(56)).Label("Page number")
+					// TODO(mygo 1.0): this handler changes d.PageInput, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					page.OnSubmit(func() {
 						var n int
 						if _, err := fmt.Sscan(strings.TrimSpace(d.PageInput), &n); err != nil || n < 1 {
 							d.PageInput = ""
@@ -447,22 +498,23 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 								opts.LoadRows()
 							})
 						}
-					}
-					ui.Text(c, "of "+FormatCount(int64(pages), d.CountExact)).FontSize(11).TextColor(theme.TextMuted).SingleLine()
+					})
+					// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("of "+FormatCount(int64(pages), d.CountExact)).Style(style.FontSize(11), style.TextColor(theme.TextMuted), style.SingleLine(true))
 				}
-				if ui.Button(c.Key("db-prev"), "Previous").Disabled(d.RowsLoad.Busy || v.Offset == 0).Clicked() {
+				ui.Button("Previous").Key("db-prev").Disabled(d.RowsLoad.Busy || v.Offset == 0).OnClick(func() {
 					d.Guard(func() {
 						v.Offset = max(0, v.Offset-d.PageSize)
 						opts.LoadRows()
 					})
-				}
-				if ui.Button(c.Key("db-next"), "Next").Disabled(d.RowsLoad.Busy || r.NextOffset == 0).Clicked() {
+				})
+				ui.Button("Next").Key("db-next").Disabled(d.RowsLoad.Busy || r.NextOffset == 0).OnClick(func() {
 					next := r.NextOffset
 					d.Guard(func() {
 						v.Offset = next
 						opts.LoadRows()
 					})
-				}
+				})
 			}
 		})
 	})
@@ -471,20 +523,21 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 // drawGrid draws the result table. On an editable table page, Enter or a
 // double click edits the current cell, ⌫ marks rows for deletion, and ⌘Z
 // undoes the last staged change.
-func drawGrid(c *ui.Context, theme *ui.Theme, d *State, v *ResultView, e *Edits, n int, data, editable bool, opts ResultsOptions) {
+func drawGrid(theme *ui.Theme, d *State, v *ResultView, e *Edits, n int, data, editable bool, opts ResultsOptions) {
+	c := ui.Current()
 	r := v.Result
 	loaded := len(r.Rows)
 	cols := make([]ui.TableColumn, len(r.Columns)+1)
 	cols[0] = ui.TableColumn{ID: "_row", Title: "#", Width: 46, Fixed: true, RowHeader: true}
 	for i, name := range r.Columns {
-		align := ui.Start
+		align := style.Start
 		for _, row := range r.Rows {
 			if i >= len(row) || row[i] == nil {
 				continue
 			}
 			switch row[i].(type) {
 			case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
-				align = ui.End
+				align = style.End
 			}
 			break
 		}
@@ -519,8 +572,10 @@ func drawGrid(c *ui.Context, theme *ui.Theme, d *State, v *ResultView, e *Edits,
 		gridTheme.InverseText = theme.Background
 	}
 	editing := false
-	ui.Themed(c, &gridTheme).Grow(1).MinWidth(0).Children(func() {
-		grid := ui.Table(c.Key(fmt.Sprintf("db-grid-%d", d.ActiveResult)), &v.Grid, cols, n, func(row, col int) {
+	// TODO(mygo 1.0): ui.Themed takes a signal in 1.0, not a pointer: keep gridTheme in a *ui.Signal and pass it
+	ui.Themed(&gridTheme).Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+		// TODO(mygo 1.0): ui.Table takes the items and a key in 1.0, not a *ListState: ui.Table(items, key, columns, func(it T, col int) { … }); selection is .Select or .SelectMany
+		grid := ui.Table(&v.Grid, cols, n, func(row, col int) {
 			deleted := e.Deleted[row]
 			added := row >= loaded
 			if col == 0 {
@@ -532,19 +587,24 @@ func drawGrid(c *ui.Context, theme *ui.Theme, d *State, v *ResultView, e *Edits,
 				case deleted:
 					label, color = "−", theme.Danger
 				}
-				ui.Text(c, label).FontSize(11).TextColor(color).SingleLine()
+				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(label).Style(style.FontSize(11), style.TextColor(color), style.SingleLine(true))
 				return
 			}
 			col--
 			cell := database.Cell{Row: row, Col: col}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if e.Active != nil && *e.Active == cell {
 				editing = true
-				in := ui.TextInputBase(c.Key("db-cell-input"), &e.Draft).FontSize(12).Grow(1).MinWidth(0).Label("Edit " + r.Columns[col])
+				// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep e.Draft in a *ui.Signal and pass it
+				in := ui.TextInputBase(&e.Draft).Key("db-cell-input").Style(style.FontSize(12), style.Grow(1), style.MinWidth(0)).Label("Edit " + r.Columns[col])
 				if e.Focus {
+					// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 					in.Focus()
 					e.Focus = false
 				}
 				in.OnShortcut(0, ui.KeyEscape, func() { e.Active, v.FocusGrid = nil, true })
+				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
 				if in.Submitted() {
 					finishEdit(d)
 					e.justFinished = true
@@ -557,11 +617,13 @@ func drawGrid(c *ui.Context, theme *ui.Theme, d *State, v *ResultView, e *Edits,
 			}
 			value, muted := Display(r, e, row, col)
 			_, staged := e.Staged(loaded, cell)
-			text := ui.Text(c, value).FontSize(12).SingleLine().Tooltip(value)
+			text := ui.Text(value).Style(style.FontSize(12), style.SingleLine(true)).Tooltip(value)
 			switch {
 			case v.Grid.CellSelected(row, col+1):
+				// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 				text.TextColor(theme.AccentText)
 			case deleted || muted:
+				// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 				text.TextColor(theme.TextMuted)
 			}
 			if data && (deleted || added || staged) {
@@ -573,11 +635,16 @@ func drawGrid(c *ui.Context, theme *ui.Theme, d *State, v *ResultView, e *Edits,
 				} else if added {
 					color = theme.Success.Alpha(0.16)
 				}
+				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				text.Background(color).Radius(3).Padding(0, 3)
 			}
-		}).Grow(1)
+		}).Key(fmt.Sprintf("db-grid-%d", d.ActiveResult)).
+			Style(style.Grow(1))
 		grid.OnShortcut(ui.Cmd, ui.KeyC, func() {
 			if selected := SelectedTSV(v, false); selected != "" {
+				// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 				c.Services().WriteClipboard(selected)
 			}
 		})
@@ -612,58 +679,62 @@ func drawGrid(c *ui.Context, theme *ui.Theme, d *State, v *ResultView, e *Edits,
 				if col < len(r.Columns) {
 					name = r.Columns[col]
 				}
-				if m.Item("Edit " + name).Disabled(!canEdit).Chosen() {
+				m.Item("Edit " + name).Disabled(!canEdit).OnClick(func() {
 					BeginEdit(d, row, col)
-				}
-				if m.Item("Set to NULL").Disabled(!canEdit).Chosen() {
+				})
+				m.Item("Set to NULL").Disabled(!canEdit).OnClick(func() {
 					e.Set(loaded, cell, database.CellValue{Null: true})
-				}
+				})
 				_, staged := e.Staged(loaded, cell)
+				// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 				if row >= loaded {
-					if m.Item("Use column default").Disabled(!valid || !staged).Chosen() {
+					m.Item("Use column default").Disabled(!valid || !staged).OnClick(func() {
 						e.UseDefault(loaded, cell)
-					}
+					})
 				} else if m.Item("Revert cell").Disabled(!valid || !staged || e.Deleted[row]).Chosen() {
 					e.UseDefault(loaded, cell)
 				}
 				m.Separator()
-				if m.Item("Add row").Disabled(e.Saving).Chosen() {
+				// TODO(mygo 1.0): this handler changes v.SelectedRow, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				m.Item("Add row").Disabled(e.Saving).OnClick(func() {
 					added := e.AddRow(loaded)
 					v.SelectedRow = added
 					BeginEdit(d, added, col)
-				}
+				})
 				rows := selectedRows(v, n)
-				if m.Item("Delete rows").Disabled(len(rows) == 0 || e.Saving).Chosen() {
+				m.Item("Delete rows").Disabled(len(rows) == 0 || e.Saving).OnClick(func() {
 					e.Delete(loaded, rows)
-				}
+				})
+				// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 				if valid && row < loaded && e.Deleted[row] && m.Item("Restore row").Chosen() {
 					e.Restore(row)
 				}
-				if m.Item("Undo").Disabled(len(e.history) == 0).Chosen() {
+				m.Item("Undo").Disabled(len(e.history) == 0).OnClick(func() {
 					e.Undo()
-				}
+				})
 				m.Separator()
-				if m.Item("Copy selection").Disabled(v.Selection.Len() == 0).Chosen() {
+				m.Item("Copy selection").Disabled(v.Selection.Len() == 0).OnClick(func() {
 					if selected := SelectedTSV(v, false); selected != "" {
 						c.Services().WriteClipboard(selected)
 					}
-				}
-				if m.Item("Paste").Disabled(e.Saving).Chosen() {
+				})
+				m.Item("Paste").Disabled(e.Saving).OnClick(func() {
 					PasteCells(d, c.Services().ReadClipboard())
-				}
+				})
 				m.Submenu("Copy Rows As", func(sub *ui.Menu) {
-					if sub.Item("INSERT").Chosen() {
+					sub.Item("INSERT").OnClick(func() {
 						CopyRowsAsSQL(d, c.Services().WriteClipboard, false)
-					}
-					if sub.Item("UPDATE").Chosen() {
+					})
+					sub.Item("UPDATE").OnClick(func() {
 						CopyRowsAsSQL(d, c.Services().WriteClipboard, true)
-					}
+					})
 				})
 			})
 		}
-		if v.FocusGrid && !editing && v.Grid.Focus(c) {
+		if v.FocusGrid && !editing && v.Grid.Focus() {
 			v.FocusGrid = false
 		}
+		// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 		if grid.Submitted() && !e.justFinished {
 			switch {
 			case data && editable && e.Active == nil && v.SelectedRow >= 0 && v.SelectedRow < n:
@@ -695,18 +766,21 @@ func drawGrid(c *ui.Context, theme *ui.Theme, d *State, v *ResultView, e *Edits,
 	})
 }
 
-func Inspector(c *ui.Context, theme *ui.Theme, opts InspectorOptions) {
+func Inspector(theme *ui.Theme, opts InspectorOptions) {
+	c := ui.Current()
 	d := opts.State
 	v := d.CurrentResult()
-	ui.Column(c).Grow(1).MinWidth(0).BorderWidth(0, 0, 0, 1).BorderColor(theme.Border).Children(func() {
-		ui.Row(c).Height(38).Padding(8, 14).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Details").FontSize(12).Bold().Grow(1)
+	// TODO(mygo 1.0): .BorderColor(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.BorderColor(theme.Border), style.BorderWidth(0, 0, 0, 1)).Children(func() {
+		ui.Row().Style(style.Height(38), style.Padding(8, 14), style.Align(style.Center)).Children(func() {
+			ui.Text("Details").Style(style.FontSize(12), style.FontWeight(style.Bold), style.Grow(1))
 			if d.Compact {
 				opts.IconButton("db-details-back", opts.BackIcon, "Back to results", false, func() { d.Region = ResultsRegion })
 			}
 		})
 		if !d.HasSelectedRow() {
-			ui.Text(c, "Select a row to inspect its fields.").Padding(12).TextColor(theme.TextMuted)
+			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("Select a row to inspect its fields.").Style(style.Padding(12), style.TextColor(theme.TextMuted))
 			return
 		}
 		data := d.ActiveResult == DataResult
@@ -720,7 +794,7 @@ func Inspector(c *ui.Context, theme *ui.Theme, opts InspectorOptions) {
 		}
 		row := v.SelectedRow
 		loaded := len(v.Result.Rows)
-		ui.Scroll(c).Grow(1).Children(func() {
+		ui.ScrollView().Style(style.Grow(1)).Children(func() {
 			for i, name := range v.Result.Columns {
 				value, _ := Display(v.Result, e, row, i)
 				cell := database.Cell{Row: row, Col: i}
@@ -729,13 +803,16 @@ func Inspector(c *ui.Context, theme *ui.Theme, opts InspectorOptions) {
 				if editable && opts.EditIcon != nil {
 					canEdit, _ = CellEditable(v.Result, e, row, i)
 				}
-				field := ui.Column(c.Key(fmt.Sprintf("db-field-%d", i))).Padding(8, 12).Gap(3).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border)
+				// TODO(mygo 1.0): .BorderColor(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				field := ui.Column().Key(fmt.Sprintf("db-field-%d", i)).Style(style.Padding(8, 12), style.Gap(3), style.BorderColor(theme.Border), style.BorderWidth(0, 0, 1, 0))
 				if staged {
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					field.Background(theme.Accent.Alpha(0.08))
 				}
 				field.Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, name).FontSize(10).TextColor(theme.TextMuted).Grow(1)
+					ui.Row().Style(style.Align(style.Center)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(name).Style(style.FontSize(10), style.TextColor(theme.TextMuted), style.Grow(1))
 						if canEdit && d.InspectorField != i {
 							opts.IconButton(fmt.Sprintf("db-edit-field-%d", i), opts.EditIcon, "Edit "+name, false, func() {
 								text, muted := Display(v.Result, e, row, i)
@@ -745,25 +822,32 @@ func Inspector(c *ui.Context, theme *ui.Theme, opts InspectorOptions) {
 								d.InspectorField, d.InspectorDraft = i, text
 							})
 						}
-						opts.IconButton(fmt.Sprintf("db-copy-field-%d", i), opts.CopyIcon, "Copy "+name, false, func() { c.Services().WriteClipboard(value) })
+						opts.IconButton(fmt.Sprintf("db-copy-field-%d", i), opts.CopyIcon, "Copy "+name, false, func() {
+							// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
+							c.Services().WriteClipboard(value)
+						})
 					})
 					if d.InspectorField != i || !canEdit {
-						ui.Text(c, value).FontSize(12).Tooltip(value).Selectable()
+						ui.Text(value).Style(style.FontSize(12)).Tooltip(value).Selectable()
 						return
 					}
-					ui.TextArea(c.Key(fmt.Sprintf("db-field-input-%d", i)), &d.InspectorDraft).FontSize(12).MinHeight(60).FillWidth().Label("New value for " + name)
-					ui.Row(c).Gap(6).Justify(ui.End).Children(func() {
-						if ui.Button(c.Key(fmt.Sprintf("db-field-cancel-%d", i)), "Cancel").Clicked() {
+					// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep d.InspectorDraft in a *ui.Signal and pass it
+					ui.TextArea(&d.InspectorDraft).Key(fmt.Sprintf("db-field-input-%d", i)).Style(style.FontSize(12), style.MinHeight(60), style.Width(style.Fill)).Label("New value for " + name)
+					ui.Row().Style(style.Gap(6), style.Justify(style.End)).Children(func() {
+						// TODO(mygo 1.0): this handler changes d.InspectorField, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+						ui.Button("Cancel").Key(fmt.Sprintf("db-field-cancel-%d", i)).OnClick(func() {
 							d.InspectorField = -1
-						}
-						if ui.Button(c.Key(fmt.Sprintf("db-field-null-%d", i)), "Set NULL").Clicked() {
+						})
+						ui.Button("Set NULL").Key(fmt.Sprintf("db-field-null-%d", i)).OnClick(func() {
 							e.Set(loaded, cell, database.CellValue{Null: true})
 							d.InspectorField = -1
-						}
-						if ui.Button(c.Key(fmt.Sprintf("db-field-apply-%d", i)), "Apply").Background(theme.Accent).TextColor(theme.AccentText).Clicked() {
+						})
+						// TODO(mygo 1.0): .Background(theme.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(theme.AccentText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Button("Apply").Key(fmt.Sprintf("db-field-apply-%d", i)).Style(style.Background(theme.Accent), style.TextColor(theme.AccentText)).OnClick(func() {
 							e.Set(loaded, cell, database.CellValue{Text: d.InspectorDraft})
 							d.InspectorField = -1
-						}
+						})
 					})
 				})
 			}
@@ -774,7 +858,7 @@ func Inspector(c *ui.Context, theme *ui.Theme, opts InspectorOptions) {
 // filterBar edits the conditions rows must meet: a column, an operator,
 // and, unless the operator is a NULL test, a value. Apply reloads the
 // first page.
-func filterBar(c *ui.Context, theme *ui.Theme, d *State, opts ResultsOptions) {
+func filterBar(theme *ui.Theme, d *State, opts ResultsOptions) {
 	object, ok := FindObject(d.Tables, d.Schema, d.Table)
 	if !ok {
 		return
@@ -795,16 +879,21 @@ func filterBar(c *ui.Context, theme *ui.Theme, d *State, opts ResultsOptions) {
 			opts.LoadRows()
 		})
 	}
-	ui.Column(c).Gap(4).Padding(4, 14).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
+	// TODO(mygo 1.0): .BorderColor(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Gap(4), style.Padding(4, 14), style.BorderColor(theme.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		remove := -1
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i := range d.FilterDrafts {
 			f := &d.FilterDrafts[i]
-			ui.Row(c.Key(fmt.Sprintf("db-filter-%d", i))).Height(32).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Key(fmt.Sprintf("db-filter-%d", i)).Style(style.Height(32), style.Gap(8), style.Align(style.Center)).Children(func() {
 				column := f.Column
 				if column == "" {
 					column = columns[0]
 				}
-				if ui.Select(c.Key("column"), &column, columns).Width(map[bool]float32{true: 130, false: 180}[d.Narrow]).Label("Filter column").Changed() {
+				// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep column in a *ui.Signal and pass it
+				// TODO(mygo 1.0): .Width(map[bool]float32{true: 130, false: 180}[d.Narrow]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+				if ui.Select(&column, columns).Key("column").Style(style.Width(map[bool]float32{true: 130, false: 180}[d.Narrow])).Label("Filter column").Changed() {
 					f.Column = map[bool]string{true: "", false: column}[column == columns[0]]
 				}
 				label := labels[0]
@@ -813,7 +902,10 @@ func filterBar(c *ui.Context, theme *ui.Theme, d *State, opts ResultsOptions) {
 						label = op.Label
 					}
 				}
-				if ui.Select(c.Key("op"), &label, labels).Width(map[bool]float32{true: 100, false: 120}[d.Narrow]).Label("Filter operator").Changed() {
+				// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep label in a *ui.Signal and pass it
+				// TODO(mygo 1.0): .Width(map[bool]float32{true: 100, false: 120}[d.Narrow]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+				if ui.Select(&label, labels).Key("op").Style(style.Width(map[bool]float32{true: 100, false: 120}[d.Narrow])).Label("Filter operator").Changed() {
 					for _, op := range database.FilterOps {
 						if op.Label == label {
 							f.Op = op.Op
@@ -825,33 +917,38 @@ func filterBar(c *ui.Context, theme *ui.Theme, d *State, opts ResultsOptions) {
 					if f.Op == database.OpIn {
 						placeholder = "a, b, c"
 					}
-					in := ui.TextInput(c.Key("value"), &f.Value).Grow(1).MinWidth(80).Placeholder(placeholder).Label("Filter value")
+					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep f.Value in a *ui.Signal and pass it
+					in := ui.TextInput(&f.Value).Placeholder(placeholder).Key("value").Style(style.Grow(1), style.MinWidth(80)).Label("Filter value")
+					// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 					if in.Submitted() && validFilters(d.FilterDrafts) {
 						apply(append([]database.Filter(nil), d.FilterDrafts...))
 					}
 				} else {
-					ui.Box(c).Grow(1)
+					ui.Box().Style(style.Grow(1))
 				}
-				if quietDatabaseButton(c, theme, "remove", "×", "Remove condition", false, false).Clicked() {
+				// TODO(mygo 1.0): this handler changes remove, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				quietDatabaseButton(theme, "remove", "×", "Remove condition", false, false).OnClick(func() {
 					remove = i
-				}
+				})
 			})
 		}
 		if remove >= 0 {
 			d.FilterDrafts = append(d.FilterDrafts[:remove], d.FilterDrafts[remove+1:]...)
 		}
-		ui.Row(c).Height(32).Gap(8).AlignItems(ui.Center).Children(func() {
-			if quietDatabaseButton(c, theme, "db-filter-add", "+ Condition", "Add a condition rows must also meet", false, false).Clicked() {
+		ui.Row().Style(style.Height(32), style.Gap(8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): this handler changes d.FilterDrafts, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			quietDatabaseButton(theme, "db-filter-add", "+ Condition", "Add a condition rows must also meet", false, false).OnClick(func() {
 				d.FilterDrafts = append(d.FilterDrafts, database.Filter{Op: database.OpEquals})
-			}
-			ui.Box(c).Grow(1)
-			if len(d.Filter.Filters) > 0 && quietDatabaseButton(c, theme, "db-filter-clear", "Clear", "Remove every filter", false, d.RowsLoad.Busy).Clicked() {
+			})
+			ui.Box().Style(style.Grow(1))
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			if len(d.Filter.Filters) > 0 && quietDatabaseButton(theme, "db-filter-clear", "Clear", "Remove every filter", false, d.RowsLoad.Busy).Clicked() {
 				d.FilterDrafts = []database.Filter{{Op: database.OpEquals}}
 				apply(nil)
 			}
-			if ui.Button(c.Key("db-filter-apply"), "Apply").Disabled(d.RowsLoad.Busy || !validFilters(d.FilterDrafts)).Clicked() {
+			ui.Button("Apply").Key("db-filter-apply").Disabled(d.RowsLoad.Busy || !validFilters(d.FilterDrafts)).OnClick(func() {
 				apply(append([]database.Filter(nil), d.FilterDrafts...))
-			}
+			})
 		})
 	})
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"image/png"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,14 +20,14 @@ const (
 
 // iconView draws the app icon at size×size pixels, on the grid of macOS
 // icons: a rounded square 824/1024 across, centred.
-func iconView(size float32) func(c *ui.Context) {
+func iconView(size float32) func() {
 	s := size / 1024
-	return func(c *ui.Context) {
-		c.Root().Background(ui.Transparent)
-		ui.Column(c).Fill().Center().Children(func() {
-			ui.Column(c).Size(824*s, 824*s).Radius(185*s).Background(ui.Hex(larikIconBackground)).Border(max(1, 6*s), ui.Hex("#3d3532")).Center().
-				Shadow(0, 10*s, 24*s, 0, ui.RGBA(0, 0, 0, 0.35)).Children(func() {
-				ui.Icon(c, iconMark).FontSize(560 * s).TextColor(ui.Hex(larikIconForeground))
+	return func() {
+		c := ui.Current()
+		c.Root().Style(style.Background(style.Transparent))
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Column().Style(style.Width(824*s), style.Height(824*s), style.Radius(185*s), style.Background(style.Hex(larikIconBackground)), style.BorderWidth(max(1, 6*s)), style.BorderColor(style.Hex("#3d3532")), style.Align(style.Center), style.Justify(style.Center), style.Shadow(style.BoxShadow{X: 0, Y: 10 * s, Blur: 24 * s, Spread: 0, Color: style.RGBA(0, 0, 0, 0.35)})).Children(func() {
+				ui.Icon(iconMark).Style(style.FontSize(560*s), style.TextColor(style.Hex(larikIconForeground)))
 			})
 		})
 	}

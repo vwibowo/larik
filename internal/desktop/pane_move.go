@@ -1,6 +1,9 @@
 package desktop
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type paneDropPlace uint8
 
@@ -36,9 +39,9 @@ func paneDropAt(x, y, width, height float32) paneDropPlace {
 
 func drawPaneDropTargets(p *ui.Painter, r ui.Rect, selected paneDropPlace, dark bool, k *colors) {
 	w, h := r.W, r.H
-	fill, border := ui.Hex("#eaf4ff"), ui.Hex("#64a9f4")
+	fill, border := s.Hex("#eaf4ff"), s.Hex("#64a9f4")
 	if dark {
-		fill, border = ui.Hex("#dbeeff"), ui.Hex("#a8d2ff")
+		fill, border = s.Hex("#dbeeff"), s.Hex("#a8d2ff")
 	}
 	if k.themed {
 		fill, border = k.accent, k.accent
@@ -68,6 +71,6 @@ func drawPaneDropTargets(p *ui.Painter, r ui.Rect, selected paneDropPlace, dark 
 		outline := zone.rect
 		outline.X, outline.Y = outline.X+1, outline.Y+1
 		outline.W, outline.H = outline.W-2, outline.H-2
-		p.Stroke(outline, border.Alpha(borderAlpha), 5, borderWidth)
+		p.Border(outline, border.Alpha(borderAlpha), borderWidth, 5)
 	}
 }

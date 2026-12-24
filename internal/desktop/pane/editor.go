@@ -11,20 +11,24 @@ import (
 func SolidEditorPopups(st *editor.State, theme *ui.Theme) {
 	bg := theme.Background
 	bg.A = 255
-	st.RenderCompletions = func(c *ui.Context, panel ui.Element, m *editor.CompletionMenu) {
-		editor.DefaultCompletions(c, panel, m)
+	st.RenderCompletions = func(panel ui.Element, m *editor.CompletionMenu) {
+		editor.DefaultCompletions(panel, m)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		panel.Background(bg)
 	}
-	st.RenderHover = func(c *ui.Context, panel ui.Element, h *editor.HoverCard) {
-		editor.DefaultHover(c, panel, h)
+	st.RenderHover = func(panel ui.Element, h *editor.HoverCard) {
+		editor.DefaultHover(panel, h)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		panel.Background(bg)
 	}
-	st.RenderFindBar = func(c *ui.Context, bar ui.Element, f *editor.FindBar) {
-		editor.DefaultFindBar(c, bar, f)
+	st.RenderFindBar = func(bar ui.Element, f *editor.FindBar) {
+		editor.DefaultFindBar(bar, f)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		bar.Background(bg)
 	}
-	st.RenderGoToLine = func(c *ui.Context, bar ui.Element, g *editor.GoToLineBar) {
-		editor.DefaultGoToLine(c, bar, g)
+	st.RenderGoToLine = func(bar ui.Element, g *editor.GoToLineBar) {
+		editor.DefaultGoToLine(bar, g)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		bar.Background(bg)
 	}
 }

@@ -31,8 +31,9 @@ func TestPasteStagesBlockAndAddsRows(t *testing.T) {
 func TestGridPasteAndCopyAsSQL(t *testing.T) {
 	d := editableState()
 	defer d.Close()
-	tt := ui.NewTester(func(c *ui.Context) {
-		Results(c, c.Theme(), ResultsOptions{State: d, LoadRows: func() {}, Commit: func() {}, Discard: func() {}})
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		Results(c.Theme(), ResultsOptions{State: d, LoadRows: func() {}, Commit: func() {}, Discard: func() {}})
 	}, 1100, 550)
 	if err := tt.Click("hello"); err != nil {
 		t.Fatal(err)
@@ -60,8 +61,9 @@ func TestFilterBarAppliesConditions(t *testing.T) {
 	d.FilterOpen = true
 	d.FilterDrafts = []database.Filter{{Column: "body", Op: database.OpContains, Value: "wor"}, {Op: database.OpNotNull}}
 	loads := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		Results(c, c.Theme(), ResultsOptions{State: d, LoadRows: func() { loads++ }})
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		Results(c.Theme(), ResultsOptions{State: d, LoadRows: func() { loads++ }})
 	}, 1100, 550)
 	if err := tt.Click("Apply"); err != nil {
 		t.Fatal(err)
@@ -90,8 +92,9 @@ func TestPageJump(t *testing.T) {
 	d.PageSize, d.CountKey, d.RowCount, d.CountExact = 100, "k", 1234, true
 	d.Results[DataResult].Result.NextOffset = 100
 	loads := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		Results(c, c.Theme(), ResultsOptions{State: d, LoadRows: func() { loads++ }})
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		Results(c.Theme(), ResultsOptions{State: d, LoadRows: func() { loads++ }})
 	}, 1100, 550)
 	if !tt.HasText("of 13") || !tt.HasText("Rows 1–2 of 1,234 · —") {
 		t.Fatalf("footer: %q", tt.Texts())

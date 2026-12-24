@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,14 +39,14 @@ type themeVariant struct {
 
 	// bg is the panes' face and panel the window's, around them; element
 	// is the face of controls, over either.
-	bg, panel, element         ui.Color
-	border, borderSubtle, ring ui.Color
-	text, muted                ui.Color
-	primary, danger            ui.Color
-	warning, success           ui.Color
+	bg, panel, element         style.Color
+	border, borderSubtle, ring style.Color
+	text, muted                style.Color
+	primary, danger            style.Color
+	warning, success           style.Color
 	// hues are the colors that tell the terminal's ANSI colors apart: the
 	// theme's status and syntax colors.
-	hues []ui.Color
+	hues []style.Color
 }
 
 // desktopTheme is a theme to choose.
@@ -155,31 +156,31 @@ func parseTheme(id string, data []byte) (*desktopTheme, error) {
 	return &desktopTheme{id: id, name: themeName(id), light: raw.variant(false), dark: raw.variant(true)}, nil
 }
 
-func (r *rawTheme) value(raw json.RawMessage, dark bool, depth int) (ui.Color, bool) {
+func (r *rawTheme) value(raw json.RawMessage, dark bool, depth int) (style.Color, bool) {
 	var s string
 	if json.Unmarshal(raw, &s) != nil {
 		var kinds struct{ Dark, Light json.RawMessage }
 		if json.Unmarshal(raw, &kinds) != nil {
-			return ui.Color{}, false
+			return style.Color{}, false
 		}
 		pick := kinds.Light
 		if dark {
 			pick = kinds.Dark
 		}
 		if json.Unmarshal(pick, &s) != nil {
-			return ui.Color{}, false
+			return style.Color{}, false
 		}
 	}
 	return r.ref(s, dark, depth)
 }
 
-func (r *rawTheme) ref(s string, dark bool, depth int) (ui.Color, bool) {
+func (r *rawTheme) ref(s string, dark bool, depth int) (style.Color, bool) {
 	if depth > 8 || s == "" {
-		return ui.Color{}, false
+		return style.Color{}, false
 	}
 	switch {
 	case s == "none" || s == "transparent":
-		return ui.Transparent, true
+		return style.Transparent, true
 	case s[0] == '#':
 		return hexColor(s)
 	}
@@ -188,53 +189,54 @@ func (r *rawTheme) ref(s string, dark bool, depth int) (ui.Color, bool) {
 			return r.value(raw, dark, depth+1)
 		}
 	}
-	return ui.Color{}, false
+	return style.Color{}, false
 }
 
-func (r *rawTheme) color(key string, dark bool) (ui.Color, bool) {
+func (r *rawTheme) color(key string, dark bool) (style.Color, bool) {
 	raw, ok := r.Theme[key]
 	if !ok {
-		return ui.Color{}, false
+		return style.Color{}, false
 	}
 	return r.value(raw, dark, 0)
 }
 
 // hexColor reads #rrggbb and #rrggbbaa.
-func hexColor(s string) (ui.Color, bool) {
+func hexColor(s string) (style.Color, bool) {
 	s = strings.TrimPrefix(s, "#")
 	if len(s) != 6 && len(s) != 8 {
-		return ui.Color{}, false
+		return style.Color{}, false
 	}
 	n, err := strconv.ParseUint(s, 16, 32)
 	if err != nil {
-		return ui.Color{}, false
+		return style.Color{}, false
 	}
 	if len(s) == 6 {
 		n = n<<8 | 0xff
 	}
-	return ui.Color{R: uint8(n >> 24), G: uint8(n >> 16), B: uint8(n >> 8), A: uint8(n)}, true
+	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+	return style.Color{R: uint8(n >> 24), G: uint8(n >> 16), B: uint8(n >> 8), A: uint8(n)}, true
 }
 
 // variant builds a kind of the theme. A color the file leaves out, or
 // makes transparent as lucent-orng's backgrounds, comes from the ones it
 // has: the faces are tints of the text over the background.
 func (r *rawTheme) variant(dark bool) themeVariant {
-	ink, paper := ui.RGB(29, 29, 31), ui.RGB(250, 250, 251)
+	ink, paper := style.RGB(29, 29, 31), style.RGB(250, 250, 251)
 	if dark {
-		ink, paper = ui.RGB(230, 230, 234), ui.RGB(20, 20, 22)
+		ink, paper = style.RGB(230, 230, 234), style.RGB(20, 20, 22)
 	}
-	get := func(key string, fallback ui.Color) ui.Color {
+	get := func(key string, fallback style.Color) style.Color {
 		if c, ok := r.color(key, dark); ok && c.A != 0 {
 			return c
 		}
 		return fallback
 	}
-	primary := get("primary", ui.RGB(10, 132, 255))
+	primary := get("primary", style.RGB(10, 132, 255))
 	bg := get("background", paper.Mix(primary, 0.05))
 	bg = bg.Over(paper)
 	// What the background is, which the file's light and dark kinds may not
 	// say: the colors are made readable in that direction.
-	dark = onColor(bg) == ui.RGB(255, 255, 255)
+	dark = onColor(bg) == style.RGB(255, 255, 255)
 	text := readable(get("text", ink).Over(bg), bg, 4.5, dark)
 	muted := readable(get("textMuted", text.Mix(bg, 0.4)).Over(bg), bg, 3, dark)
 
@@ -247,9 +249,9 @@ func (r *rawTheme) variant(dark bool) themeVariant {
 	v.borderSubtle = get("borderSubtle", bg.Mix(text, 0.12)).Over(bg)
 	v.ring = get("borderActive", primary).Over(bg)
 	v.primary = readable(primary.Over(bg), bg, 3, dark)
-	v.danger = readable(get("error", ui.RGB(220, 70, 80)).Over(bg), bg, 3, dark)
-	v.warning = readable(get("warning", ui.RGB(220, 160, 40)).Over(bg), bg, 3, dark)
-	v.success = readable(get("success", ui.RGB(70, 170, 100)).Over(bg), bg, 3, dark)
+	v.danger = readable(get("error", style.RGB(220, 70, 80)).Over(bg), bg, 3, dark)
+	v.warning = readable(get("warning", style.RGB(220, 160, 40)).Over(bg), bg, 3, dark)
+	v.success = readable(get("success", style.RGB(70, 170, 100)).Over(bg), bg, 3, dark)
 	for _, key := range []string{"error", "success", "warning", "info", "primary", "secondary", "accent",
 		"syntaxKeyword", "syntaxString", "syntaxType", "syntaxFunction", "syntaxVariable", "syntaxNumber"} {
 		if c, ok := r.color(key, dark); ok && c.A != 0 {
@@ -261,14 +263,14 @@ func (r *rawTheme) variant(dark bool) themeVariant {
 
 // apart returns c, or when it is hardly different from base, a step from
 // base toward toward.
-func apart(c, base, toward ui.Color, step float32) ui.Color {
+func apart(c, base, toward style.Color, step float32) style.Color {
 	if math.Abs(luminance(c)-luminance(base)) < 0.012 && distance(c, base) < 14 {
 		return base.Mix(toward, step)
 	}
 	return c
 }
 
-func distance(a, b ui.Color) float64 {
+func distance(a, b style.Color) float64 {
 	return math.Abs(float64(a.R)-float64(b.R)) + math.Abs(float64(a.G)-float64(b.G)) + math.Abs(float64(a.B)-float64(b.B))
 }
 
@@ -281,11 +283,11 @@ func channel(v uint8) float64 {
 }
 
 // luminance is the relative luminance of WCAG.
-func luminance(c ui.Color) float64 {
+func luminance(c style.Color) float64 {
 	return 0.2126*channel(c.R) + 0.7152*channel(c.G) + 0.0722*channel(c.B)
 }
 
-func contrast(a, b ui.Color) float64 {
+func contrast(a, b style.Color) float64 {
 	la, lb := luminance(a), luminance(b)
 	if la < lb {
 		la, lb = lb, la
@@ -295,10 +297,10 @@ func contrast(a, b ui.Color) float64 {
 
 // readable returns c, or c moved toward white (on dark faces) or black
 // until its contrast with bg is at least floor, keeping its hue.
-func readable(c, bg ui.Color, floor float64, dark bool) ui.Color {
-	toward := ui.RGB(0, 0, 0)
+func readable(c, bg style.Color, floor float64, dark bool) style.Color {
+	toward := style.RGB(0, 0, 0)
 	if dark {
-		toward = ui.RGB(255, 255, 255)
+		toward = style.RGB(255, 255, 255)
 	}
 	out := c
 	for i := 1; contrast(out, bg) < floor && i <= 20; i++ {
@@ -308,15 +310,15 @@ func readable(c, bg ui.Color, floor float64, dark bool) ui.Color {
 }
 
 // onColor is the text color to put on c: white or black, whichever reads.
-func onColor(c ui.Color) ui.Color {
-	if contrast(ui.RGB(255, 255, 255), c) >= contrast(ui.RGB(0, 0, 0), c) {
-		return ui.RGB(255, 255, 255)
+func onColor(c style.Color) style.Color {
+	if contrast(style.RGB(255, 255, 255), c) >= contrast(style.RGB(0, 0, 0), c) {
+		return style.RGB(255, 255, 255)
 	}
-	return ui.RGB(0, 0, 0)
+	return style.RGB(0, 0, 0)
 }
 
 // hsl returns the hue in degrees, and the saturation and lightness, of c.
-func hsl(c ui.Color) (h, s, l float64) {
+func hsl(c style.Color) (h, s, l float64) {
 	r, g, b := float64(c.R)/255, float64(c.G)/255, float64(c.B)/255
 	hi, lo := math.Max(r, math.Max(g, b)), math.Min(r, math.Min(g, b))
 	l = (hi + lo) / 2
@@ -373,16 +375,16 @@ func (v *themeVariant) terminal() *terminal.Theme {
 		pal[7] = v.bg.Mix(v.text, 0.28)
 		pal[15] = v.bg.Mix(v.text, 0.1)
 	}
-	prefer := [6]ui.Color{v.danger, v.success, v.warning, {}, {}, {}}
+	prefer := [6]style.Color{v.danger, v.success, v.warning, {}, {}, {}}
 	// Two colors do not share a hue: a theme without a blue gives its
 	// teal to one of blue and cyan, and the other keeps Larik's.
-	used := map[ui.Color]bool{}
+	used := map[style.Color]bool{}
 	for i, hue := range ansiHues {
 		slot := i + 1
 		best, gap := fallback.Palette[slot], 40.0
 		candidates := v.hues
 		if prefer[i].A != 0 {
-			candidates = append([]ui.Color{prefer[i]}, candidates...)
+			candidates = append([]style.Color{prefer[i]}, candidates...)
 		}
 		for _, c := range candidates {
 			c = readable(c, v.bg, 3.2, dark)
@@ -396,9 +398,9 @@ func (v *themeVariant) terminal() *terminal.Theme {
 		}
 		pal[slot] = readable(best, v.bg, 3.2, dark)
 		used[pal[slot]] = true
-		toward := ui.RGB(255, 255, 255)
+		toward := style.RGB(255, 255, 255)
 		if !dark {
-			toward = ui.RGB(0, 0, 0)
+			toward = style.RGB(0, 0, 0)
 		}
 		pal[slot+8] = readable(pal[slot].Mix(toward, 0.2), v.bg, 3.2, dark)
 	}
@@ -419,7 +421,7 @@ func (v *themeVariant) uiTheme() *ui.Theme {
 	// Controls take the face they sit on, outlined by Border: a field or a
 	// select in a pane is not a darker slab on the theme's face. They show
 	// a tint of the text while hovered or pressed.
-	t.Surface = ui.Transparent
+	t.Surface = style.Transparent
 	t.SurfaceHover = v.text.Alpha(0.08)
 	t.SurfacePressed = v.text.Alpha(0.14)
 	t.Border = v.border
@@ -444,7 +446,7 @@ func (v *themeVariant) colors() *colors {
 		shadow, shadowFocused = 0.3, 0.45
 		hover, pressed = 0.07, 0.13
 	}
-	black := ui.RGB(0, 0, 0)
+	black := style.RGB(0, 0, 0)
 	return &colors{
 		themed: true,
 		window: v.panel,
@@ -510,7 +512,8 @@ func (t *desktopTheme) built(dark bool) *themeBuilt {
 
 // applyDesktopTheme gives the frame the chosen theme's, when it is not
 // Larik. It runs first in a window's view, before the colors are taken.
-func applyDesktopTheme(c *ui.Context) {
+func applyDesktopTheme() {
+	c := ui.Current()
 	if t := activeTheme(); !t.isLarik() {
 		c.SetTheme(t.built(c.Theme().Dark).ui)
 	}
