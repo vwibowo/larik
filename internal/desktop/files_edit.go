@@ -2,12 +2,16 @@ package desktop
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui/editor"
 
 	filespane "larik/internal/desktop/plugins/files"
 )
@@ -67,7 +71,7 @@ func (a *App) guardFilesEdits(p *Pane, proceed, cancel func()) {
 		}
 		switch choice {
 		case 0:
-			a.saveFilesEdits(p, false, proceed)
+			a.saveFilesEdits(p, false, proceed, cancel)
 		case 1:
 			cur.DiscardEdits()
 			proceed()
@@ -101,10 +105,11 @@ func (a *App) toggleFilesEdit(p *Pane) {
 	}, nil)
 }
 
-// saveFilesEdits writes the previewed file's edits, then runs then. When
-// the file changed on disk since it was read, it asks whether to
-// overwrite it or reload it, unless force is set.
-func (a *App) saveFilesEdits(p *Pane, force bool, then func()) {
+// saveFilesEdits writes the previewed file's edits, then runs then, or
+// failed when they stay unsaved. When the file changed on disk since it
+// was read, it asks whether to overwrite it or reload it, unless force is
+// set.
+func (a *App) saveFilesEdits(p *Pane, force bool, then, failed func()) {
 	f := p.filesState()
 	if f == nil || f.Preview.Saving {
 		return
@@ -134,9 +139,12 @@ func (a *App) saveFilesEdits(p *Pane, force bool, then func()) {
 			cur.Preview.Saving = false
 			switch {
 			case errors.Is(err, filespane.ErrChangedOnDisk):
-				a.askFilesConflict(p, then)
+				a.askFilesConflict(p, then, failed)
 			case err != nil:
 				a.err = "Can't save " + filepath.Base(path) + ": " + err.Error()
+				if failed != nil {
+					failed()
+				}
 			default:
 				cur.SavedText(text, modTime, size)
 				if code.Buffer.Version() == version {
@@ -153,7 +161,7 @@ func (a *App) saveFilesEdits(p *Pane, force bool, then func()) {
 
 // askFilesConflict asks what to do when the file being saved changed on
 // disk: overwrite it with the edits, or reload it and lose them.
-func (a *App) askFilesConflict(p *Pane, then func()) {
+func (a *App) askFilesConflict(p *Pane, then, failed func()) {
 	f := p.filesState()
 	if f == nil {
 		return
@@ -174,7 +182,8 @@ func (a *App) askFilesConflict(p *Pane, then func()) {
 		}
 		switch choice {
 		case 0:
-			a.saveFilesEdits(p, true, then)
+			a.saveFilesEdits(p, true, then, failed)
+			return
 		case 1:
 			cur.DiscardEdits()
 			if info, err := os.Stat(path); err == nil && !info.IsDir() {
@@ -182,6 +191,11 @@ func (a *App) askFilesConflict(p *Pane, then func()) {
 			} else {
 				cur.SetEditing(false)
 			}
+		}
+		// Reloading or cancelling leaves the edits unsaved: whatever
+		// waited on the save doesn't go ahead.
+		if failed != nil {
+			failed()
 		}
 		a.changed()
 	})
@@ -218,4 +232,99 @@ func unsavedFileEdits(panes []*Pane) []string {
 		}
 	}
 	return names
+}
+
+// filesWatchEvery is how often an open text preview looks at its file.
+const filesWatchEvery = time.Second
+
+// watchFilesPreview looks at the previewed text file every second until
+// the preview closes, reloading it when it changes on disk.
+func (a *App) watchFilesPreview(p *Pane) {
+	f := p.filesState()
+	if a.win == nil || f == nil || f.Preview.Code == nil || f.Preview.Unwatch != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	f.Preview.Unwatch = cancel
+	win, code, path := a.win, f.Preview.Code, f.Preview.Path
+	go func() {
+		tick := time.NewTicker(filesWatchEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			info, err := os.Stat(path)
+			win.Update(func() {
+				if ctx.Err() == nil && !a.checkFilesDisk(p, code, info, err) {
+					cancel()
+				}
+			})
+		}
+	}()
+}
+
+// checkFilesDisk compares what os.Stat found with the file the preview
+// holds in code: an unedited file reloads, and an edited one is marked as
+// changed on disk, for the save to ask about. It reports false once the
+// preview no longer shows code.
+func (a *App) checkFilesDisk(p *Pane, code *editor.State, info os.FileInfo, err error) bool {
+	f := p.filesState()
+	if p.closed || f == nil || f.Preview.Code != code {
+		return false
+	}
+	pv := &f.Preview
+	if pv.Saving || pv.Reloading {
+		return true
+	}
+	disk := filespane.DiskSame
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		disk = filespane.DiskDeleted
+	case err != nil:
+		return true
+	case !info.ModTime().Equal(pv.ModTime) || info.Size() != pv.Size:
+		disk = filespane.DiskChanged
+	}
+	if disk == filespane.DiskChanged && !f.Dirty() {
+		a.reloadFilesPreview(p)
+		return true
+	}
+	if pv.Disk != disk {
+		pv.Disk = disk
+		a.changed()
+	}
+	return true
+}
+
+// reloadFilesPreview reads the previewed file again into its unedited
+// buffer, or previews it anew when it is no longer text.
+func (a *App) reloadFilesPreview(p *Pane) {
+	f := p.filesState()
+	if f == nil || f.Preview.Code == nil || f.Dirty() {
+		return
+	}
+	code, path := f.Preview.Code, f.Preview.Path
+	f.Preview.Reloading = true
+	a.filesWork(func() {
+		next := filespane.ReadPreview(path)
+		a.filesResult(func() {
+			cur := p.filesState()
+			if p.closed || cur == nil || cur.Preview.Code != code {
+				return
+			}
+			cur.Preview.Reloading = false
+			if cur.Dirty() {
+				return
+			}
+			if next.Note != "" || next.Image != nil || next.Pdf {
+				a.loadFile(p, path, false, false)
+			} else {
+				cur.ReloadText(next.Text, next.ModTime, next.Size)
+			}
+			a.changed()
+		})
+	})
 }

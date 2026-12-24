@@ -243,6 +243,7 @@ func (a *App) loadFile(p *Pane, path string, dir, edit bool) {
 			if edit {
 				f.SetEditing(true)
 			}
+			a.watchFilesPreview(p)
 			a.changed()
 		})
 	})
@@ -402,7 +403,7 @@ func (a *App) filesView(c *ui.Context, p *Pane, opacity float32) {
 			ExternalIcon: filesExternalIcon, FolderIcon: icon("folder-open"),
 			EditIcon: filesEditIcon, SaveIcon: filesSaveIcon, SourceIcon: filesSourceIcon, RenderIcon: filesRenderIcon,
 			ToggleEdit: func() { a.toggleFilesEdit(p) },
-			Save:       func() { a.saveFilesEdits(p, false, nil) },
+			Save:       func() { a.saveFilesEdits(p, false, nil, nil) },
 			OpenLink:   func(dest string) { a.openFilesLink(p, dest) },
 			IconButton: func(key string, graphic *ui.SVG, tip string, on bool, fn func()) {
 				a.filesButton(c, key, graphic, tip, on, fn)
@@ -422,6 +423,6 @@ func (a *App) filesShortcuts(c *ui.Context) {
 	p.filesState().Shortcuts(c, filespane.ShortcutActions{
 		Refresh:    func() { a.refreshFiles(p) },
 		ToggleEdit: func() { a.toggleFilesEdit(p) },
-		Save:       func() { a.saveFilesEdits(p, false, nil) },
+		Save:       func() { a.saveFilesEdits(p, false, nil, nil) },
 	})
 }

@@ -60,6 +60,12 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 					if f.Preview.Path != "" && !f.Preview.Loading {
 						meta += " · " + SizeLabel(f.Preview.Size)
 					}
+					switch f.Preview.Disk {
+					case DiskChanged:
+						meta += " · Changed on disk"
+					case DiskDeleted:
+						meta += " · Deleted on disk"
+					}
 					switch {
 					case f.Preview.Saving:
 						meta += " · Saving…"
@@ -129,6 +135,7 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 		case p.Loading:
 			ui.Text(c, "Loading preview…").FontSize(12).TextColor(theme.TextMuted).Margin(ui.Auto)
 		case p.Code != nil && f.ShowsRendered():
+			f.Preview.editorFocused = false
 			markdownPreview(c, theme, f, v)
 		case p.Code != nil:
 			codeTheme := editor.DefaultTheme(theme)
@@ -138,6 +145,7 @@ func PreviewView(c *ui.Context, theme *ui.Theme, v PreviewViewOptions) {
 			p.Code.Theme = codeTheme
 			pane.SolidEditorPopups(p.Code, theme)
 			view := editor.View(c.Key("code-preview"), p.Code).Grow(1).MinWidth(0).MinHeight(0)
+			f.Preview.editorFocused = view.FocusWithin()
 			if p.focusEditor {
 				view.Focus()
 				f.Preview.focusEditor = false

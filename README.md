@@ -606,8 +606,9 @@ Files panes explore the focused session's folder beside your work. Choose **File
 ignored files; text opens in a read-only code preview, images in a fitted preview. Markdown files render as formatted
 documents; the code button shows their source. Links to web pages open in your browser, and relative links select the
 file they name inside the pane's folder. Press **Edit** (`⌘E`, `Ctrl+E` on Linux) to edit a text file in place and
-`⌘S` to save it. Saving replaces the file atomically and keeps its permissions and line endings. If another program
-changed the file since it opened, Desktop asks whether to overwrite it or reload it. Desktop also asks before you
+`⌘S` to save it; `⌘F` finds within the file. Saving replaces the file atomically and keeps its permissions and line
+endings. A file changed by another program reloads by itself unless you have unsaved edits; then the header says
+**Changed on disk**, and saving asks whether to overwrite it or reload it. Desktop also asks before you
 select another file, choose another folder, close the pane, or quit with unsaved edits. Right-click an item, or the
 empty part of the tree for the folder itself, to open or reveal it, copy its path, rename, duplicate, or move it to the
 system Trash.

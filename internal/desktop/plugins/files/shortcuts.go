@@ -11,7 +11,8 @@ func (f *State) Shortcuts(c *ui.Context, actions ShortcutActions) {
 	if c.Shortcut(ui.Cmd, ui.KeyR) && actions.Refresh != nil {
 		actions.Refresh()
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyF) {
+	// The code preview keeps Cmd+F for finding in the file.
+	if !f.EditorFocused() && c.Shortcut(ui.Cmd, ui.KeyF) {
 		f.FocusSearch = true
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyE) && actions.ToggleEdit != nil && (f.CanEdit() || f.Preview.Editing) {

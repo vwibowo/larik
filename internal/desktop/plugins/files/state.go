@@ -74,9 +74,15 @@ type Preview struct {
 	MD       *markdown.Options
 	// Editing makes Code writable; Saving is set while a save runs.
 	Editing, Saving bool
-	focusEditor     bool
-	mdText          string
-	mdVersion       uint64
+	// Disk says whether the file changed on disk since it was read,
+	// while edits keep it from reloading; Unwatch stops watching it.
+	Disk          DiskState
+	Reloading     bool
+	Unwatch       func()
+	focusEditor   bool
+	editorFocused bool
+	mdText        string
+	mdVersion     uint64
 }
 
 func NewState(root string) *State {
@@ -96,7 +102,20 @@ func (f *State) Close() {
 	}
 }
 
+// DiskState is what happened to a previewed file on disk.
+type DiskState int
+
+const (
+	DiskSame DiskState = iota
+	DiskChanged
+	DiskDeleted
+)
+
 func (f *State) ClosePreview() {
+	if f.Preview.Unwatch != nil {
+		f.Preview.Unwatch()
+		f.Preview.Unwatch = nil
+	}
 	for _, off := range f.Preview.WebOff {
 		off()
 	}

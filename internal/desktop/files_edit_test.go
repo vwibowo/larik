@@ -56,7 +56,7 @@ func editingFilesPane(t *testing.T) (*App, *Pane, string, string) {
 
 func TestFilesEditSaves(t *testing.T) {
 	app, p, a, _ := editingFilesPane(t)
-	app.saveFilesEdits(p, false, nil)
+	app.saveFilesEdits(p, false, nil, nil)
 	if data, _ := os.ReadFile(a); string(data) != "edited\n" {
 		t.Fatalf("saved %q", data)
 	}
@@ -113,7 +113,7 @@ func TestFilesSaveAsksWhenFileChangedOnDisk(t *testing.T) {
 	os.Chtimes(a, time.Now(), time.Now().Add(time.Minute))
 
 	asked := stubFilesChoice(t, 2)
-	app.saveFilesEdits(p, false, nil)
+	app.saveFilesEdits(p, false, nil, nil)
 	if len(*asked) != 1 || !strings.Contains((*asked)[0].message, "changed on disk") || !p.filesState().Dirty() {
 		t.Fatalf("conflict: asked %v dirty %v", *asked, p.filesState().Dirty())
 	}
@@ -121,7 +121,7 @@ func TestFilesSaveAsksWhenFileChangedOnDisk(t *testing.T) {
 		t.Fatalf("cancelled save wrote %q", data)
 	}
 	stubFilesChoice(t, 0)
-	app.saveFilesEdits(p, false, nil)
+	app.saveFilesEdits(p, false, nil, nil)
 	if data, _ := os.ReadFile(a); string(data) != "edited\n" || p.filesState().Dirty() {
 		t.Fatalf("overwrite wrote %q", data)
 	}
@@ -132,7 +132,7 @@ func TestFilesReloadAfterConflictKeepsEditMode(t *testing.T) {
 	os.WriteFile(a, []byte("someone else\n"), 0o644)
 	os.Chtimes(a, time.Now(), time.Now().Add(time.Minute))
 	stubFilesChoice(t, 1)
-	app.saveFilesEdits(p, false, nil)
+	app.saveFilesEdits(p, false, nil, nil)
 	f := p.filesState()
 	if f.Dirty() || !f.Preview.Editing || f.Preview.Code.Buffer.String() != "someone else\n" {
 		t.Fatalf("reload: dirty %v editing %v text %q", f.Dirty(), f.Preview.Editing, f.Preview.Code.Buffer.String())
@@ -239,5 +239,94 @@ func TestFilesSidebarMoreMenu(t *testing.T) {
 	}
 	if !f.ShowHidden && !p.filesState().ShowHidden {
 		t.Fatal("Show hidden files did not toggle")
+	}
+}
+
+func TestFilesFailedSaveKeepsSelection(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into read-only folders")
+	}
+	app, p, a, b := editingFilesPane(t)
+	f := p.filesState()
+	// Clicking b picks it before the question; a failed save puts the
+	// highlight back on the edited file.
+	f.Picked, f.Anchor = []string{b}, b
+	os.Chmod(filepath.Dir(a), 0o500)
+	t.Cleanup(func() { os.Chmod(filepath.Dir(a), 0o755) })
+	stubFilesChoice(t, 0)
+	app.selectFile(p, b, false)
+	if f.Selected != a || !f.Dirty() || len(f.Picked) != 0 || f.Anchor != a || app.err == "" {
+		t.Fatalf("failed save: selected %q picked %v anchor %q dirty %v err %q", f.Selected, f.Picked, f.Anchor, f.Dirty(), app.err)
+	}
+}
+
+func TestFilesDiskChangesReloadOrMark(t *testing.T) {
+	app, p, a, _ := editingFilesPane(t)
+	f := p.filesState()
+	code := f.Preview.Code
+	write := func(text string) os.FileInfo {
+		os.WriteFile(a, []byte(text), 0o644)
+		os.Chtimes(a, time.Now(), time.Now().Add(time.Hour))
+		info, _ := os.Stat(a)
+		return info
+	}
+
+	// Edited: marked as changed, edits kept.
+	info := write("outside\n")
+	if !app.checkFilesDisk(p, code, info, nil) || f.Preview.Disk != filespane.DiskChanged || code.Buffer.String() != "edited\n" {
+		t.Fatalf("dirty: disk %v text %q", f.Preview.Disk, code.Buffer.String())
+	}
+	// Deleted: marked as deleted.
+	os.Remove(a)
+	_, err := os.Stat(a)
+	app.checkFilesDisk(p, code, nil, err)
+	if f.Preview.Disk != filespane.DiskDeleted {
+		t.Fatalf("deleted: disk %v", f.Preview.Disk)
+	}
+	// Unedited: reloads in place, still editing.
+	f.DiscardEdits()
+	info = write("reloaded\n")
+	app.checkFilesDisk(p, code, info, nil)
+	if f.Preview.Code != code || code.Buffer.String() != "reloaded\n" || f.Preview.Disk != filespane.DiskSame || !f.Preview.Editing || f.Dirty() {
+		t.Fatalf("clean: text %q disk %v editing %v", code.Buffer.String(), f.Preview.Disk, f.Preview.Editing)
+	}
+	// Unchanged: nothing happens. Another preview: the watcher stops.
+	info, _ = os.Stat(a)
+	if !app.checkFilesDisk(p, code, info, nil) || code.Buffer.String() != "reloaded\n" {
+		t.Fatal("an unchanged file reloaded")
+	}
+	app.selectFile(p, "", false)
+	if app.checkFilesDisk(p, code, info, nil) {
+		t.Fatal("the watcher of a closed preview kept going")
+	}
+}
+
+func TestFilesCmdFFindsInEditor(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "a.txt")
+	os.WriteFile(path, []byte("hello\n"), 0o644)
+	f := filespane.NewState(root)
+	defer f.Close()
+	f.Dirs[root] = &filespane.Directory{Loaded: true, Entries: []filespane.Entry{{Path: path}}}
+	p := &Pane{instance: f}
+	a, _ := focusTestApp(p)
+	a.selectFile(p, path, false)
+	tt := ui.NewTester(func(c *ui.Context) { a.filesView(c, p, 1); a.filesShortcuts(c) }, 900, 550)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Frame()
+	if !tt.Focused("Search files and folders") {
+		t.Fatal("Cmd+F in the tree did not focus the file search")
+	}
+	a.toggleFilesEdit(p)
+	tt.Frame()
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Frame()
+	if tt.Focused("Search files and folders") {
+		t.Fatal("Cmd+F in the editor jumped to the file search")
+	}
+	if !tt.HasText("Match case") {
+		t.Fatalf("Cmd+F did not open the editor's find bar: %v", tt.Texts())
 	}
 }

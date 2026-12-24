@@ -69,8 +69,25 @@ func (f *State) DiscardEdits() {
 // SavedText records a successful save of text, which the buffer held.
 func (f *State) SavedText(text string, modTime time.Time, size int64) {
 	p := &f.Preview
-	p.Text, p.ModTime, p.Size, p.Saving = text, modTime, size, false
+	p.Text, p.ModTime, p.Size, p.Saving, p.Disk = text, modTime, size, false, DiskSame
 }
+
+// ReloadText replaces the unedited buffer with text read anew from disk,
+// keeping the editor's scroll and selections where the text is alike.
+func (f *State) ReloadText(text string, modTime time.Time, size int64) {
+	p := &f.Preview
+	if p.Code == nil || f.Dirty() {
+		return
+	}
+	if text != p.Text {
+		p.Code.Buffer.Reset(text)
+	}
+	p.Text, p.ModTime, p.Size, p.Disk, p.Reloading = text, modTime, size, DiskSame, false
+}
+
+// EditorFocused reports whether the code preview had the keyboard focus
+// when the pane last built, so its own Find takes Cmd+F.
+func (f *State) EditorFocused() bool { return f.Preview.Code != nil && f.Preview.editorFocused }
 
 // SaveText writes text over path through a temporary file in the same
 // folder and a rename, so a failed write never leaves half a file. It
