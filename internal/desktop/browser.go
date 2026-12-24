@@ -101,8 +101,8 @@ func (a *App) addBrowserTab(p *Pane, saved savedBrowserTab, selectNew bool) *bro
 			tab.ErrorText = "The browser proxy for this machine is unavailable. Reconnect to the machine."
 			return tab
 		}
-		session := remoteBrowserSession(h.m.Target)
-		if err := session.SetSOCKSProxy("127.0.0.1", strconv.Itoa(h.tunnel.ProxyPort)); err != nil {
+		session, err := remoteBrowserSession(h.m.Target)
+		if err != nil {
 			tab.ErrorText = "Cannot route this Browser pane through " + h.m.Name + ": " + err.Error()
 			return tab
 		}
@@ -118,7 +118,7 @@ func (a *App) addBrowserTab(p *Pane, saved savedBrowserTab, selectNew bool) *bro
 }
 
 // browserProxied reports whether Browser panes load through the current
-// machine's SOCKS proxy: on macOS, while the window shows another machine.
+// machine's HTTP proxy: on macOS, while the window shows another machine.
 func (a *App) browserProxied() bool { return runtime.GOOS == "darwin" && a.isRemote() }
 
 // pageURL is the address a proxied page loads for u: macOS bypasses the
@@ -139,9 +139,22 @@ func (a *App) shownURL(u string) string {
 	return u
 }
 
-func remoteBrowserSession(target string) *mygo.Session {
-	name := fmt.Sprintf("larik-remote-%x", sha256.Sum256([]byte(target)))
-	return mygo.NewSession(name)
+// remoteBrowserSession is the persistent session of target's Browser
+// panes, proxied through target's HTTP proxy front, whose port lasts the
+// run: MyGo fixes a session's proxy when it is made.
+func remoteBrowserSession(target string) (*mygo.Session, error) {
+	port, err := rex.BrowserProxyPort(target)
+	if err != nil {
+		return nil, err
+	}
+	return mygo.NewSessionWithOptions(mygo.SessionOptions{
+		Name:  remoteBrowserSessionName(target),
+		Proxy: &mygo.SessionProxyConfig{HTTPProxy: "http://127.0.0.1:" + strconv.Itoa(port)},
+	})
+}
+
+func remoteBrowserSessionName(target string) string {
+	return fmt.Sprintf("larik-remote-%x", sha256.Sum256([]byte(target)))
 }
 
 func webViewUnavailableText(feature string) string {
@@ -404,7 +417,11 @@ func (a *App) configureBrowserPage(p *Pane, tab *browserTab, page *mygo.Page) {
 		opts := &mygo.WindowOptions{Title: "Larik Browser", Width: max(req.Width, 680), Height: max(req.Height, 500), Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsEnabled}}
 		if a.browserProxied() {
 			// Keep pages a remote page opens on the same proxied session.
-			opts.Page.Session = remoteBrowserSession(a.currentMachine().Target)
+			session, err := remoteBrowserSession(a.currentMachine().Target)
+			if err != nil {
+				return nil
+			}
+			opts.Page.Session = session
 		}
 		return opts
 	})

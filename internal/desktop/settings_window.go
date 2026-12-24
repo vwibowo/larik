@@ -499,7 +499,11 @@ func (a *App) clearBrowserData(kind mygo.SiteData) {
 		if runtime.GOOS == "darwin" {
 			for _, machine := range a.machines() {
 				if machine.remote() {
-					if err := remoteBrowserSession(machine.Target).ClearData(kind); err != nil {
+					session, err := remoteBrowserSession(machine.Target)
+					if err != nil {
+						return err
+					}
+					if err := session.ClearData(kind); err != nil {
 						return err
 					}
 				}

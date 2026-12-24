@@ -113,8 +113,9 @@ type Tunnel struct {
 	Target string
 	Local  string
 	Info   EnsureInfo
-	// ProxyPort is the Mac loopback SOCKS5 port that exits through Target,
-	// with loopback aliases (RemoteBrowserURL) mapped to Target's loopback.
+	// ProxyPort is the Mac loopback HTTP proxy port that exits through
+	// Target, with loopback aliases (RemoteBrowserURL) mapped to Target's
+	// loopback. It stays the same across reconnects (BrowserProxyPort).
 	ProxyPort int
 
 	cmd    *exec.Cmd
@@ -223,9 +224,11 @@ var errProxyPortTaken = errors.New("the remote browser proxy port was taken")
 func openTunnel(ctx context.Context, target, local string, info EnsureInfo) (*Tunnel, error) {
 	t := &Tunnel{Target: target, Local: local, Info: info, stderr: &lockedBuffer{}, done: make(chan struct{})}
 	// On macOS, Browser panes reach target through ssh's SOCKS forward on
-	// sshProxy, behind a front of Larik's own that maps loopback aliases.
+	// sshProxy, behind target's HTTP proxy front, which maps loopback
+	// aliases and keeps its port across reconnects.
 	sshProxy := 0
-	var front *socksFront
+	var front *proxyFront
+	var upstream string
 	if runtime.GOOS == "darwin" {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -233,24 +236,25 @@ func openTunnel(ctx context.Context, target, local string, info EnsureInfo) (*Tu
 		}
 		sshProxy = listener.Addr().(*net.TCPAddr).Port
 		listener.Close()
-		front, err = startSOCKSFront(net.JoinHostPort("127.0.0.1", strconv.Itoa(sshProxy)))
+		front, err = frontFor(target)
 		if err != nil {
 			return nil, fmt.Errorf("start remote browser proxy: %w", err)
 		}
+		upstream = net.JoinHostPort("127.0.0.1", strconv.Itoa(sshProxy))
 		t.ProxyPort = front.Port()
 	}
 	t.cmd = exec.Command(sshCommand, tunnelArgs(target, local, info.Socket, sshProxy)...)
 	t.cmd.Stdin, t.cmd.Stdout, t.cmd.Stderr = nil, nil, t.stderr
 	if err := t.cmd.Start(); err != nil {
-		if front != nil {
-			front.Close()
-		}
 		return nil, err
+	}
+	if front != nil {
+		front.setUpstream(upstream)
 	}
 	go func() {
 		t.cmd.Wait()
 		if front != nil {
-			front.Close()
+			front.clearUpstream(upstream)
 		}
 		close(t.done)
 	}()
