@@ -1,11 +1,15 @@
 package browser
 
 import (
+	"slices"
+	"strconv"
+	"strings"
+
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
 	"larik/internal/desktop/pane"
-	"strconv"
 )
 
 type SettingsOptions struct {
@@ -22,89 +26,76 @@ type SettingsOptions struct {
 	Save                 func()
 }
 
+var (
+	engineNames = map[string]string{"duckduckgo": "DuckDuckGo", "google": "Google", "bing": "Bing"}
+	engineKeys  = map[string]string{"DuckDuckGo": "duckduckgo", "Google": "google", "Bing": "bing"}
+	zoomChoices = []string{"25%", "50%", "75%", "90%", "100%", "110%", "125%", "150%", "200%", "250%", "300%", "400%", "500%"}
+)
+
+func zoomText(z float64) string { return strconv.Itoa(int(z*100+0.5)) + "%" }
+
 func Settings(options SettingsOptions) {
+	rev := options.Chrome.Rev
+	enabled := ui.NewSignal(options.Enabled)
+	engine := pane.Field(rev, func() string { return engineNames[*options.SearchEngine] }, func(v string) {
+		*options.SearchEngine = engineKeys[v]
+	})
+	terminalLinks := pane.Ptr(rev, options.TerminalLinksInApp)
+	askDownloads := pane.Ptr(rev, options.AskDownloadLocation)
+	zoom := pane.Field(rev, func() string { return zoomText(*options.BrowserZoom) }, func(v string) {
+		n, _ := strconv.Atoi(strings.TrimSuffix(v, "%"))
+		*options.BrowserZoom = float64(n) / 100
+	})
 	options.Chrome.Group("Browsing", func() {
 		options.Chrome.Row("Enable Browser", "Show Browser as a choice for new panes. Existing browser panes stay available.", func() {
-			v := options.Enabled
-			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep v in a *ui.Signal and pass it
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Switch(&v).Key("browser-enabled").Changed() {
-				options.SetEnabled(v)
+			ui.Switch(enabled, "").Label("Enable Browser").Key("browser-enabled").OnChange(func() {
+				options.SetEnabled(enabled.Peek())
 				options.Save()
-			}
+			})
 		})
 		options.Chrome.Divider()
 		options.Chrome.Row("Default search engine", "Used when the address bar contains search terms.", func() {
-			choice := map[string]string{"duckduckgo": "DuckDuckGo", "google": "Google", "bing": "Bing"}[*options.SearchEngine]
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep choice in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Select(&choice, []string{"DuckDuckGo", "Google", "Bing"}).Key("search-engine").Style(s.Width(150)).Changed() {
-				*options.SearchEngine = map[string]string{"DuckDuckGo": "duckduckgo", "Google": "google", "Bing": "bing"}[choice]
-				options.Save()
-			}
+			ui.Select(engine, []string{"DuckDuckGo", "Google", "Bing"}).Label("Default search engine").Key("search-engine").Style(s.Width(150)).OnChange(options.Save)
 		})
 		options.Chrome.Divider()
 		options.Chrome.Row("Open terminal links in Larik", "Command-click a web link in a terminal to open a new Browser tab.", func() {
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Switch(options.TerminalLinksInApp).Key("terminal-links").Changed() {
-				options.Save()
-			}
+			ui.Switch(terminalLinks, "").Label("Open terminal links in Larik").Key("terminal-links").OnChange(options.Save)
 		})
 	})
 	options.Chrome.Group("New browser panes", func() {
 		options.Chrome.Row("Default zoom", "Initial page scale.", func() {
-			zoom := strconv.Itoa(int(*options.BrowserZoom*100+0.5)) + "%"
-			zoomChoices := []string{"25%", "50%", "75%", "90%", "100%", "110%", "125%", "150%", "200%", "250%", "300%", "400%", "500%"}
-			found := false
-			for _, option := range zoomChoices {
-				if option == zoom {
-					found = true
-					break
+			choices := pane.Live(rev, func() []string {
+				if z := zoomText(*options.BrowserZoom); !slices.Contains(zoomChoices, z) {
+					return append(slices.Clone(zoomChoices), z)
 				}
-			}
-			if !found {
-				zoomChoices = append(zoomChoices, zoom)
-			}
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep zoom in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Select(&zoom, zoomChoices).Key("browser-zoom").Style(s.Width(115)).Changed() {
-				n, _ := strconv.Atoi(zoom[:len(zoom)-1])
-				*options.BrowserZoom = float64(n) / 100
-				options.Save()
-			}
+				return zoomChoices
+			})
+			ui.Select(zoom, choices).Label("Default zoom").Key("browser-zoom").Style(s.Width(115)).OnChange(options.Save)
 		})
 		options.Chrome.Divider()
-		folder := *options.DownloadFolder
-		if folder == "" {
-			folder = "System Downloads"
-		}
-		options.Chrome.Row("Downloads", folder, func() {
+		options.Chrome.RowLive("Downloads", func() string {
+			if *options.DownloadFolder == "" {
+				return "System Downloads"
+			}
+			return *options.DownloadFolder
+		}, func() {
 			ui.Row().Style(s.Gap(6)).Children(func() {
 				ui.Button("Choose…").Key("choose-downloads").OnClick(func() {
 					options.ChooseDownloadFolder()
+					rev.Bump()
 				})
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if *options.DownloadFolder != "" && ui.Button("Reset").Key("reset-downloads").Clicked() {
-					*options.DownloadFolder = ""
-					options.Save()
-				}
+				ui.Show(pane.Bool(rev, func() bool { return *options.DownloadFolder != "" }), func() {
+					ui.Button("Reset").Key("reset-downloads").OnClick(func() {
+						*options.DownloadFolder = ""
+						options.Save()
+						rev.Bump()
+					})
+				})
 			})
 		})
 		options.Chrome.Divider()
 		options.Chrome.Row("Ask where to save downloads", "Show a save dialog for every browser download.", func() {
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Switch(options.AskDownloadLocation).Key("ask-downloads").Changed() {
-				options.Save()
-			}
+			ui.Switch(askDownloads, "").Label("Ask where to save downloads").Key("ask-downloads").OnChange(options.Save)
 		})
 	})
 	options.Chrome.Group("Website data", func() {

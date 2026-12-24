@@ -43,19 +43,22 @@ func Menu(m *ui.Menu, v MenuOptions) {
 		m.Separator()
 	}
 	if !v.Remote {
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		if m.Item("Open externally").Chosen() && v.OpenPath != nil {
-			v.OpenPath(path)
-		}
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		if m.Item(RevealLabel()).Chosen() && v.ShowFile != nil {
-			v.ShowFile(path)
-		}
+		m.Item("Open externally").OnClick(func() {
+			if v.OpenPath != nil {
+				v.OpenPath(path)
+			}
+		})
+		m.Item(RevealLabel()).OnClick(func() {
+			if v.ShowFile != nil {
+				v.ShowFile(path)
+			}
+		})
 	}
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if m.Item("Copy Path").Chosen() && v.CopyText != nil {
-		v.CopyText(path)
-	}
+	m.Item("Copy Path").OnClick(func() {
+		if v.CopyText != nil {
+			v.CopyText(path)
+		}
+	})
 	if v.Root {
 		return
 	}
@@ -63,19 +66,16 @@ func Menu(m *ui.Menu, v MenuOptions) {
 	if bulk {
 		paths = slices.Clone(f.Picked)
 	}
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if m.Item("Copy Relative Path").Chosen() && v.CopyText != nil {
-		rel, _ := filepath.Rel(f.Root, path)
-		v.CopyText(rel)
-	}
+	m.Item("Copy Relative Path").OnClick(func() {
+		if v.CopyText != nil {
+			rel, _ := filepath.Rel(f.Root, path)
+			v.CopyText(rel)
+		}
+	})
 	m.Separator()
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if len(paths) == 1 && m.Item("Rename…").Chosen() {
-		v.BeginEdit(path, "rename")
-	}
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if len(paths) == 1 && m.Item("Duplicate").Chosen() {
-		v.Duplicate(path)
+	if len(paths) == 1 {
+		m.Item("Rename…").OnClick(func() { v.BeginEdit(path, "rename") })
+		m.Item("Duplicate").OnClick(func() { v.Duplicate(path) })
 	}
 	m.Item("Copy To…").OnClick(func() {
 		v.Copy(paths)

@@ -7,9 +7,12 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"larik/internal/desktop/pane"
 )
 
 type TreeViewOptions struct {
+	Rev                         *pane.Rev
 	State                       *State
 	MoreIcon                    *ui.SVG
 	Bulk, CanBrowse             bool
@@ -22,204 +25,303 @@ type TreeViewOptions struct {
 	ClickFile                   func(string, bool, ui.Modifiers)
 	RightClick                  func(string, bool)
 	DragItem                    func(ui.Element, Entry)
-	FocusTree                   bool
-	OnTreeFocus                 func()
-	onRow                       func(ui.Element, string)
+	// FocusTree asks for the keyboard focus in the tree; OnTreeFocus is
+	// told once the tree took it.
+	FocusTree   func() bool
+	OnTreeFocus func()
 }
 
-func TreeView(theme *ui.Theme, v TreeViewOptions) {
-	f := v.State
-	var first, selected, searchField ui.Element
-	hasFirst, hasSelected := false, false
-	v.onRow = func(item ui.Element, path string) {
-		if !hasFirst {
-			first, hasFirst = item, true
-		}
-		if path == f.Selected {
-			selected, hasSelected = item, true
-		}
-	}
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-		// TODO(mygo 1.0): .BorderColor(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Gap(3), s.Padding(6, 6, 6, 9), s.Align(s.Center), s.BorderColor(theme.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep f.Query in a *ui.Signal and pass it
-			field := ui.SearchField(&f.Query).Placeholder("Find files").
-				OnChange(func() { f.FocusTreePending = false; v.Search() }).Key("file-search").Label("Search files and folders").Style(s.Grow(1), s.MinWidth(0)).
-				OnShortcut(0, ui.KeyEscape, func() { f.Query = ""; v.Search() })
-			searchField = field
-			if f.FocusSearch {
-				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-				field.Focus()
-				f.FocusSearch = false
-			}
-			more := ui.Box().Key("files-more").Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(6)).Focusable().Label("More").Tooltip("More")
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if more.Hovered() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				more.Background(theme.SurfaceHover)
-			}
-			more.Children(func() {
-				// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(v.MoreIcon).Style(s.Width(15), s.Height(15), s.TextColor(theme.Text))
-			}).Menu(func(m *ui.Menu) {
-				m.Item("Refresh").Shortcut(ui.Cmd, ui.KeyR).OnClick(func() {
-					v.Refresh()
-				})
-				m.Separator()
-				// TODO(mygo 1.0): this handler changes f.ShowHidden, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				m.Item("Show hidden files").Checked(f.ShowHidden).OnClick(func() {
-					f.ShowHidden = !f.ShowHidden
-					v.Refresh()
-				})
-				// TODO(mygo 1.0): this handler changes f.ShowIgnored, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				m.Item("Show ignored files").Checked(f.ShowIgnored).OnClick(func() {
-					f.ShowIgnored = !f.ShowIgnored
-					v.Refresh()
-				})
-				if v.CanBrowse {
-					m.Separator()
-					m.Item("Choose Folder…").Tooltip(f.Root).OnClick(func() {
-						v.BrowseRoot()
-					})
-				}
-			})
-		})
-		if f.HasQuery() {
-			status := fmt.Sprintf("%d matches", f.Search.Matches)
-			switch {
-			case f.Search.Loading:
-				status = "Searching…"
-			case f.Search.Err != "":
-				status = f.Search.Err
-			case f.Search.More:
-				status = fmt.Sprintf("First %d matches · refine your search", MaxFileMatches)
-			case f.Search.Matches == 0:
-				status = "No matching files or folders"
-			}
-			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(status).Style(s.FontSize(11), s.TextColor(theme.TextMuted), s.Padding(7, 12))
-		}
-		scroll := ui.ScrollView().Key("files-scroll").Style(s.Grow(1)).Label("Files tree area " + filepath.Base(f.Root))
-		scroll.ContextMenu(func(m *ui.Menu) { v.Menu(m, f.Root, true, true) })
-		if v.Bulk {
-			v.DropTarget(scroll, f.Root, 0.12)
-		}
-		scroll.Children(func() {
-			if !f.HasQuery() {
-				v.LoadDir(f.Root)
-			}
-			f.Rows = f.Rows[:0]
-			tree := ui.Tree(func() { treeChildren(v, f.Root, 0) }).Key("files-tree").Style(s.Padding(6, 8))
-			if v.Bulk {
-				tree.OnShortcut(ui.Cmd, ui.KeyA, func() {
-					f.Picked = slices.Clone(f.Rows)
-					if len(f.Picked) > 0 {
-						f.Anchor = f.Picked[0]
-					}
-				}).
-					OnShortcut(0, ui.KeyEscape, func() { f.Picked = nil; v.SelectNone() }).
-					OnShortcut(ui.Cmd, ui.KeyBackspace, func() { v.Trash(slices.Clone(f.Picked)) })
-			}
-			f.LastRows = slices.Clone(f.Rows)
-		})
-	})
-	if v.FocusTree {
-		focused := true
-		switch {
-		case hasSelected:
-			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-			selected.Focus()
-		case hasFirst:
-			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-			first.Focus()
-		case f.HasQuery() && !f.Search.Loading,
-			!f.HasQuery() && f.Dirs[f.Root] != nil && f.Dirs[f.Root].Loaded:
-			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-			searchField.Focus()
-		default:
-			focused = false
-		}
-		if focused && v.OnTreeFocus != nil {
-			v.OnTreeFocus()
-		}
-	}
+// treeNode is a row of the Files tree: an entry, or a note in place of a
+// folder's entries (loading, an error, empty).
+type treeNode struct {
+	Entry
+	Note string
 }
 
-func treeChildren(v TreeViewOptions, dir string, depth int) {
-	if depth > 80 { // avoid building an unbounded widget tree
-		return
+func (n treeNode) key() string {
+	if n.Note != "" {
+		return "\x00" + n.Path + "\x00" + n.Note
 	}
-	f := v.State
+	return n.Path
+}
+
+// treeKids are the rows under dir, as the search or the folders loaded
+// say, nil for a file.
+func (f *State) treeKids(dir string, root bool) []treeNode {
 	var entries []Entry
 	if f.HasQuery() {
 		entries = f.Search.Tree[dir]
 	} else {
 		d := f.Dirs[dir]
-		if d == nil || !d.Loaded {
-			// TODO(mygo 1.0): ui.TreeItem is gone: ui.Tree(roots, key, children, row) makes the tree from data, and what is open is .Expanded(set), a *ui.Set of keys
-			ui.TreeItem("Loading…", nil, nil).Disabled(true)
-			return
-		}
-		if d.Err != "" {
-			ui.TreeItem("Can't open folder: "+d.Err, nil, nil).Disabled(true)
-			return
+		switch {
+		case d == nil || !d.Loaded:
+			return []treeNode{{Entry: Entry{Path: dir}, Note: "Loading…"}}
+		case d.Err != "":
+			return []treeNode{{Entry: Entry{Path: dir}, Note: "Can't open folder: " + d.Err}}
 		}
 		entries = d.Entries
-		if len(entries) == 0 && dir == f.Root {
-			ui.TreeItem("This folder is empty", nil, nil).Disabled(true)
+		if len(entries) == 0 && root {
+			return []treeNode{{Entry: Entry{Path: dir}, Note: "This folder is empty"}}
 		}
 	}
-	for _, entry := range entries {
-		e := entry
-		f.Rows = append(f.Rows, e.Path)
-		if e.Dir {
-			open := f.Open[e.Path]
-			if open == nil {
-				initial := f.HasQuery()
-				open = &initial
-				f.Open[e.Path] = open
+	out := make([]treeNode, len(entries))
+	for i, e := range entries {
+		out[i] = treeNode{Entry: e}
+	}
+	if out == nil {
+		out = []treeNode{}
+	}
+	return out
+}
+
+// opened tells whether the folder at path shows its entries.
+func (f *State) opened(path string) bool {
+	if open := f.Open[path]; open != nil {
+		return *open
+	}
+	return f.HasQuery()
+}
+
+// VisibleRows are the paths the tree shows, in order: the rows a Shift
+// click selects a range of, and Select All selects.
+func (f *State) VisibleRows() []string {
+	var rows []string
+	var walk func(dir string, depth int)
+	walk = func(dir string, depth int) {
+		if depth > 80 {
+			return
+		}
+		for _, n := range f.treeKids(dir, depth == 0) {
+			if n.Note != "" {
+				continue
 			}
-			item := ui.TreeItem(filepath.Base(e.Path), open, func() {
-				if *open && !f.HasQuery() {
-					v.LoadDir(e.Path)
+			rows = append(rows, n.Path)
+			if n.Dir && f.opened(n.Path) {
+				walk(n.Path, depth+1)
+			}
+		}
+	}
+	walk(f.Root, 0)
+	return rows
+}
+
+func (f *State) searchStatus() string {
+	switch {
+	case f.Search.Loading:
+		return "Searching…"
+	case f.Search.Err != "":
+		return f.Search.Err
+	case f.Search.More:
+		return fmt.Sprintf("First %d matches · refine your search", MaxFileMatches)
+	case f.Search.Matches == 0:
+		return "No matching files or folders"
+	}
+	return fmt.Sprintf("%d matches", f.Search.Matches)
+}
+
+func TreeView(theme *ui.Theme, v TreeViewOptions) {
+	f := v.State
+	rev := v.Rev
+	var searchField ui.Element
+	query := pane.Field(rev, func() string { return f.Query }, func(q string) { f.Query = q })
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+		ui.Row().Style(s.Gap(3), s.Padding(6, 6, 6, 9), s.Align(s.Center), s.BorderColor(theme.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			field := ui.SearchField(query).Placeholder("Find files")
+			field.OnChange(func() {
+				f.Query = query.Peek()
+				f.FocusTreePending = false
+				v.Search()
+				rev.Bump()
+			})
+			field.Key("file-search").Label("Search files and folders").Style(s.Grow(1), s.MinWidth(0)).
+				OnShortcut(0, ui.KeyEscape, func() { f.Query = ""; v.Search(); rev.Bump() })
+			searchField = field.Element
+			ui.Watch(pane.Live(rev, func() bool { return f.FocusSearch }), func(want, _ bool) {
+				if want {
+					searchField.Focus()
+					f.FocusSearch = false
 				}
-				treeChildren(v, e.Path, depth+1)
-			}).Key(e.Path).
-				Selected(f.PickedPath(e.Path))
-			if v.onRow != nil {
-				v.onRow(item, e.Path)
+			})
+			more := ui.Box().Key("files-more").Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(6),
+				s.Hover(s.Background(theme.SurfaceHover))).Focusable().Label("More").Tooltip("More")
+			more.Children(func() {
+				ui.Icon(v.MoreIcon).Style(s.Width(15), s.Height(15), s.TextColor(theme.Text))
+			}).Menu(func(m *ui.Menu) {
+				m.Item("Refresh").Shortcut(ui.Cmd, ui.KeyR).OnClick(func() {
+					v.Refresh()
+					rev.Bump()
+				})
+				m.Separator()
+				m.Item("Show hidden files").Checked(f.ShowHidden).OnClick(func() {
+					f.ShowHidden = !f.ShowHidden
+					v.Refresh()
+					rev.Bump()
+				})
+				m.Item("Show ignored files").Checked(f.ShowIgnored).OnClick(func() {
+					f.ShowIgnored = !f.ShowIgnored
+					v.Refresh()
+					rev.Bump()
+				})
+				if v.CanBrowse {
+					m.Separator()
+					m.Item("Choose Folder…").Tooltip(f.Root).OnClick(func() {
+						v.BrowseRoot()
+						rev.Bump()
+					})
+				}
+			})
+		})
+		ui.Show(pane.Bool(rev, f.HasQuery), func() {
+			ui.Text(pane.Live(rev, f.searchStatus)).Style(s.FontSize(11), s.TextColor(theme.TextMuted), s.Padding(7, 12))
+		})
+		scroll := ui.Column().Key("files-scroll").Style(s.Grow(1), s.MinHeight(0)).Label("Files tree area " + filepath.Base(f.Root))
+		scroll.ContextMenu(func(m *ui.Menu) { v.Menu(m, f.Root, true, true) })
+		if v.Bulk {
+			v.DropTarget(scroll, f.Root, 0.12)
+		}
+		scroll.Children(func() {
+			treeView(v)
+		})
+	})
+}
+
+func treeView(v TreeViewOptions) {
+	f := v.State
+	rev := v.Rev
+	// The folders open, mirrored with f.Open, which the host also writes.
+	open := ui.NewSet[string]()
+	openKeys := func() []string {
+		var keys []string
+		for path, on := range f.Open {
+			if on != nil && *on {
+				keys = append(keys, path)
 			}
-			if item.Clicked() {
-				toggle, extend := SelectionModifiers(item.ClickModifiers())
+		}
+		slices.Sort(keys)
+		return keys
+	}
+	ui.WatchFunc(pane.Live(rev, openKeys), func(keys, _ []string) {
+		if !slices.Equal(keys, sortedKeys(open.PeekKeys())) {
+			open.Replace(keys...)
+		}
+	}, slices.Equal)
+	ui.WatchFunc(func() []string { return sortedKeys(open.Keys()) }, func(keys, _ []string) {
+		changed := false
+		for path, on := range f.Open {
+			if on != nil && *on && !slices.Contains(keys, path) {
+				off := false
+				f.Open[path] = &off
+				changed = true
+			}
+		}
+		for _, path := range keys {
+			if on := f.Open[path]; on == nil || !*on {
+				yes := true
+				f.Open[path] = &yes
+				changed = true
+				if !f.HasQuery() {
+					v.LoadDir(path)
+				}
+			}
+		}
+		if changed {
+			rev.Bump()
+		}
+	}, slices.Equal)
+	// The root's entries load as the tree shows them.
+	ui.Watch(pane.Live(rev, func() string {
+		if f.HasQuery() {
+			return ""
+		}
+		return f.Root
+	}), func(root, _ string) {
+		if root != "" {
+			v.LoadDir(root)
+		}
+	})
+	roots := pane.Live(rev, func() []treeNode { return f.treeKids(f.Root, true) })
+	children := func(n treeNode) []treeNode {
+		if !n.Dir || n.Note != "" {
+			return nil
+		}
+		rev.Track()
+		return f.treeKids(n.Path, false)
+	}
+	var tree *ui.TreeElement[treeNode, string]
+	tree = ui.Tree(roots, treeNode.key, children, func(n treeNode, r ui.TreeRow) {
+		if n.Note != "" {
+			ui.Text(n.Note).Style(s.FontSize(12), s.Opacity(0.6), s.SingleLine(true))
+			return
+		}
+		row := r.Element()
+		row.Selected(pane.Bool(rev, func() bool { return f.PickedPath(n.Path) }))
+		// The label, not the whole row, takes clicks: the row's arrow opens
+		// and closes the folder on its own.
+		label := ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Text(filepath.Base(n.Path)).Style(s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		})
+		label.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind != ui.PointerPress {
+				return
+			}
+			if ev.Button == 1 {
+				v.RightClick(n.Path, n.Dir)
+				rev.Bump()
+				return
+			}
+			if ev.Button != 0 {
+				return
+			}
+			if n.Dir {
+				toggle, extend := SelectionModifiers(ev.Mods)
 				if !v.Bulk || !toggle && !extend {
-					*open = true
-					if !f.HasQuery() {
-						v.LoadDir(e.Path)
-					}
+					open.Add(n.Path)
 				}
-				v.ClickFile(e.Path, true, item.ClickModifiers())
 			}
-			if item.RightClicked() {
-				v.RightClick(e.Path, true)
-			}
-			item.ContextMenu(func(m *ui.Menu) { v.Menu(m, e.Path, true, false) })
-			v.DragItem(item, e)
-			if v.Bulk {
-				v.DropTarget(item, e.Path, 0.2)
-			}
-		} else {
-			item := ui.TreeItem(filepath.Base(e.Path), nil, nil).Key(e.Path).Selected(f.PickedPath(e.Path))
-			if v.onRow != nil {
-				v.onRow(item, e.Path)
-			}
-			if item.Clicked() {
-				v.ClickFile(e.Path, false, item.ClickModifiers())
-			}
-			if item.RightClicked() {
-				v.RightClick(e.Path, false)
-			}
-			item.ContextMenu(func(m *ui.Menu) { v.Menu(m, e.Path, false, false) })
-			v.DragItem(item, e)
+			v.ClickFile(n.Path, n.Dir, ev.Mods)
+			rev.Bump()
+		})
+		row.ContextMenu(func(m *ui.Menu) { v.Menu(m, n.Path, n.Dir, false) })
+		v.DragItem(row, n.Entry)
+		if v.Bulk && n.Dir {
+			v.DropTarget(row, n.Path, 0.2)
 		}
+	}).Expanded(open).RowLabel(func(n treeNode) string {
+		if n.Note != "" {
+			return n.Note
+		}
+		return filepath.Base(n.Path)
+	}).Label("Files")
+	tree.Key("files-tree").Style(s.Padding(6, 8), s.Grow(1), s.MinHeight(0))
+	if v.Bulk {
+		tree.OnShortcut(ui.Cmd, ui.KeyA, func() {
+			f.Picked = f.VisibleRows()
+			if len(f.Picked) > 0 {
+				f.Anchor = f.Picked[0]
+			}
+			rev.Bump()
+		}).
+			OnShortcut(0, ui.KeyEscape, func() { f.Picked = nil; v.SelectNone(); rev.Bump() }).
+			OnShortcut(ui.Cmd, ui.KeyBackspace, func() { v.Trash(slices.Clone(f.Picked)) })
 	}
+	// Focus requests: the tree takes the focus, and its chosen row shows.
+	// It waits for the rows to load, as the request may come first.
+	ui.Watch(pane.Live(rev, func() bool {
+		ready := f.HasQuery() && !f.Search.Loading || !f.HasQuery() && f.Dirs[f.Root] != nil && f.Dirs[f.Root].Loaded
+		return ready && v.FocusTree != nil && v.FocusTree()
+	}), func(want, _ bool) {
+		if !want {
+			return
+		}
+		tree.Focus()
+		if v.OnTreeFocus != nil {
+			v.OnTreeFocus()
+		}
+	})
+}
+
+func sortedKeys(keys []string) []string {
+	keys = slices.Clone(keys)
+	slices.Sort(keys)
+	return keys
 }

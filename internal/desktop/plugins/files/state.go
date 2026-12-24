@@ -13,27 +13,27 @@ import (
 
 // State owns the navigation, search, and preview of one Files pane.
 type State struct {
-	Root, Query, Selected  string
-	PinnedRoot             bool
-	Picked, Rows, LastRows []string
-	Anchor                 string
-	ShowHidden             bool
-	ShowIgnored            bool
-	Wrap                   bool
-	MarkdownSource         bool
-	FocusSearch            bool
-	FocusTreePending       bool
-	TreeW                  float32
-	Narrow, PreviewOnly    bool
-	Dirs                   map[string]*Directory
-	Open                   map[string]*bool
-	Search                 Search
-	Preview                Preview
-	Ctx                    context.Context
-	Cancel                 context.CancelFunc
-	SearchCancel           context.CancelFunc
-	SearchSeq              uint64
-	PreviewSeq             uint64
+	Root, Query, Selected string
+	PinnedRoot            bool
+	Picked                []string
+	Anchor                string
+	ShowHidden            bool
+	ShowIgnored           bool
+	Wrap                  bool
+	MarkdownSource        bool
+	FocusSearch           bool
+	FocusTreePending      bool
+	TreeW                 float32
+	Narrow, PreviewOnly   bool
+	Dirs                  map[string]*Directory
+	Open                  map[string]*bool
+	Search                Search
+	Preview               Preview
+	Ctx                   context.Context
+	Cancel                context.CancelFunc
+	SearchCancel          context.CancelFunc
+	SearchSeq             uint64
+	PreviewSeq            uint64
 }
 
 func (*State) Kind() string { return "files" }

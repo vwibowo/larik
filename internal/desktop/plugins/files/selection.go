@@ -33,10 +33,7 @@ func (f *State) ClickPath(path string, dir bool, mods ui.Modifiers, bulk bool) S
 	toggle, extend := SelectionModifiers(mods)
 	switch {
 	case extend:
-		rows := f.LastRows
-		if len(rows) == 0 {
-			rows = f.Rows
-		}
+		rows := f.VisibleRows()
 		from, to := slices.Index(rows, f.Anchor), slices.Index(rows, path)
 		if from < 0 {
 			from = to
