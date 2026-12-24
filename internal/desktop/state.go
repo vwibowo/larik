@@ -191,6 +191,9 @@ type App struct {
 	// quitConfirmed lets a quit the user confirmed while the AI team had
 	// work go through.
 	quitConfirmed bool
+	// editsDiscardOK records that the user chose to discard staged
+	// Database edits for the quit or window close under way.
+	editsDiscardOK bool
 	// composerInput and composerMention are the Task Board's task line and
 	// the mention typed in it, as built this frame.
 	composerInput   ui.Element

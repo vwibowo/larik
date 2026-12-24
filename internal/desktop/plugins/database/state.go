@@ -54,31 +54,41 @@ func (l *Load) Abandon() {
 // State is the database pane's persistent UI state. Connection credentials
 // remain in the host's profile store, never in a pane snapshot.
 type State struct {
-	Ctx                                            context.Context
-	Cancel                                         context.CancelFunc
-	SchemaLoad, RowsLoad, QueryLoad, FunctionLoad  Load
-	QueryCancel                                    context.CancelFunc
-	Profile                                        string
-	Driver                                         string
-	ReadOnly                                       bool
-	SchemaLimited                                  bool
-	EmptyChoice                                    string
-	Tables                                         []database.Table
-	SchemaOpen                                     map[string]*bool
-	Schema, Table                                  string
-	SQL                                            *editor.State
-	FunctionEditor                                 *editor.State
-	FunctionStatus                                 string
-	ShowFunctionDefinition                         bool
-	ShowStructure                                  bool
-	ExportSeq                                      uint64
-	Search                                         string
-	SchemaFilter                                   string
-	PageSize                                       int
-	Sort, LoadedSort                               ui.SortOrder
-	Filter                                         database.RowOptions
-	FilterColumn, FilterValue                      string
-	FilterNull, FilterOpen                         bool
+	Ctx                                           context.Context
+	Cancel                                        context.CancelFunc
+	SchemaLoad, RowsLoad, QueryLoad, FunctionLoad Load
+	QueryCancel                                   context.CancelFunc
+	Profile                                       string
+	Driver                                        string
+	ReadOnly                                      bool
+	SchemaLimited                                 bool
+	EmptyChoice                                   string
+	Tables                                        []database.Table
+	SchemaOpen                                    map[string]*bool
+	Schema, Table                                 string
+	SQL                                           *editor.State
+	FunctionEditor                                *editor.State
+	FunctionStatus                                string
+	ShowFunctionDefinition                        bool
+	ShowStructure                                 bool
+	ExportSeq                                     uint64
+	Search                                        string
+	SchemaFilter                                  string
+	PageSize                                      int
+	Sort, LoadedSort                              ui.SortOrder
+	Filter                                        database.RowOptions
+	// FilterDrafts are the conditions being written in the filter bar;
+	// Filter.Filters are those applied.
+	FilterDrafts []database.Filter
+	FilterOpen   bool
+	// RowCount counts the rows of the table under the applied filters;
+	// CountExact is false for a catalog estimate. CountKey names the table
+	// and filters it was counted for, empty when unknown.
+	RowCount                                       int64
+	CountExact                                     bool
+	CountKey                                       string
+	CountLoad                                      Load
+	PageInput                                      string
 	History                                        map[string][]string
 	Results                                        [2]ResultView
 	ActiveResult, Region                           int
@@ -173,8 +183,8 @@ func (d *State) ResetBrowse() {
 	d.Sort = ui.SortOrder{}
 	d.LoadedSort = ui.SortOrder{}
 	d.Filter = database.RowOptions{}
-	d.FilterColumn, d.FilterValue = "", ""
-	d.FilterNull, d.FilterOpen = false, false
+	d.FilterDrafts, d.FilterOpen = nil, false
+	d.CountKey, d.PageInput = "", ""
 	d.Results[DataResult].Offset = 0
 	d.Edits = Edits{}
 }
@@ -203,6 +213,7 @@ func (d *State) HasSelectedRow() bool {
 func (d *State) abandonLoads() {
 	d.SchemaLoad.Abandon()
 	d.RowsLoad.Abandon()
+	d.CountLoad.Abandon()
 	d.QueryLoad.Abandon()
 	d.FunctionLoad.Abandon()
 	if d.QueryCancel != nil {

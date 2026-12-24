@@ -86,6 +86,9 @@ func Run() error {
 		if !a.confirmQuit(e) {
 			return
 		}
+		if !e.SessionEnding && !a.quitting && !a.guardDatabaseEdits("Discard and Quit", e.PreventDefault, mygo.App.Quit) {
+			return
+		}
 		a.saveNow()
 		if !a.sidebarWidthDue.IsZero() {
 			a.savePreferences()
@@ -174,8 +177,14 @@ func (a *App) open() {
 	closeControl := a.startControl(win)
 	a.startPoll(win, h.client)
 	a.debugHook()
+	win.OnClose(func(e *mygo.CloseEvent) {
+		if !a.quitting {
+			a.guardDatabaseEdits("Discard and Close", e.PreventDefault, func() { win.Close() })
+		}
+	})
 	win.OnClosed(func() {
 		closeControl()
+		a.editsDiscardOK = false
 		a.saveNow()
 		if !a.sidebarWidthDue.IsZero() {
 			a.savePreferences()

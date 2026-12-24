@@ -93,6 +93,52 @@ func selectedRows(v *ResultView, n int) []int {
 	return rows
 }
 
+// CopyRowsAsSQL puts the selected rows of the table page on the clipboard
+// as INSERT or UPDATE statements.
+func CopyRowsAsSQL(d *State, write func(string), update bool) {
+	v := &d.Results[DataResult]
+	object, ok := FindObject(d.Tables, d.Schema, d.Table)
+	if !ok {
+		return
+	}
+	rows := selectedRows(v, len(v.Result.Rows))
+	if len(rows) == 0 {
+		d.Status = "Select rows to copy"
+		return
+	}
+	text, err := database.CopyStatements(d.Driver, object, v.Result, rows, update)
+	if err != nil {
+		d.Status = err.Error()
+		return
+	}
+	write(text)
+	kind := "INSERT"
+	if update {
+		kind = "UPDATE"
+	}
+	d.Status = fmt.Sprintf("Copied %d rows as %s", len(rows), kind)
+	if len(rows) == 1 {
+		d.Status = "Copied 1 row as " + kind
+	}
+}
+
+// PasteCells stages tab-separated text from the current cell.
+func PasteCells(d *State, text string) {
+	v, e := &d.Results[DataResult], &d.Edits
+	block := ParseTSV(text)
+	if len(block) == 0 {
+		return
+	}
+	row := max(v.SelectedRow, 0)
+	staged, skipped := e.Paste(v.Result, database.Cell{Row: row, Col: cursorColumn(v)}, block)
+	switch {
+	case skipped > 0:
+		d.Status = fmt.Sprintf("Pasted %d cells; skipped %d that can't be edited", staged, skipped)
+	default:
+		d.Status = fmt.Sprintf("Pasted %d cells", staged)
+	}
+}
+
 // cursorColumn returns the result column the grid's cell cursor is on.
 func cursorColumn(v *ResultView) int {
 	if i := columnIndex(v.Result, v.Grid.Cells.Cursor); i >= 0 {
@@ -166,11 +212,14 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 		ui.Row(c).Height(34).Gap(8).Padding(2, 14).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
 			if data && d.Table != "" {
 				filter := "Filter rows"
-				if d.Filter.FilterColumn != "" {
-					filter = "Filter rows · 1"
+				if n := len(d.Filter.Filters); n > 0 {
+					filter = fmt.Sprintf("Filter rows · %d", n)
 				}
-				if quietDatabaseButton(c, theme, "db-filter-toggle", filter, "Filter table rows", d.FilterOpen || d.Filter.FilterColumn != "", false).Clicked() {
+				if quietDatabaseButton(c, theme, "db-filter-toggle", filter, "Filter table rows", d.FilterOpen || len(d.Filter.Filters) > 0, false).Clicked() {
 					d.FilterOpen = !d.FilterOpen
+					if d.FilterOpen && len(d.FilterDrafts) == 0 {
+						d.FilterDrafts = []database.Filter{{Op: database.OpEquals}}
+					}
 				}
 			}
 			if data && editable {
@@ -221,6 +270,12 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 					}
 					if m.Item("Copy table name").Chosen() {
 						c.Services().WriteClipboard(v.Source)
+					}
+					if m.Item("Copy rows as INSERT").Disabled(len(r.Rows) == 0).Chosen() {
+						CopyRowsAsSQL(d, c.Services().WriteClipboard, false)
+					}
+					if m.Item("Copy rows as UPDATE").Disabled(len(r.Rows) == 0).Chosen() {
+						CopyRowsAsSQL(d, c.Services().WriteClipboard, true)
 					}
 					m.Separator()
 				}
@@ -275,57 +330,7 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 			})
 		}
 		if data && d.FilterOpen {
-			object, ok := FindObject(d.Tables, d.Schema, d.Table)
-			if ok {
-				columns := []string{"Choose column"}
-				for _, column := range object.Columns {
-					columns = append(columns, column.Name)
-				}
-				if d.FilterColumn == "" {
-					d.FilterColumn = columns[0]
-				}
-				selectors := func() {
-					ui.Select(c.Key("db-filter-column"), &d.FilterColumn, columns).Width(180).Label("Filter column")
-					operator := "Equals"
-					if d.FilterNull {
-						operator = "Is null"
-					}
-					if ui.Select(c.Key("db-filter-operator"), &operator, []string{"Equals", "Is null"}).Width(105).Label("Filter operator").Changed() {
-						d.FilterNull = operator == "Is null"
-					}
-				}
-				apply := func() {
-					if !d.FilterNull {
-						ui.TextInput(c.Key("db-filter-value"), &d.FilterValue).Grow(1).MinWidth(90).Placeholder("Value").Label("Filter value")
-					}
-					if ui.Button(c.Key("db-filter-apply"), "Apply").Disabled(d.RowsLoad.Busy || d.FilterColumn == "" || d.FilterColumn == columns[0]).Clicked() {
-						filter := database.RowOptions{FilterColumn: d.FilterColumn, FilterValue: d.FilterValue, FilterNull: d.FilterNull}
-						d.Guard(func() {
-							d.Filter = filter
-							v.Offset = 0
-							opts.LoadRows()
-						})
-					}
-					if d.Filter.FilterColumn != "" && quietDatabaseButton(c, theme, "db-filter-clear", "Clear", "Clear table filter", false, d.RowsLoad.Busy).Clicked() {
-						d.Guard(func() {
-							d.Filter = database.RowOptions{}
-							v.Offset = 0
-							opts.LoadRows()
-						})
-					}
-				}
-				if d.Narrow {
-					ui.Column(c).Gap(4).Padding(4, 14).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
-						ui.Row(c).Height(32).Gap(8).AlignItems(ui.Center).Children(selectors)
-						ui.Row(c).Height(32).Gap(8).AlignItems(ui.Center).Children(apply)
-					})
-				} else {
-					ui.Row(c).Height(40).Gap(8).Padding(4, 14).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
-						selectors()
-						apply()
-					})
-				}
-			}
+			filterBar(c, theme, d, opts)
 		}
 		if len(r.Columns) == 0 {
 			message := "Select a table to browse its rows."
@@ -367,7 +372,7 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 				}
 				if !hasSharedFailure {
 					color := theme.Danger
-					if d.Loading() || d.SchemaLoad.Busy || strings.HasPrefix(status, "Exported ") || strings.HasPrefix(status, "Copied ") || status == "Query cancelled" {
+					if d.Loading() || d.SchemaLoad.Busy || strings.HasPrefix(status, "Exported ") || strings.HasPrefix(status, "Copied ") || strings.HasPrefix(status, "Pasted ") || status == "Query cancelled" {
 						color = theme.TextMuted
 					}
 					ui.Text(c, status).FontSize(11).TextColor(color).Grow(1).SingleLine()
@@ -375,13 +380,18 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 			} else {
 				label := fmt.Sprintf("%d rows · %s", len(r.Rows), Timing(v.Elapsed))
 				if data && len(r.Rows) > 0 {
-					label = fmt.Sprintf("Rows %d–%d · %s", v.Offset+1, v.Offset+len(r.Rows), Timing(v.Elapsed))
+					label = fmt.Sprintf("Rows %d–%d", v.Offset+1, v.Offset+len(r.Rows))
+					if d.CountKey != "" && d.RowCount >= 0 {
+						label += " of " + FormatCount(d.RowCount, d.CountExact)
+					}
+					label += " · " + Timing(v.Elapsed)
 				}
 				if r.Truncated {
-					if data && r.NextOffset > 0 {
-						label += " · More rows available"
-					} else {
+					switch {
+					case !data || r.NextOffset == 0:
 						label += " · Truncated at row or 1 MiB limit"
+					case pageCount(d) == 0:
+						label += " · More rows available"
 					}
 				}
 				if r.ValuesTruncated {
@@ -416,6 +426,26 @@ func Results(c *ui.Context, theme *ui.Theme, opts ResultsOptions) {
 						v.Offset = 0
 						opts.LoadRows()
 					})
+				}
+				if pages := pageCount(d); pages > 1 {
+					if !d.Narrow {
+						ui.Text(c, "Page").FontSize(11).TextColor(theme.TextMuted)
+					}
+					page := ui.TextInput(c.Key("db-page"), &d.PageInput).Width(56).Label("Page number").Placeholder(fmt.Sprint(v.Offset/max(1, d.PageSize) + 1))
+					if page.Submitted() {
+						var n int
+						if _, err := fmt.Sscan(strings.TrimSpace(d.PageInput), &n); err != nil || n < 1 {
+							d.PageInput = ""
+						} else {
+							offset := min((min(n, pages)-1)*d.PageSize, database.MaxOffset)
+							d.PageInput = ""
+							d.Guard(func() {
+								v.Offset = offset
+								opts.LoadRows()
+							})
+						}
+					}
+					ui.Text(c, "of "+FormatCount(int64(pages), d.CountExact)).FontSize(11).TextColor(theme.TextMuted).SingleLine()
 				}
 				if ui.Button(c.Key("db-prev"), "Previous").Disabled(d.RowsLoad.Busy || v.Offset == 0).Clicked() {
 					d.Guard(func() {
@@ -558,6 +588,12 @@ func drawGrid(c *ui.Context, theme *ui.Theme, d *State, v *ResultView, e *Edits,
 					e.Undo()
 				}
 			})
+			svc := c.Services()
+			grid.OnShortcut(ui.Cmd, ui.KeyV, func() {
+				if e.Active == nil && !e.Saving {
+					PasteCells(d, svc.ReadClipboard())
+				}
+			})
 			grid.ContextMenu(func(m *ui.Menu) {
 				row, col := v.SelectedRow, cursorColumn(v)
 				valid := row >= 0 && row < n
@@ -606,6 +642,17 @@ func drawGrid(c *ui.Context, theme *ui.Theme, d *State, v *ResultView, e *Edits,
 						c.Services().WriteClipboard(selected)
 					}
 				}
+				if m.Item("Paste").Disabled(e.Saving).Chosen() {
+					PasteCells(d, c.Services().ReadClipboard())
+				}
+				m.Submenu("Copy Rows As", func(sub *ui.Menu) {
+					if sub.Item("INSERT").Chosen() {
+						CopyRowsAsSQL(d, c.Services().WriteClipboard, false)
+					}
+					if sub.Item("UPDATE").Chosen() {
+						CopyRowsAsSQL(d, c.Services().WriteClipboard, true)
+					}
+				})
 			})
 		}
 		if v.FocusGrid && !editing && v.Grid.Focus(c) {
@@ -716,4 +763,129 @@ func Inspector(c *ui.Context, theme *ui.Theme, opts InspectorOptions) {
 			}
 		})
 	})
+}
+
+// filterBar edits the conditions rows must meet: a column, an operator,
+// and, unless the operator is a NULL test, a value. Apply reloads the
+// first page.
+func filterBar(c *ui.Context, theme *ui.Theme, d *State, opts ResultsOptions) {
+	object, ok := FindObject(d.Tables, d.Schema, d.Table)
+	if !ok {
+		return
+	}
+	columns := []string{"Choose column"}
+	for _, column := range object.Columns {
+		columns = append(columns, column.Name)
+	}
+	labels := make([]string, len(database.FilterOps))
+	for i, op := range database.FilterOps {
+		labels[i] = op.Label
+	}
+	v := &d.Results[DataResult]
+	apply := func(filters []database.Filter) {
+		d.Guard(func() {
+			d.Filter = database.RowOptions{Filters: filters}
+			v.Offset = 0
+			opts.LoadRows()
+		})
+	}
+	ui.Column(c).Gap(4).Padding(4, 14).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
+		remove := -1
+		for i := range d.FilterDrafts {
+			f := &d.FilterDrafts[i]
+			ui.Row(c.Key(fmt.Sprintf("db-filter-%d", i))).Height(32).Gap(8).AlignItems(ui.Center).Children(func() {
+				column := f.Column
+				if column == "" {
+					column = columns[0]
+				}
+				if ui.Select(c.Key("column"), &column, columns).Width(map[bool]float32{true: 130, false: 180}[d.Narrow]).Label("Filter column").Changed() {
+					f.Column = map[bool]string{true: "", false: column}[column == columns[0]]
+				}
+				label := labels[0]
+				for _, op := range database.FilterOps {
+					if op.Op == f.Op {
+						label = op.Label
+					}
+				}
+				if ui.Select(c.Key("op"), &label, labels).Width(map[bool]float32{true: 100, false: 120}[d.Narrow]).Label("Filter operator").Changed() {
+					for _, op := range database.FilterOps {
+						if op.Label == label {
+							f.Op = op.Op
+						}
+					}
+				}
+				if database.NeedsValue(f.Op) {
+					placeholder := "Value"
+					if f.Op == database.OpIn {
+						placeholder = "a, b, c"
+					}
+					in := ui.TextInput(c.Key("value"), &f.Value).Grow(1).MinWidth(80).Placeholder(placeholder).Label("Filter value")
+					if in.Submitted() && validFilters(d.FilterDrafts) {
+						apply(append([]database.Filter(nil), d.FilterDrafts...))
+					}
+				} else {
+					ui.Box(c).Grow(1)
+				}
+				if quietDatabaseButton(c, theme, "remove", "×", "Remove condition", false, false).Clicked() {
+					remove = i
+				}
+			})
+		}
+		if remove >= 0 {
+			d.FilterDrafts = append(d.FilterDrafts[:remove], d.FilterDrafts[remove+1:]...)
+		}
+		ui.Row(c).Height(32).Gap(8).AlignItems(ui.Center).Children(func() {
+			if quietDatabaseButton(c, theme, "db-filter-add", "+ Condition", "Add a condition rows must also meet", false, false).Clicked() {
+				d.FilterDrafts = append(d.FilterDrafts, database.Filter{Op: database.OpEquals})
+			}
+			ui.Box(c).Grow(1)
+			if len(d.Filter.Filters) > 0 && quietDatabaseButton(c, theme, "db-filter-clear", "Clear", "Remove every filter", false, d.RowsLoad.Busy).Clicked() {
+				d.FilterDrafts = []database.Filter{{Op: database.OpEquals}}
+				apply(nil)
+			}
+			if ui.Button(c.Key("db-filter-apply"), "Apply").Disabled(d.RowsLoad.Busy || !validFilters(d.FilterDrafts)).Clicked() {
+				apply(append([]database.Filter(nil), d.FilterDrafts...))
+			}
+		})
+	})
+}
+
+// validFilters reports whether every drafted condition names a column.
+func validFilters(filters []database.Filter) bool {
+	for _, f := range filters {
+		if f.Column == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// pageCount is the number of pages the counted rows fill, or 0 when the
+// count is unknown.
+func pageCount(d *State) int {
+	if d.CountKey == "" || d.RowCount <= 0 || d.PageSize <= 0 {
+		return 0
+	}
+	return int((d.RowCount + int64(d.PageSize) - 1) / int64(d.PageSize))
+}
+
+// FormatCount writes a row count with thousands separators, or an estimate
+// rounded and marked with ~.
+func FormatCount(n int64, exact bool) string {
+	if !exact {
+		switch {
+		case n >= 1_000_000_000:
+			return fmt.Sprintf("~%.1fB", float64(n)/1e9)
+		case n >= 1_000_000:
+			return fmt.Sprintf("~%.1fM", float64(n)/1e6)
+		case n >= 1_000:
+			return fmt.Sprintf("~%dK", (n+500)/1000)
+		}
+		return fmt.Sprintf("~%d", n)
+	}
+	s := fmt.Sprint(n)
+	for i := len(s) - 3; i > 0 && s[i-1] != '-'; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }

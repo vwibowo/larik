@@ -534,6 +534,9 @@ func (a *App) restartFocused() {
 // quitAndEnd ends this machine's sessions and quits. Other machines'
 // sessions run on: their window is the one to end them from.
 func (a *App) quitAndEnd() {
+	if !a.guardDatabaseEdits("Discard and Quit", func() {}, a.quitAndEnd) {
+		return
+	}
 	c := a.client
 	if h := a.hosts[localMachine]; h.ready() {
 		c = h.client

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	databasepane "larik/internal/desktop/plugins/database"
 	terminalplugin "larik/internal/desktop/plugins/terminal"
 	"larik/internal/desktop/rex"
 )
@@ -86,5 +87,35 @@ func TestCloseQuestionNamesUndoClose(t *testing.T) {
 	prefs.UndoCloseSeconds = 0
 	if q := closeQuestionFor("this pane", []string{"claude"}); q.detail != "claude is still running there and will be stopped." {
 		t.Fatalf("detail without Undo Close %q", q.detail)
+	}
+}
+
+func TestUncommittedDatabaseEditsAskBeforeClosingAndQuitting(t *testing.T) {
+	a, ps := busyTab(t, "")
+	d := databasepane.NewState()
+	defer d.Close()
+	d.Edits.AddRow(0)
+	ps[1].instance = d
+
+	// Closing the pane asks even with the programs question turned off.
+	prefs.CloseNoConfirm = true
+	t.Cleanup(func() { prefs.CloseNoConfirm = false })
+	asked := stubAskClose(t, false, false)
+	a.requestClosePane(ps[1])
+	if ps[1].closed || len(*asked) != 1 || (*asked)[0].button != "Discard" || !(*asked)[0].noDontAsk {
+		t.Fatalf("pane close: closed %v, asked %+v", ps[1].closed, *asked)
+	}
+
+	// Quitting asks once; "Discard and Quit" quits again with the answer kept.
+	prevented, proceeded := 0, 0
+	if a.guardDatabaseEdits("Discard and Quit", func() { prevented++ }, func() { proceeded++ }) || prevented != 1 || proceeded != 0 {
+		t.Fatalf("cancelled quit went ahead: prevented %d proceeded %d", prevented, proceeded)
+	}
+	stubAskClose(t, true, false)
+	if a.guardDatabaseEdits("Discard and Quit", func() { prevented++ }, func() { proceeded++ }) || proceeded != 1 || !a.editsDiscardOK {
+		t.Fatalf("discard: proceeded %d ok %v", proceeded, a.editsDiscardOK)
+	}
+	if !a.guardDatabaseEdits("Discard and Close", func() { prevented++ }, func() {}) {
+		t.Fatal("window close asked again after the quit was confirmed")
 	}
 }

@@ -414,3 +414,91 @@ func IsReadQuery(statement, driver string) bool {
 	}
 	return true
 }
+
+// Literal writes a value as a SQL literal for the driver, for text the
+// user copies. Execution never uses it; it always binds parameters.
+func Literal(driver string, v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "NULL"
+	case bool:
+		if driver == "sqlserver" {
+			return map[bool]string{true: "1", false: "0"}[x]
+		}
+		return map[bool]string{true: "TRUE", false: "FALSE"}[x]
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		return fmt.Sprint(x)
+	case float64:
+		return strconv.FormatFloat(x, 'g', -1, 64)
+	case float32:
+		return strconv.FormatFloat(float64(x), 'g', -1, 32)
+	case time.Time:
+		return "'" + x.Format(time.RFC3339Nano) + "'"
+	}
+	s := fmt.Sprint(v)
+	s = strings.ReplaceAll(s, "'", "''")
+	if driver == "mysql" {
+		s = strings.ReplaceAll(s, `\`, `\\`)
+	}
+	if driver == "sqlserver" {
+		return "N'" + s + "'"
+	}
+	return "'" + s + "'"
+}
+
+// CopyStatements writes rows of a table page as INSERT statements, or as
+// UPDATE statements keyed by the primary key. Shortened or binary values
+// would copy the wrong data, so rows holding one are refused.
+func CopyStatements(driver string, table Table, r Result, rows []int, update bool) (string, error) {
+	target := quoteFor(driver, table.Schema) + "." + quoteFor(driver, table.Name)
+	keys := map[string]bool{}
+	for _, c := range table.Columns {
+		if c.PrimaryKey {
+			keys[c.Name] = true
+		}
+	}
+	if update && len(keys) == 0 {
+		return "", errors.New("table has no primary key to identify rows")
+	}
+	names := make([]string, len(r.Columns))
+	for i, c := range r.Columns {
+		names[i] = quoteFor(driver, c)
+	}
+	var out []string
+	for _, row := range rows {
+		if row < 0 || row >= len(r.Rows) {
+			continue
+		}
+		values := make([]string, len(r.Columns))
+		for i := range r.Columns {
+			if r.IsClipped(row, i) {
+				return "", fmt.Errorf("row %d holds a shortened or binary value (%s) that can't be copied as SQL", row+1, r.Columns[i])
+			}
+			var v any
+			if i < len(r.Rows[row]) {
+				v = r.Rows[row][i]
+			}
+			values[i] = Literal(driver, v)
+		}
+		if !update {
+			out = append(out, "INSERT INTO "+target+" ("+strings.Join(names, ", ")+") VALUES ("+strings.Join(values, ", ")+");")
+			continue
+		}
+		var sets, where []string
+		for i, c := range r.Columns {
+			if keys[c] {
+				where = append(where, names[i]+" = "+values[i])
+			} else {
+				sets = append(sets, names[i]+" = "+values[i])
+			}
+		}
+		if len(where) != len(keys) {
+			return "", errors.New("the primary key is not in the result")
+		}
+		if len(sets) == 0 {
+			continue
+		}
+		out = append(out, "UPDATE "+target+" SET "+strings.Join(sets, ", ")+" WHERE "+strings.Join(where, " AND ")+";")
+	}
+	return strings.Join(out, "\n"), nil
+}

@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -202,7 +203,7 @@ func (r Runtime) LoadRows(activate bool) {
 	if limit <= 0 {
 		limit = database.DefaultRows
 	}
-	v.Status, v.Notice = "Loading rows…", ""
+	d.Status, v.Status, v.Notice = "", "Loading rows…", ""
 	if activate {
 		d.SelectResult(DataResult)
 	}
@@ -224,6 +225,34 @@ func (r Runtime) LoadRows(activate bool) {
 			v.Source = schema + "." + table
 			d.Edits = Edits{}
 			d.InspectorField = -1
+			if key := countKey(schema, table, opts); key != d.CountKey {
+				r.loadCount(key, schema, table, opts)
+			}
+		})
+	})
+}
+
+func countKey(schema, table string, opts database.RowOptions) string {
+	b, _ := json.Marshal(opts.Filters)
+	return schema + "." + table + "\x00" + opts.FilterColumn + "\x00" + string(b)
+}
+
+// loadCount counts the rows of the browsed table under its filters.
+func (r Runtime) loadCount(key, schema, table string, opts database.RowOptions) {
+	d := r.State
+	seq, profile := d.CountLoad.Start(), d.Profile
+	d.CountKey, d.RowCount, d.CountExact = key, -1, false
+	r.Work(func() {
+		n, exact, err := r.Manager().RowCount(d.Ctx, profile, schema, table, false, opts)
+		r.Update(func() {
+			if !r.Alive() || d.Ctx.Err() != nil || !d.CountLoad.Current(seq) || d.CountKey != key {
+				return
+			}
+			if err != nil {
+				d.CountKey = "" // try again with the next page
+				return
+			}
+			d.RowCount, d.CountExact = n, exact
 		})
 	})
 }
@@ -288,6 +317,7 @@ func (r Runtime) afterExecute(out database.ExecResult, query string, limit int) 
 	if out.ChangedSchema {
 		d.Guard(r.LoadSchema) // reloading objects reloads the rows edits belong to
 	} else if out.RowsAffected > 0 && d.Edits.Count() == 0 && d.Table != "" && !d.ShowFunctionDefinition {
+		d.CountKey = ""
 		r.LoadRows(false)
 	}
 }
@@ -407,6 +437,7 @@ func (r Runtime) Commit() {
 			}
 			e.Review = false
 			d.Edits = Edits{}
+			d.CountKey = ""
 			r.LoadRows(false)
 			v.Notice = fmt.Sprintf("Saved %d changes · %d rows affected", len(changes), n)
 		})

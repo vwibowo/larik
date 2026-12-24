@@ -120,6 +120,8 @@ type RowOptions struct {
 	FilterColumn string
 	FilterValue  string
 	FilterNull   bool
+	// Filters are further conditions, all of which a row must meet.
+	Filters []Filter
 }
 
 type Manager struct {
@@ -1283,107 +1285,4 @@ func (m *Manager) FunctionDefinition(ctx context.Context, name, schema, function
 
 func (m *Manager) Rows(ctx context.Context, name, schema, table string, offset, limit int, agent bool) (Result, error) {
 	return m.RowsWithOptions(ctx, name, schema, table, offset, limit, agent, RowOptions{})
-}
-
-func (m *Manager) RowsWithOptions(ctx context.Context, name, schema, table string, offset, limit int, agent bool, opts RowOptions) (Result, error) {
-	ctx, cancel := m.withTimeout(ctx)
-	defer cancel()
-	p, err := m.profile(name, agent)
-	if err != nil {
-		return Result{}, err
-	}
-	if offset < 0 || offset > 1000000 {
-		return Result{}, errors.New("invalid row offset")
-	}
-	hasColumn := func(t Table, name string) bool {
-		for _, column := range t.Columns {
-			if column.Name == name {
-				return true
-			}
-		}
-		return false
-	}
-	tables, err := m.objects(ctx, name, agent, func(tables []Table) bool {
-		t, ok := findTable(tables, schema, table)
-		return ok && (opts.SortColumn == "" || hasColumn(t, opts.SortColumn)) && (opts.FilterColumn == "" || hasColumn(t, opts.FilterColumn))
-	})
-	if err != nil {
-		return Result{}, err
-	}
-	found, ok := findTable(tables, schema, table)
-	if !ok {
-		return Result{}, errors.New("table not found")
-	}
-	if IsFunction(found.Type) {
-		return Result{}, errors.New("functions cannot be browsed as table rows")
-	}
-	object := &found
-	known := func(name string) bool { return hasColumn(found, name) }
-	if opts.SortColumn != "" && !known(opts.SortColumn) {
-		return Result{}, errors.New("sort column not found")
-	}
-	if opts.FilterColumn != "" && !known(opts.FilterColumn) || opts.FilterNull && opts.FilterColumn == "" {
-		return Result{}, errors.New("filter column not found")
-	}
-	if limit <= 0 {
-		limit = DefaultRows
-	}
-	if limit > MaxRows {
-		limit = MaxRows
-	}
-	_, conn, tx, finish, err := m.connection(ctx, p)
-	if err != nil {
-		return Result{}, err
-	}
-	base := `SELECT * FROM ` + quoteFor(p.Driver, schema) + `.` + quoteFor(p.Driver, table)
-	var args []any
-	if opts.FilterColumn != "" {
-		base += ` WHERE ` + quoteFor(p.Driver, opts.FilterColumn)
-		if opts.FilterNull {
-			base += ` IS NULL`
-		} else {
-			placeholder := "?"
-			switch p.Driver {
-			case "postgres":
-				placeholder = "$1"
-			case "sqlserver":
-				placeholder = "@p1"
-			}
-			base += ` = ` + placeholder
-			args = append(args, opts.FilterValue)
-		}
-	}
-	var order []string
-	if opts.SortColumn != "" {
-		column := quoteFor(p.Driver, opts.SortColumn)
-		if opts.Descending {
-			column += " DESC"
-		}
-		order = append(order, column)
-	}
-	for _, column := range object.Columns {
-		if column.PrimaryKey && column.Name != opts.SortColumn {
-			order = append(order, quoteFor(p.Driver, column.Name))
-		}
-	}
-	if len(order) > 0 {
-		base += ` ORDER BY ` + strings.Join(order, ", ")
-	}
-	statement := base + ` LIMIT ` + fmt.Sprint(limit+1) + ` OFFSET ` + fmt.Sprint(offset)
-	switch p.Driver {
-	case "mysql":
-		statement = base + ` LIMIT ? OFFSET ?`
-		args = append(args, limit+1, offset)
-	case "sqlserver":
-		if len(order) == 0 {
-			base += ` ORDER BY (SELECT NULL)`
-		}
-		statement = base + fmt.Sprintf(` OFFSET @p%d ROWS FETCH NEXT @p%d ROWS ONLY`, len(args)+1, len(args)+2)
-		args = append(args, offset, limit+1)
-	}
-	result, err := bounded(ctx, conn, tx, statement, limit, args...)
-	if result.Truncated {
-		result.NextOffset = offset + len(result.Rows)
-	}
-	return result, finish(err)
 }

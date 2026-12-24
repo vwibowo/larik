@@ -167,11 +167,19 @@ func TestCommitWritesAndReloads(t *testing.T) {
 	}
 	r.LoadRows(false)
 	q.finish(0)
+	q.finish(1) // row count
+	if d.RowCount != 2 || !d.CountExact {
+		t.Fatalf("row count %d exact %v", d.RowCount, d.CountExact)
+	}
 	d.Edits.Set(2, database.Cell{Row: 0, Col: 1}, database.CellValue{Text: "changed"})
 	d.Edits.Delete(2, []int{1})
 	r.Commit()
-	q.finish(1) // commit
-	q.finish(2) // reload
+	q.finish(2) // commit
+	q.finish(3) // reload
+	q.finish(4) // recount
+	if d.RowCount != 1 {
+		t.Fatalf("recount after commit: %d", d.RowCount)
+	}
 	if d.Edits.Count() != 0 || d.Edits.Error != "" || len(d.Results[DataResult].Result.Rows) != 1 || d.Results[DataResult].Result.Rows[0][1] != "changed" {
 		t.Fatalf("after commit: edits=%d err=%q rows=%v", d.Edits.Count(), d.Edits.Error, d.Results[DataResult].Result.Rows)
 	}

@@ -1,9 +1,11 @@
 package database
 
 import (
+	"encoding/csv"
 	"fmt"
 	"maps"
 	"sort"
+	"strings"
 
 	database "larik/internal/desktop/plugins/database/data"
 )
@@ -313,4 +315,67 @@ func (e *Edits) Changes(object database.Table, r database.Result) ([]database.Ro
 		inserts = append(inserts, change)
 	}
 	return append(append(deletes, updates...), inserts...), nil
+}
+
+// ParseTSV reads tab-separated text, as spreadsheets and the grid's own
+// Copy write it, into rows of cells.
+func ParseTSV(text string) [][]string {
+	text = strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	if text == "" {
+		return nil
+	}
+	r := csv.NewReader(strings.NewReader(text))
+	r.Comma, r.LazyQuotes, r.FieldsPerRecord = '\t', true, -1
+	rows, err := r.ReadAll()
+	if err != nil {
+		// Not valid TSV quoting: split plainly.
+		rows = nil
+		for _, line := range strings.Split(text, "\n") {
+			rows = append(rows, strings.Split(line, "\t"))
+		}
+	}
+	return rows
+}
+
+// Paste stages a block of values from start, rightward and downward,
+// adding new rows past the last one. "NULL" pastes a NULL, as Copy writes
+// one. Cells that cannot be edited, or lie past the last column, are
+// skipped. The whole paste is one undo step.
+func (e *Edits) Paste(r database.Result, start database.Cell, block [][]string) (staged, skipped int) {
+	if len(block) == 0 || start.Row < 0 || start.Col < 0 {
+		return 0, 0
+	}
+	e.save()
+	loaded := len(r.Rows)
+	for i, line := range block {
+		row := start.Row + i
+		for row >= loaded+len(e.Added) {
+			e.Added = append(e.Added, map[int]database.CellValue{})
+		}
+		for j, text := range line {
+			col := start.Col + j
+			if col >= len(r.Columns) {
+				skipped++
+				continue
+			}
+			if ok, _ := CellEditable(r, e, row, col); !ok {
+				skipped++
+				continue
+			}
+			v := database.CellValue{Text: text}
+			if text == "NULL" {
+				v = database.CellValue{Null: true}
+			}
+			if row >= loaded {
+				e.Added[row-loaded][col] = v
+			} else {
+				if e.Cells == nil {
+					e.Cells = map[database.Cell]database.CellValue{}
+				}
+				e.Cells[database.Cell{Row: row, Col: col}] = v
+			}
+			staged++
+		}
+	}
+	return staged, skipped
 }

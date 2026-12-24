@@ -15,7 +15,7 @@ Larik 4 replaces the earlier Larik agent with larik-rook's and keeps Larik Deskt
 
 - `larik desktop` and `larik version` in the new agent; the `larik-desktop` skill built in.
 - Task Board roles can be played by larik.
-- The Database pane can change data. The SQL editor runs any statement, scripts run in one transaction, and destructive statements ask first. Table rows can be edited, added, and deleted in the grid and Details panel; changes are staged, shown as SQL on request, and committed together with a check that no one else changed the rows. Each connection has **Read-only connection** and **Agent access** switches; agents still only read. A running query can be cancelled, Settings › Database sets a query time limit, read-only query results load up to 500 rows, and the pane remembers recent queries, sort, and filter.
+- The Database pane can change data. The SQL editor runs any statement, scripts run in one transaction, and destructive statements ask first. Table rows can be edited, added, and deleted in the grid and Details panel; changes are staged, shown as SQL on request, and committed together with a check that no one else changed the rows. Each connection has **Read-only connection** and **Agent access** switches; agents still only read. A running query can be cancelled, Settings › Database sets a query time limit, read-only query results load up to 500 rows, and the pane remembers recent queries, sort, and filter. Table data can be filtered by several conditions (comparisons, contains, starts with, in list, NULL tests), shows a row count with a page jump, copies rows as `INSERT` or `UPDATE` statements, and takes pasted spreadsheet cells. Closing the window or quitting with uncommitted table changes asks first.
 
 ### Removed
 

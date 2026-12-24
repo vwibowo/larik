@@ -33,7 +33,8 @@ type Saved struct {
 	History    map[string][]string `json:"history,omitempty"`
 	SortColumn string              `json:"sort_column,omitempty"`
 	SortDesc   bool                `json:"sort_desc,omitempty"`
-	Filter     *savedFilter        `json:"filter,omitempty"`
+	Filter     *savedFilter        `json:"filter,omitempty"` // before filters
+	Filters    []database.Filter   `json:"filters,omitempty"`
 }
 
 type savedFilter struct {
@@ -53,9 +54,7 @@ func (d *State) Snapshot() *Saved {
 	if len(d.History) > 0 {
 		s.History = d.History
 	}
-	if d.Filter.FilterColumn != "" {
-		s.Filter = &savedFilter{Column: d.Filter.FilterColumn, Value: d.Filter.FilterValue, Null: d.Filter.FilterNull}
-	}
+	s.Filters = d.Filter.Filters
 	if d.SQL != nil && d.SQL.Buffer != nil {
 		s.SQL = d.SQL.Buffer.String()
 	}
@@ -104,8 +103,16 @@ func (d *State) Restore(saved *Saved) {
 		d.Sort = ui.SortOrder{Column: saved.SortColumn, Descending: saved.SortDesc}
 		d.LoadedSort = d.Sort
 	}
-	if f := saved.Filter; f != nil && f.Column != "" {
-		d.Filter = database.RowOptions{FilterColumn: f.Column, FilterValue: f.Value, FilterNull: f.Null}
-		d.FilterColumn, d.FilterValue, d.FilterNull = f.Column, f.Value, f.Null
+	filters := saved.Filters
+	if f := saved.Filter; f != nil && f.Column != "" && len(filters) == 0 {
+		op := database.OpEquals
+		if f.Null {
+			op = database.OpNull
+		}
+		filters = []database.Filter{{Column: f.Column, Op: op, Value: f.Value}}
+	}
+	if len(filters) > 0 {
+		d.Filter = database.RowOptions{Filters: filters}
+		d.FilterDrafts = append([]database.Filter(nil), filters...)
 	}
 }

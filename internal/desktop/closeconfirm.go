@@ -121,6 +121,10 @@ func unsavedDatabaseEdits(panes []*Pane) int {
 // changes, whatever the "Don't ask again" setting for programs says,
 // since the changes cannot be brought back.
 func (a *App) confirmDatabaseEdits(panes []*Pane, then func()) {
+	a.askDatabaseEdits(panes, "Discard", then, nil)
+}
+
+func (a *App) askDatabaseEdits(panes []*Pane, button string, then, cancel func()) {
 	n := unsavedDatabaseEdits(panes)
 	if n == 0 {
 		then()
@@ -131,13 +135,43 @@ func (a *App) confirmDatabaseEdits(panes []*Pane, then func()) {
 		detail = "1 change in the Database pane was not committed and will be lost."
 	}
 	a.confirming = true
-	askClose(a, closeQuestion{message: "Discard uncommitted database changes?", detail: detail, button: "Discard", noDontAsk: true}, func(ok, _ bool) {
+	askClose(a, closeQuestion{message: "Discard uncommitted database changes?", detail: detail, button: button, noDontAsk: true}, func(ok, _ bool) {
 		a.confirming = false
 		if ok {
 			then()
+		} else if cancel != nil {
+			cancel()
 		}
 		a.changed()
 	})
+}
+
+// allPanes returns every pane in the window's tabs.
+func (a *App) allPanes() []*Pane {
+	var out []*Pane
+	for _, t := range a.tabs {
+		out = append(out, t.panes()...)
+	}
+	return out
+}
+
+// guardDatabaseEdits reports whether quitting or closing the window may
+// go ahead. With staged Database edits it calls prevent, asks, and on
+// "Discard" runs proceed again with the question answered.
+func (a *App) guardDatabaseEdits(button string, prevent, proceed func()) bool {
+	if a.editsDiscardOK || a.confirming {
+		return true
+	}
+	panes := a.allPanes()
+	if unsavedDatabaseEdits(panes) == 0 {
+		return true
+	}
+	prevent()
+	a.askDatabaseEdits(panes, button, func() {
+		a.editsDiscardOK = true
+		proceed()
+	}, func() { a.quitConfirmed = false })
+	return false
 }
 
 // confirmPrograms asks before closing panes in which programs run. A
