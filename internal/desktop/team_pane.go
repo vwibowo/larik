@@ -277,7 +277,7 @@ func (a *App) taskBoard(k *colors, t *Tab, p *Pane, s *tasksplugin.State) {
 
 // toolButton is a borderless icon button with a tooltip; color tints its
 // icon, or leaves it muted. disabled, when given, tells when it is off.
-func toolButton(k *colors, glyph, tip string, color *style.Color, disabled func() bool, onClick func()) ui.Element {
+func toolButton(k *colors, name, tip string, color *style.Color, disabled func() bool, onClick func()) ui.Element {
 	off := func() bool { return disabled != nil && disabled() }
 	b := ui.Box().Style(style.Width(26), style.Height(26), style.Align(style.Center), style.Justify(style.Center), style.Radius(7), style.NoShrink(true),
 		style.Dynamic(func() style.Attr {
@@ -289,7 +289,7 @@ func toolButton(k *colors, glyph, tip string, color *style.Color, disabled func(
 	hovered := ui.NewSignal(false)
 	b.OnHover(hovered.Set)
 	b.Children(func() {
-		ui.Icon(icon(glyph)).Style(style.Width(15), style.Height(15), style.TextColor(func() style.Color {
+		glyph(name, 15, func() style.Color {
 			switch {
 			case color != nil:
 				return *color
@@ -297,7 +297,7 @@ func toolButton(k *colors, glyph, tip string, color *style.Color, disabled func(
 				return k.text
 			}
 			return k.iconMuted
-		}))
+		})
 	})
 	b.OnClick(func() {
 		if !off() {

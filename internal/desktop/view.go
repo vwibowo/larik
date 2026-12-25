@@ -365,12 +365,12 @@ func iconButton(k *colors, name, label string, size, iconSize float32) ui.Elemen
 	hovered := ui.NewSignal(false)
 	b.OnHover(hovered.Set)
 	b.Children(func() {
-		ui.Icon(icon(name)).Style(s.Width(iconSize), s.Height(iconSize), s.TextColor(func() s.Color {
+		glyph(name, iconSize, func() s.Color {
 			if hovered.Get() {
 				return k.text
 			}
 			return k.iconMuted
-		}))
+		})
 	})
 	return b
 }
