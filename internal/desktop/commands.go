@@ -333,6 +333,7 @@ func (a *App) menu() *mygo.Menu {
 		{Label: "Shell", Submenu: []*mygo.MenuItem{
 			a.newTabMenu,
 			item(&cmdOpenFolder),
+			{Role: mygo.RoleOpenRecent},
 			mygo.Separator(),
 			item(&cmdSplitRight),
 			item(&cmdSplitDown),

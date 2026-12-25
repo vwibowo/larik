@@ -91,6 +91,7 @@ func (a *App) toggleFilesEdit(p *Pane) {
 	}
 	if !f.Preview.Editing {
 		f.SetEditing(true)
+		noteRecentFile(f.Preview.Path)
 		a.changed()
 		return
 	}
@@ -156,6 +157,7 @@ func (a *App) saveFilesEdits(p *Pane, force bool, then, failed func()) {
 				}
 			default:
 				cur.SavedText(text, modTime, size)
+				noteRecentFile(path)
 				if code.Buffer.Version() == version {
 					code.Buffer.MarkSaved()
 				}

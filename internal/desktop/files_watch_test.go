@@ -61,3 +61,30 @@ func TestFilesTreeWatchHintsAtNewFile(t *testing.T) {
 		t.Fatalf("events %+v do not reach the folder", events)
 	}
 }
+
+func TestOpenFileFromSystemUsesFilesPaneOrNewTab(t *testing.T) {
+	sidebarTestPrefs(t)
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "docs"), 0o755)
+	file := filepath.Join(root, "docs", "notes.md")
+	os.WriteFile(file, []byte("# notes\n"), 0o644)
+	a := &App{}
+	a.newTab(t.TempDir())
+	a.openFileFromSystem(file)
+	if len(a.tabs) != 2 {
+		t.Fatalf("%d tabs, want a new Files tab", len(a.tabs))
+	}
+	p := a.tab().Focus
+	f := p.filesState()
+	if f == nil || f.Root != filepath.Dir(file) || f.Selected != file {
+		t.Fatalf("new Files tab: %+v", f)
+	}
+	// A second file in the same folder goes to that pane.
+	other := filepath.Join(root, "docs", "b.txt")
+	os.WriteFile(other, []byte("b\n"), 0o644)
+	a.active = 0
+	a.openFileFromSystem(other)
+	if len(a.tabs) != 2 || a.tab().Focus != p || f.Selected != other {
+		t.Fatalf("second file: %d tabs, selected %q", len(a.tabs), f.Selected)
+	}
+}

@@ -54,8 +54,20 @@ func Run() error {
 		}
 	})
 	mygo.App.SetMenu(a.menu())
+	// Open Recent, the Dock and the file manager hand files to Desktop,
+	// also the ones it was launched with, before its window opens.
+	mygo.App.OnOpenFile(func(path string) {
+		mygo.App.WhenReady(func() {
+			if a.win == nil {
+				a.open()
+			}
+			a.do(func() { a.openFileFromSystem(path) })
+		})
+	})
 	mygo.App.WhenReady(func() {
-		a.open()
+		if a.win == nil {
+			a.open()
+		}
 		a.startTray()
 		a.startPhone()
 		if firstLaunch && a.win != nil && runtime.GOOS == "linux" {
