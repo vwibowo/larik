@@ -2,6 +2,7 @@ package database
 
 import (
 	"fmt"
+	"larik/internal/desktop/locales"
 	"slices"
 	"sort"
 	"strings"
@@ -197,7 +198,7 @@ func Objects(theme *ui.Theme, d *State, onOpen func(database.Table), menu func(*
 				ui.Text(pane.Live(rev, func() string {
 					switch {
 					case d.SchemaLoad.Busy:
-						return "Loading database objects…"
+						return locales.DbObjectsLoading()
 					case strings.TrimSpace(d.Search) != "":
 						return "No objects match this search."
 					}

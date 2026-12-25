@@ -2,6 +2,7 @@ package database
 
 import (
 	"fmt"
+	"larik/internal/desktop/locales"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -492,11 +493,11 @@ func resultsStatus(theme *ui.Theme, d *State, opts ResultsOptions) {
 			st.busy = d.Loading() || d.SchemaLoad.Busy
 			st.quiet = st.busy || strings.HasPrefix(st.text, "Exported ") || strings.HasPrefix(st.text, "Copied ") || strings.HasPrefix(st.text, "Pasted ") || st.text == "Query cancelled"
 		} else {
-			label := fmt.Sprintf("%d rows · %s", len(r.Rows), Timing(v.Elapsed))
+			label := locales.DbResultRows(len(r.Rows)) + " · " + Timing(v.Elapsed)
 			if data && len(r.Rows) > 0 {
-				label = fmt.Sprintf("Rows %d–%d", v.Offset+1, v.Offset+len(r.Rows))
+				label = locales.DbResultRange(v.Offset+1, v.Offset+len(r.Rows))
 				if d.CountKey != "" && d.RowCount >= 0 {
-					label += " of " + FormatCount(d.RowCount, d.CountExact)
+					label = locales.DbResultOf(label, FormatCount(d.RowCount, d.CountExact))
 				}
 				label += " · " + Timing(v.Elapsed)
 			}
@@ -1182,23 +1183,11 @@ func pageCount(d *State) int {
 	return int((d.RowCount + int64(d.PageSize) - 1) / int64(d.PageSize))
 }
 
-// FormatCount writes a row count with thousands separators, or an estimate
-// rounded and marked with ~.
+// FormatCount writes a row count as the app's language writes numbers, or
+// an estimate shortened and marked with ~.
 func FormatCount(n int64, exact bool) string {
 	if !exact {
-		switch {
-		case n >= 1_000_000_000:
-			return fmt.Sprintf("~%.1fB", float64(n)/1e9)
-		case n >= 1_000_000:
-			return fmt.Sprintf("~%.1fM", float64(n)/1e6)
-		case n >= 1_000:
-			return fmt.Sprintf("~%dK", (n+500)/1000)
-		}
-		return fmt.Sprintf("~%d", n)
+		return "~" + locales.Compact(n)
 	}
-	s := fmt.Sprint(n)
-	for i := len(s) - 3; i > 0 && s[i-1] != '-'; i -= 3 {
-		s = s[:i] + "," + s[i:]
-	}
-	return s
+	return locales.Number(n)
 }

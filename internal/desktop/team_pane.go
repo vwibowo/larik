@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"larik/internal/desktop/locales"
 	"maps"
 	"os"
 	"path/filepath"
@@ -614,11 +615,11 @@ func (a *App) taskMeta(k *colors, t team.Task) {
 func runningFor(d time.Duration) string {
 	switch {
 	case d < time.Minute:
-		return "just started"
+		return locales.TaskJustStarted()
 	case d < time.Hour:
-		return fmt.Sprintf("for %dm", int(d.Minutes()))
+		return locales.TaskRunningMinutes(int(d.Minutes()))
 	}
-	return fmt.Sprintf("for %dh %dm", int(d.Hours()), int(d.Minutes())%60)
+	return locales.TaskRunningHours(int(d.Hours()), int(d.Minutes())%60)
 }
 
 func (a *App) taskActions(k *colors, p *Pane, task team.Task) {
@@ -786,7 +787,7 @@ func (a *App) taskEditor(k *colors, s *tasksplugin.State, task team.Task) {
 					ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(5), style.Wrap(true)).Children(func() {
 						if s.EditRolesLoading {
 							pane.Spinner(12)
-							ui.Text("Loading roles…").Style(style.FontSize(11.5), style.TextColor(k.textMuted))
+							ui.Text(locales.TaskRolesLoading).Style(style.FontSize(11.5), style.TextColor(k.textMuted))
 						}
 						for _, h := range s.EditRoles {
 							on := s.EditRole == h

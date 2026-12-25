@@ -3,6 +3,7 @@ package desktop
 import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"larik/internal/desktop/locales"
 
 	"slices"
 	"time"
@@ -150,11 +151,11 @@ func (a *App) toastClosed(item *closedItem) {
 	if c == nil {
 		return
 	}
-	what := "Pane closed"
+	what := locales.UndoClosePane()
 	if item.tab != nil {
-		what = "Tab closed"
+		what = locales.UndoCloseTab()
 	}
-	c.AddToast(ui.Toast{ID: undoCloseToast, Title: what, Action: "Undo", OnAction: func() {
+	c.AddToast(ui.Toast{ID: undoCloseToast, Title: what, Action: locales.UndoCloseAction(), OnAction: func() {
 		a.reopenItem(item)
 		a.changed()
 	}})

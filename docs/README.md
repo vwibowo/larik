@@ -7,7 +7,7 @@ One binary, `larik`, holds two programs that share almost no code:
 - **The agent** (`larik`, `larik -p`, `larik config` …): a Go port of [microsoft/FreeHand](https://github.com/microsoft/FreeHand).
   One `bash` tool, a ~100-word runtime prompt, a transcript the model may edit, and a meter after every turn.
 - **Larik Desktop** (`larik desktop …`): a window of tiled terminal, browser, Files and Database panes, built with
-  [MyGo](../third_party/mygo) on a session server modeled on Superlogical's Rex.
+  [MyGo](https://mygo.run/docs) 1.0 on a session server modeled on Superlogical's Rex.
 
 They talk only through terminal protocols and the `larik desktop control` CLI: the agent reports its state with
 OSC 7501 and how to resume it with OSC 7577, and it drives Desktop's panes through `larik desktop control`, which its
@@ -48,10 +48,25 @@ internal/desktop       the app: tabs, panes, sidebar, settings, Task Board, cont
 internal/desktop/rex   the session server: ptys, OSC 7501/7577 records, remote machines
 internal/desktop/team  Workspaces: roles, agents, task dispatch
 internal/desktop/skill the larik-desktop skill text
+internal/desktop/locales the catalog of Desktop's messages (en.json) and its generated functions
 internal/desktop/plugins, pane, integration
 internal/status        OSC 7501 states Desktop reads
 web/mobile             the phone UI
 ```
+
+## Desktop's messages
+
+Desktop's user-facing text is moving into `internal/desktop/locales/en.json`, an ARB catalog of ICU messages
+(plurals, numbers) that `go tool mygo generate` turns into typed functions in `catalog_gen.go`. Add a message there,
+with a description for translators, rather than a literal in the view; pass the function itself where an element
+takes one (`ui.Text(locales.FilesEditing)`), so the text follows a change of language. `go build` does not regenerate
+the functions: run `go tool mygo generate` after editing the catalog and commit both files. CI runs
+`go tool mygo i18n check -generated`, and `TestGeneratedCatalogIsCurrent` fails when a key has no function. Format
+numbers with `locales.Number` and `locales.Compact`.
+
+Desktop ships English only. To check layouts for longer or right-to-left text, run it with a pseudo-locale:
+`MYGO_LOCALE=en-XA larik desktop` accents and lengthens every catalog message (text that stays plain is not in the
+catalog yet), and `MYGO_LOCALE=ar-XB` lays the window out right to left.
 
 ## Docs
 

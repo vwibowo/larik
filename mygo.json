@@ -1,0 +1,4 @@
+{
+  "main": "./cmd/larik",
+  "i18n": { "dir": "internal/desktop/locales", "source": "en" }
+}

@@ -1,0 +1,69 @@
+{
+  "@@locale": "en",
+
+  "undoClosePane": "Pane closed",
+  "@undoClosePane": { "description": "Toast after the user closes a pane that Undo Close can bring back." },
+  "undoCloseTab": "Tab closed",
+  "@undoCloseTab": { "description": "Toast after the user closes a tab that Undo Close can bring back." },
+  "undoCloseAction": "Undo",
+  "@undoCloseAction": { "description": "The button of the Undo Close toast, which brings back what was closed." },
+
+  "loading": "Loading",
+  "@loading": { "description": "Accessible name of a spinning loading indicator." },
+
+  "taskRolesLoading": "Loading roles…",
+  "@taskRolesLoading": { "description": "Task editor, while the roles of the task's folder load." },
+  "taskJustStarted": "just started",
+  "@taskJustStarted": { "description": "How long a running task has run, under a minute." },
+  "taskRunningMinutes": "for {minutes}m",
+  "@taskRunningMinutes": {
+    "description": "How long a running task has run, under an hour.",
+    "placeholders": { "minutes": { "type": "int", "example": "12" } }
+  },
+  "taskRunningHours": "for {hours}h {minutes}m",
+  "@taskRunningHours": {
+    "description": "How long a running task has run, an hour or more.",
+    "placeholders": { "hours": { "type": "int", "example": "1" }, "minutes": { "type": "int", "example": "5" } }
+  },
+
+  "filesPreviewLoading": "Loading preview…",
+  "@filesPreviewLoading": { "description": "Files pane, while a file's preview loads." },
+  "filesProjectRoot": "Project root",
+  "@filesProjectRoot": { "description": "Files pane, the folder of a file at the top of the pane's folder." },
+  "filesChangedOnDisk": "Changed on disk",
+  "@filesChangedOnDisk": { "description": "Files pane, after the file's name: another program changed it while it has unsaved edits." },
+  "filesDeletedOnDisk": "Deleted on disk",
+  "@filesDeletedOnDisk": { "description": "Files pane, after the file's name: another program deleted it while it has unsaved edits." },
+  "filesSaving": "Saving…",
+  "@filesSaving": { "description": "Files pane, after the file's name, while it saves." },
+  "filesEditing": "Editing",
+  "@filesEditing": { "description": "Files pane, after the file's name, in edit mode." },
+  "filesUnsaved": "Unsaved changes",
+  "@filesUnsaved": { "description": "Files pane, the dot beside a file's name with unsaved edits." },
+  "filesShowChanges": "Show changes",
+  "@filesShowChanges": { "description": "Files pane button: show the unsaved edits as a diff." },
+  "filesHideChanges": "Hide changes",
+  "@filesHideChanges": { "description": "Files pane button: go back from the diff of the edits to the editor." },
+  "filesChanges": "Changes",
+  "@filesChanges": { "description": "Accessible name of the diff of a file's unsaved edits." },
+  "filesDiscard": "Discard changes",
+  "@filesDiscard": { "description": "Files pane button: put the file back to its saved text." },
+
+  "dbObjectsLoading": "Loading database objects…",
+  "@dbObjectsLoading": { "description": "Database pane, while the tables, views and functions load." },
+  "dbResultRows": "{count, plural, one {# row} other {# rows}}",
+  "@dbResultRows": {
+    "description": "Database results status: how many rows a query returned.",
+    "placeholders": { "count": { "type": "int", "example": "42" } }
+  },
+  "dbResultRange": "Rows {first, number}–{last, number}",
+  "@dbResultRange": {
+    "description": "Database results status: the rows of a table shown on this page.",
+    "placeholders": { "first": { "type": "int", "example": "1" }, "last": { "type": "int", "example": "100" } }
+  },
+  "dbResultOf": "{shown} of {total}",
+  "@dbResultOf": {
+    "description": "Database results status: the rows shown, then the table's row count, written already.",
+    "placeholders": { "shown": { "type": "String", "example": "Rows 1–100" }, "total": { "type": "String", "example": "~12K" } }
+  }
+}

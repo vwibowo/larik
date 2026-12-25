@@ -2,6 +2,7 @@ package files
 
 import (
 	"fmt"
+	"larik/internal/desktop/locales"
 	"path/filepath"
 	"runtime"
 
@@ -86,7 +87,7 @@ func (f *State) previewMeta() string {
 	}
 	parent, _ := filepath.Rel(f.Root, filepath.Dir(f.Selected))
 	if parent == "." {
-		parent = "Project root"
+		parent = locales.FilesProjectRoot()
 	}
 	meta := parent
 	if f.Preview.Path != "" && !f.Preview.Loading {
@@ -94,15 +95,15 @@ func (f *State) previewMeta() string {
 	}
 	switch f.Preview.Disk {
 	case DiskChanged:
-		meta += " · Changed on disk"
+		meta += " · " + locales.FilesChangedOnDisk()
 	case DiskDeleted:
-		meta += " · Deleted on disk"
+		meta += " · " + locales.FilesDeletedOnDisk()
 	}
 	switch {
 	case f.Preview.Saving:
-		meta += " · Saving…"
+		meta += " · " + locales.FilesSaving()
 	case f.Preview.Editing:
-		meta += " · Editing"
+		meta += " · " + locales.FilesEditing()
 	}
 	return meta
 }
@@ -127,7 +128,7 @@ func PreviewView(theme *ui.Theme, v PreviewViewOptions) {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 					ui.Text(name).Style(s.FontSize(13), s.FontWeight(s.Bold), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Tooltip(selected)
 					ui.Show(pane.Bool(rev, f.Dirty), func() {
-						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(theme.Text.Alpha(0.7))).Label("Unsaved changes").Tooltip("Unsaved changes")
+						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(theme.Text.Alpha(0.7))).Label(locales.FilesUnsaved).Tooltip(locales.FilesUnsaved)
 					})
 				})
 				ui.Show(pane.Bool(rev, func() bool { return f.Selected != "" }), func() {
@@ -146,14 +147,14 @@ func PreviewView(theme *ui.Theme, v PreviewViewOptions) {
 					return
 				}
 				if t.dirty && v.ChangesIcon != nil {
-					tip := "Show changes"
+					tip := locales.FilesShowChanges()
 					if t.changes {
-						tip = "Hide changes"
+						tip = locales.FilesHideChanges()
 					}
 					v.IconButton("file-changes", v.ChangesIcon, tip, t.changes, func() { f.Preview.ShowChanges = !f.Preview.ShowChanges; rev.Bump() })
 				}
 				if t.dirty && v.Discard != nil {
-					v.IconButton("discard-file", v.DiscardIcon, "Discard changes", false, v.Discard)
+					v.IconButton("discard-file", v.DiscardIcon, locales.FilesDiscard(), false, v.Discard)
 				}
 				if t.dirty && v.Save != nil {
 					v.IconButton("save-file", v.SaveIcon, "Save ("+ShortcutLabel("S")+")", false, v.Save)
@@ -213,14 +214,14 @@ func PreviewView(theme *ui.Theme, v PreviewViewOptions) {
 					ui.Show(pane.Bool(rev, func() bool { return p.Loading }), func() {
 						ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(6, 10), s.Radius(6), s.Background(theme.Background), s.Position(s.Absolute), s.Top(12), s.Left(12)).Children(func() {
 							pane.Spinner(12)
-							ui.Text("Loading preview…").Style(s.FontSize(12))
+							ui.Text(locales.FilesPreviewLoading).Style(s.FontSize(12))
 						})
 					})
 				})
 			case "loading":
 				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Margin(s.AutoMargin)).Children(func() {
 					pane.Spinner(14)
-					ui.Text("Loading preview…").Style(s.FontSize(12), muted)
+					ui.Text(locales.FilesPreviewLoading).Style(s.FontSize(12), muted)
 				})
 			case "markdown":
 				p.editorFocused = false
@@ -331,5 +332,5 @@ func changesView(theme *ui.Theme, f *State, opacity float32) {
 	}
 	p.Diff.Theme, p.Diff.Wrap = codeTheme, f.Wrap
 	p.Diff.Refresh()
-	editor.DiffView(p.Diff).Key("file-changes-view").Label("Changes").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+	editor.DiffView(p.Diff).Key("file-changes-view").Label(locales.FilesChanges).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
 }
