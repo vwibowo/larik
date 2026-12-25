@@ -187,6 +187,9 @@ selection (fixed, with a test).
 | 7 | Adopted: loading, sfsymbols (pane header and Task Board buttons on macOS, SVG fallback), automation behind `-tags e2e`. Skipped as planned: updater, glass, watch, sqlite and the page-only plugins. |
 | 8 | Docs (README, `docs/desktop.md`, `docs/README.md`), notices (now also packages' own NOTICE files), graphify. |
 
+Later the same day Larik moved to beta.16, which needed no code changes; its tests, `mygo vet` and a
+run of an isolated instance passed.
+
 Follow-ups: move the remaining user-facing strings into the catalog; MyGo logs one DynamicOn in the
 Files pane re-made on an identity-equal key, worth tracing; re-check the API on each later beta.
 
