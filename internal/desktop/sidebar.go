@@ -287,7 +287,7 @@ func (a *App) sidebarList(k *colors, feed sidebarFeed, now time.Time, targets ma
 				}
 				paneID := fmt.Sprintf("pane:%d", p.ID)
 				targets[paneID] = sidebarTarget{tab: t, pane: p}
-				item := ui.SidebarItem(paneID, nil, paneName).Style(s.Height(30), s.MinWidth(0), s.Overflow(s.ClipX), s.PaddingStart(68), s.TextColor(k.text)).Level(3).
+				item := ui.SidebarItem(paneID, nil, paneName).Style(s.Height(30), s.Radius(15), s.MinWidth(0), s.Overflow(s.ClipX), s.PaddingStart(68), s.TextColor(k.text)).Level(3).
 					Tooltip(strings.TrimSpace(paneName + "  " + paneDetail))
 				if active && t.Focus == p {
 					// The focused pane is a pill of glass, as the active tab
