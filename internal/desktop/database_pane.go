@@ -200,9 +200,7 @@ func (a *App) databaseSaveProfile(p *Pane) {
 				continue
 			}
 			d.Profile = name
-			for i := range d.Results {
-				d.Results[i] = databasepane.ResultView{SelectedRow: -1}
-			}
+			d.ResetResults()
 			a.databaseLoadSchema(other)
 		}
 	}

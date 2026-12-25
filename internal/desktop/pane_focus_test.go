@@ -188,3 +188,26 @@ func TestDatabaseSwitchingConnectionsKeepsDrawing(t *testing.T) {
 		t.Fatalf("after switching: profile %q selection %v", d.Profile, d.CurrentResult().Selection)
 	}
 }
+
+// TestDatabaseSavingAConnectionKeepsDrawing saves a new connection from the
+// form while the results show: the results are emptied for it, and the
+// next frames must still draw them.
+func TestDatabaseSavingAConnectionKeepsDrawing(t *testing.T) {
+	sidebarTestPrefs(t)
+	dir := t.TempDir()
+	d := databasepane.NewState()
+	defer d.Close()
+	p := &Pane{instance: d}
+	a, _ := focusTestApp(p)
+	a.dbStore = &databaseStore{path: filepath.Join(dir, "connections.json"), profiles: map[string]database.ConnectionConfig{}}
+	a.ensureDatabaseEditor(p)
+	tt := ui.NewTester(func() { a.databaseView(p, 1) }, 1100, 600)
+	tt.Frame()
+	d.Editing, d.DraftName, d.DraftDriver, d.DraftValue = true, "t", "sqlite", filepath.Join(dir, "t.db")
+	a.databaseSaveProfile(p)
+	tt.Frame()
+	tt.Frame()
+	if d.Profile != "t" || d.CurrentResult().Selection == nil {
+		t.Fatalf("after saving: profile %q status %q selection %v", d.Profile, d.Status, d.CurrentResult().Selection)
+	}
+}

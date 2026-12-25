@@ -303,6 +303,12 @@ func (d *State) ClearProfile() {
 	d.ConfirmSQL, d.ConfirmReason, d.Pending = "", "", nil
 	d.InspectorField = -1
 	d.ResetBrowse()
+	d.ResetResults()
+}
+
+// ResetResults empties the results for another connection, keeping the
+// signals their grids are bound to.
+func (d *State) ResetResults() {
 	for i := range d.Results {
 		d.Results[i].reset()
 	}
