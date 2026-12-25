@@ -226,7 +226,7 @@ func (a *App) taskKey(t team.Task) string {
 func (a *App) boardKey(b *board) string {
 	s := b.s
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "k=%v|open=%d|edit=%d|role=%s|roles=%v|loading=%v|remote=%v|roles=%s|", prefs.TaskBoardKanban, s.Open, s.EditID, s.EditRole, s.EditRoles, s.EditRolesLoading, a.isRemote(), roleList(b.cfg))
+	fmt.Fprintf(&sb, "k=%v|open=%d|edit=%d|remote=%v|roles=%s|", prefs.TaskBoardKanban, s.Open, s.EditID, a.isRemote(), roleList(b.cfg))
 	for state, folded := range s.Folded {
 		fmt.Fprintf(&sb, "%s=%v,", state, folded)
 	}
@@ -770,27 +770,38 @@ func (a *App) taskEditor(k *colors, s *tasksplugin.State, task team.Task) {
 				Placeholder("What the agent is told to do").Key("edit-text").Style(style.Grow(1), style.MinWidth(0), style.Height(120)).Label("Task instructions")
 		})
 		if neverStarted(task) {
+			// The roles come from the folder's team, looked up as the
+			// folder changes: they are made anew as they come.
+			type roleChoice struct {
+				roles, role, err string
+				loading          bool
+			}
+			choice := pane.Live(rev, func() roleChoice {
+				return roleChoice{strings.Join(s.EditRoles, " "), s.EditRole, s.EditRolesErr, s.EditRolesLoading}
+			})
 			row("Role", func() {
-				ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(5), style.Wrap(true)).Children(func() {
-					if s.EditRolesLoading {
-						ui.Text("Loading roles…").Style(style.FontSize(11.5), style.TextColor(k.textMuted))
-					}
-					for _, h := range s.EditRoles {
-						on := s.EditRole == h
-						look, col := style.Hover(style.Background(k.hover)), k.textMuted
-						if on {
-							look, col = style.Background(k.accent.Alpha(0.18)), k.accent
+				ui.DynamicOn(choice, func(roleChoice) {
+					ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(5), style.Wrap(true)).Children(func() {
+						if s.EditRolesLoading {
+							ui.Text("Loading roles…").Style(style.FontSize(11.5), style.TextColor(k.textMuted))
 						}
-						b := ui.Box().Key("edit-role-"+h).Style(style.Padding(2, 8), style.Radius(9), style.Cursor(style.CursorPointer), look).Role(ui.RoleButton).Label("Role @" + h).
-							Selected(on)
-						b.Children(func() {
-							ui.Text("@"+h).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(col), style.SingleLine(true))
-						})
-						b.OnClick(func() {
-							s.EditRole, s.EditErr = h, ""
-							a.bump()
-						})
-					}
+						for _, h := range s.EditRoles {
+							on := s.EditRole == h
+							look, col := style.Hover(style.Background(k.hover)), k.textMuted
+							if on {
+								look, col = style.Background(k.accent.Alpha(0.18)), k.accent
+							}
+							b := ui.Box().Key("edit-role-"+h).Style(style.Padding(2, 8), style.Radius(9), style.Cursor(style.CursorPointer), look).Role(ui.RoleButton).Label("Role @" + h).
+								Selected(on)
+							b.Children(func() {
+								ui.Text("@"+h).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(col), style.SingleLine(true))
+							})
+							b.OnClick(func() {
+								s.EditRole, s.EditErr = h, ""
+								a.bump()
+							})
+						}
+					})
 				})
 			})
 			row("Folder", func() {
@@ -802,11 +813,18 @@ func (a *App) taskEditor(k *colors, s *tasksplugin.State, task team.Task) {
 						a.bump()
 					}).Key("edit-dir").Style(style.Grow(1), style.MinWidth(0)).Label("Task folder")
 			})
-			if s.EditRolesErr != "" {
-				ui.Text(s.EditRolesErr).Style(style.FontSize(11.5), style.TextColor(k.attention))
-			} else if !s.EditRolesLoading && !slices.Contains(s.EditRoles, s.EditRole) {
-				ui.Text("Choose a role from this folder's team; @"+s.EditRole+" is not available here.").Style(style.FontSize(11.5), style.TextColor(k.attention))
-			}
+			roleNote := pane.Live(rev, func() string {
+				switch {
+				case s.EditRolesErr != "":
+					return s.EditRolesErr
+				case !s.EditRolesLoading && !slices.Contains(s.EditRoles, s.EditRole):
+					return "Choose a role from this folder's team; @" + s.EditRole + " is not available here."
+				}
+				return ""
+			})
+			ui.Show(func() bool { return roleNote() != "" }, func() {
+				ui.Text(roleNote).Style(style.FontSize(11.5), style.TextColor(k.attention))
+			})
 		} else {
 			row("Role", func() {
 				ui.Text("@"+task.Role).Style(style.FontSize(11.5), style.TextColor(k.textMuted))

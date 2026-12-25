@@ -73,11 +73,11 @@ func TestEditorRolesComeFromTaskFolderNotComposer(t *testing.T) {
 			a, tt, p, task, _ := projectEditor(t, kanban)
 			clickOrFail(t, tt, "Edit: change its title, instructions, role or folder")
 			for _, handle := range []string{"writer", "reviewer"} {
-				if _, ok := tt.Access("Role @" + handle); !ok {
+				if _, ok := tt.AccessNamed("Role @" + handle); !ok {
 					t.Fatalf("missing task-project role @%s", handle)
 				}
 			}
-			if _, ok := tt.Access("Role @planner"); ok {
+			if _, ok := tt.AccessNamed("Role @planner"); ok {
 				t.Fatal("composer role leaked into editor")
 			}
 			clickOrFail(t, tt, "Role @reviewer")
@@ -96,10 +96,10 @@ func TestEditorFolderChangeRefreshesRolesAndSavesTogether(t *testing.T) {
 			a, tt, p, task, root := projectEditor(t, kanban)
 			clickOrFail(t, tt, "Edit: change its title, instructions, role or folder")
 			enterEditorFolder(t, tt, "target") // Same relative base as Save.
-			if _, ok := tt.Access("Role @qa"); !ok {
+			if _, ok := tt.AccessNamed("Role @qa"); !ok {
 				t.Fatalf("target role unavailable: %v", tt.Texts())
 			}
-			if _, ok := tt.Access("Role @writer"); ok {
+			if _, ok := tt.AccessNamed("Role @writer"); ok {
 				t.Fatal("old project's role remained selectable")
 			}
 			if p.tasksState().EditRole != "writer" {

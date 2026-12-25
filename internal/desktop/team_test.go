@@ -350,10 +350,10 @@ func TestTaskBoardEditsAQueuedTask(t *testing.T) {
 		if s.EditID != task.ID || s.Open != task.ID || s.EditTitle != task.Title || s.EditRole != "planner" || s.EditDir != task.Dir {
 			t.Fatalf("kanban=%v: editor not filled: %+v", kanban, s)
 		}
-		if _, ok := tt.Access("Role @engineer"); !ok {
+		if _, ok := tt.AccessNamed("Role @engineer"); !ok {
 			t.Fatalf("kanban=%v: no role choice for a never-started task", kanban)
 		}
-		if _, ok := tt.Access("Task folder"); !ok {
+		if _, ok := tt.AccessNamed("Task folder"); !ok {
 			t.Fatalf("kanban=%v: no folder field for a never-started task", kanban)
 		}
 		s.EditTitle = "Fix the typo"
@@ -436,7 +436,7 @@ func TestTaskBoardEditOfATaskThatStarted(t *testing.T) {
 	if !tt.HasText("No longer queued: it is running now, so it can't be edited.") {
 		t.Fatalf("editor does not say the task left the queue: %q", tt.Texts())
 	}
-	if _, ok := tt.Access("Edit: change its title, instructions, role or folder"); ok {
+	if _, ok := tt.AccessNamed("Edit: change its title, instructions, role or folder"); ok {
 		t.Fatal("a running task offers Edit")
 	}
 	clickOrFail(t, tt, "Save the task")
@@ -470,10 +470,10 @@ func TestTaskBoardEditLocksRoleAndFolderOfAStartedTask(t *testing.T) {
 	}
 	tt := boardTester(a, tab, p)
 	clickOrFail(t, tt, "Edit: change its title, instructions, role or folder")
-	if _, ok := tt.Access("Role @engineer"); ok {
+	if _, ok := tt.AccessNamed("Role @engineer"); ok {
 		t.Fatal("role choice shown for a started task")
 	}
-	if _, ok := tt.Access("Task folder"); ok {
+	if _, ok := tt.AccessNamed("Task folder"); ok {
 		t.Fatal("folder field shown for a started task")
 	}
 	if !tt.HasText("Role and folder are locked: the task already has a branch or a run.") {

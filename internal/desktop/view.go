@@ -26,8 +26,37 @@ func (a *App) revision() *pane.Rev {
 	if a.rev == nil {
 		a.rev = pane.NewRev()
 	}
+	if a.postTo == nil {
+		// The first view made of the App runs what goroutines post, as
+		// the main window does.
+		if c := runningContext(); c != nil {
+			a.runPostedIn(c)
+		}
+	}
 	return a.rev
 }
+
+// runPostedIn has the window of c run what goroutines post.
+func (a *App) runPostedIn(c *ui.Context) {
+	a.postMu.Lock()
+	a.postTo = c
+	a.postMu.Unlock()
+	if frameBumps {
+		// Made outside the view, the loop lasts as long as the window.
+		c.Post(func() {
+			ui.OnFrame(func(ui.Frame) bool {
+				a.runPosted()
+				a.revision().Bump()
+				return true
+			})
+		})
+	}
+}
+
+// frameBumps bumps the revision in every frame, for tests that change
+// Desktop's state directly, as the app's handlers and watchers would
+// with a bump.
+var frameBumps bool
 
 // bump has the window show the state as it is now, once the event being
 // handled is done: it is safe to call anywhere on the main thread, as
@@ -37,15 +66,34 @@ func (a *App) bump() {
 		return
 	}
 	a.bumpDue = true
-	run := func() {
+	a.postNext(func() {
 		a.bumpDue = false
 		a.revision().Bump()
-	}
-	if a.ctx != nil {
-		a.ctx.Post(run)
+	})
+}
+
+// postNext runs fn on the window's thread after what runs now: in the
+// window whose handler, effect or view runs, else the main window, else
+// with the changes posted for the next view.
+func (a *App) postNext(fn func()) {
+	if c := runningContext(); c != nil {
+		c.Post(fn)
+	} else if a.ctx != nil {
+		a.ctx.Post(fn)
 	} else {
-		a.post(run)
+		a.post(fn)
 	}
+}
+
+// runningContext is the context of the window whose code runs now, or nil
+// outside any window.
+func runningContext() (c *ui.Context) {
+	defer func() {
+		if recover() != nil {
+			c = nil
+		}
+	}()
+	return ui.Current()
 }
 
 // windowLook is what the window's elements are made for: the theme and its
@@ -58,6 +106,8 @@ type windowLook struct {
 func (a *App) view() {
 	c := ui.Current()
 	a.ctx = c
+	a.runPostedIn(c)
+	a.bumpDue = false
 	rev := a.revision()
 	// Every key and press the window takes may change Desktop's plain
 	// state: what reads it follows once the event is handled.
@@ -154,6 +204,7 @@ func (a *App) view() {
 // then a short grip at its middle. Dragging it, or the arrows once it has
 // the focus, resizes the sidebar; a double click puts back the default.
 func (a *App) sidebarSplit(k *colors) {
+	c := ui.Current()
 	rev := a.revision()
 	width := func() float32 {
 		rev.Track()
@@ -166,7 +217,7 @@ func (a *App) sidebarSplit(k *colors) {
 			return
 		}
 		prefs.SidebarWidth = w
-		a.sidebarWidthDue = time.Now().Add(350 * time.Millisecond)
+		a.sidebarWidthDue = c.Now().Add(350 * time.Millisecond)
 		rev.Bump()
 	}
 	ui.Box().Key("sidebar-slot").Style(s.Width(width), s.NoShrink(true), s.MinHeight(0)).Children(func() {
@@ -456,7 +507,7 @@ func cardFace(k *colors, border s.Color) (attrs s.Attr, opacity float32) {
 	switch {
 	case k.themed:
 		// A theme's cards are its own opaque face, light or dark.
-	case c.Vibrancy().Peek():
+	case c.Vibrancy().Get():
 		fill = s.Transparent
 	case !c.Theme().Dark:
 		fill, opacity = s.Hex("#ffffff"), 1

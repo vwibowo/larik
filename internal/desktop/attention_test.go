@@ -69,7 +69,7 @@ func TestBlockedPaneOutOfSightNeedsYou(t *testing.T) {
 	if _, detail := back.label(); detail != "needs your permission to use bash" {
 		t.Errorf("detail = %q", detail)
 	}
-	if a.statusOf(nil, back) != statusBlocked {
+	if a.statusOf(back) != statusBlocked {
 		t.Error("statusOf should say blocked")
 	}
 	if len(*notes) != 0 {

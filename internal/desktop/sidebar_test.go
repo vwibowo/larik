@@ -125,7 +125,7 @@ func TestSidebarCardUnderFullWidthTitleBar(t *testing.T) {
 	tt.SetVibrancy(false)
 	midX, midY := int(divider.X+divider.W/2), int(divider.Y+divider.H/2)
 	before := tt.Image().RGBAAt(midX, midY)
-	tt.Move(float32(midX), float32(midY))
+	tt.MoveTo(ui.Point{X: float32(midX), Y: float32(midY)})
 	tt.Frame()
 	if got := tt.Image().RGBAAt(midX, midY); got == before {
 		t.Fatal("hovered divider shows no grip")
@@ -187,11 +187,11 @@ func TestSidebarTogglePersistsAndAutoHides(t *testing.T) {
 	if !sidebarOn() || prefs.SidebarHidden {
 		t.Fatal("sidebar toggle did not show it")
 	}
-	tt.SetSize(760, 600)
+	tt.Resize(760, 600)
 	if sidebarOn() || prefs.SidebarHidden || !tt.HasText("Widen window to show Sidebar") {
 		t.Fatal("narrow window did not temporarily hide sidebar")
 	}
-	tt.SetSize(1000, 600)
+	tt.Resize(1000, 600)
 	if !sidebarOn() || prefs.SidebarHidden {
 		t.Fatal("sidebar did not return when the window widened")
 	}
@@ -227,12 +227,12 @@ func TestSidebarSelectsTabAndPane(t *testing.T) {
 	if browser.browserState().Address != "example.com" {
 		t.Fatalf("pane row did not hand off keyboard focus: %q", browser.browserState().Address)
 	}
-	tt.ClickAt(100, 500)
+	tt.ClickAt(ui.Point{X: 100, Y: 500})
 	tt.Key(0, ui.KeyUp)
 	if secondTab.Focus != other {
 		t.Fatal("sidebar keyboard navigation did not select the previous pane")
 	}
-	tt.ClickAt(100, 500)
+	tt.ClickAt(ui.Point{X: 100, Y: 500})
 	tt.Key(0, ui.KeyB)
 	if secondTab.Focus != browser {
 		t.Fatal("sidebar type selection did not select the Browser pane")
@@ -323,7 +323,7 @@ func TestSidebarSearchFiltersAndRestoresCollapsedTabs(t *testing.T) {
 	if err := tt.Click("Search tabs and panes"); err != nil {
 		t.Fatal(err)
 	}
-	tt.TypeKey(0, ui.KeyB, "b")
+	tt.Type("b")
 	if a.sidebarSearch != "b" || !first.empty {
 		t.Fatalf("new-pane shortcut intercepted search input: query=%q empty=%v", a.sidebarSearch, first.empty)
 	}
@@ -372,14 +372,14 @@ func TestSidebarResizePersists(t *testing.T) {
 		t.Fatalf("default width = %v", prefs.SidebarWidth)
 	}
 	// The divider is the gap right of the sidebar card.
-	tt.Press(gap+defaultSidebarWidth+gap/2, 280)
-	tt.Move(gap+270+gap/2, 280)
-	tt.Release(gap+270+gap/2, 280)
+	tt.Press(ui.Point{X: gap + defaultSidebarWidth + gap/2, Y: 280}, 0)
+	tt.MoveTo(ui.Point{X: gap + 270 + gap/2, Y: 280})
+	tt.Release(ui.Point{X: gap + 270 + gap/2, Y: 280})
 	if prefs.SidebarWidth < 250 || prefs.SidebarWidth > 290 {
 		t.Fatalf("dragged width = %v", prefs.SidebarWidth)
 	}
 	previous := prefs.SidebarWidth
-	tt.ClickAt(gap+previous+gap/2, 280)
+	tt.ClickAt(ui.Point{X: gap + previous + gap/2, Y: 280})
 	tt.Key(0, ui.KeyRight)
 	if prefs.SidebarWidth <= previous {
 		t.Fatalf("keyboard resize did not move divider: before %v, after %v", previous, prefs.SidebarWidth)
@@ -393,7 +393,7 @@ func TestSidebarResizePersists(t *testing.T) {
 	if err != nil || decoded.SidebarWidth != prefs.SidebarWidth {
 		t.Fatalf("width was not saved: got %v, err %v", decoded.SidebarWidth, err)
 	}
-	tt.SetSize(800, 600)
+	tt.Resize(800, 600)
 	if got := sidebarWidthLimit(800); got != 280 || prefs.SidebarWidth != decoded.SidebarWidth {
 		t.Fatalf("narrow window changed saved width: limit %v, saved %v", got, prefs.SidebarWidth)
 	}
@@ -403,7 +403,7 @@ func TestSidebarResizePersists(t *testing.T) {
 	if !ok || divider.X < gap+278 || divider.X > gap+282 || prefs.SidebarWidth != sidebarMaxWidth {
 		t.Fatalf("narrow window should only constrain displayed width: divider %v, saved %v", divider.X, prefs.SidebarWidth)
 	}
-	tt.SetSize(1100, 600)
+	tt.Resize(1100, 600)
 	divider, ok = tt.Find("Divider")
 	if !ok || divider.X < gap+318 || divider.X > gap+322 {
 		t.Fatalf("saved width did not return when widened: divider %v", divider.X)

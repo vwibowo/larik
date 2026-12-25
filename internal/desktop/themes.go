@@ -514,7 +514,10 @@ func (t *desktopTheme) built(dark bool) *themeBuilt {
 func applyDesktopTheme() {
 	c := ui.Current()
 	if t := activeTheme(); !t.isLarik() {
-		c.SetTheme(t.built(c.Theme().Dark).ui)
+		// The window follows the appearance in the theme's two kinds.
+		c.SetThemes(t.built(false).ui, t.built(true).ui)
+	} else {
+		c.SetThemes(nil, nil)
 	}
 }
 

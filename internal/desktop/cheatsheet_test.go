@@ -34,7 +34,7 @@ func TestCheatSheet(t *testing.T) {
 	if !tt.Focused("Filter shortcuts") {
 		t.Fatal("the filter does not have the focus")
 	}
-	tt.TypeKey(0, ui.KeyT, "t")
+	tt.Type("t")
 	tt.Type("ab")
 	if a.cheatQuery != "tab" || !a.tab().Focus.empty {
 		t.Fatalf("typing in the filter: query %q, pane started %v", a.cheatQuery, !a.tab().Focus.empty)

@@ -199,6 +199,9 @@ func (a *App) open() {
 		}
 		// A bump waiting on the window's context would wait for ever.
 		a.win, a.ctx, a.bumpDue = nil, nil, false
+		a.postMu.Lock()
+		a.postTo = nil
+		a.postMu.Unlock()
 		if !trayOn() || a.tray == nil {
 			a.closeHosts()
 			return

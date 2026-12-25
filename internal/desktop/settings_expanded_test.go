@@ -53,7 +53,7 @@ func TestSettingsNavigationAndLayout(t *testing.T) {
 		f.Close()
 	}
 	tt.SetDark(true)
-	tt.SetSize(760, 560)
+	tt.Resize(760, 560)
 	if !tt.HasText("Default search engine") {
 		t.Fatal("narrow dark Browser settings disappeared")
 	}

@@ -452,6 +452,7 @@ func permissionNames(ps []mygo.Permission) []string {
 
 func (a *App) browserView(k *colors, t *Tab, p *Pane) {
 	browserplugin.View(browserplugin.ViewOptions{
+		Rev:         a.revision(),
 		State:       p.browserState(),
 		Colors:      browserplugin.ViewColors{Hover: k.hover, Attention: k.attention, TextFaint: k.textFaint, TextMuted: k.textMuted, Text: k.text, TabActive: k.tabActive},
 		ShouldFocus: func() bool { return a.focusReq == p && a.tab() == t },

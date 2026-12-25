@@ -239,6 +239,9 @@ type App struct {
 	// view without a window, as in tests.
 	postMu sync.Mutex
 	posted []func()
+	// postTo is the window that runs what is posted, as a view of the
+	// App's made last: the main window's, or a test's.
+	postTo *ui.Context
 	// ctx is the main window's context while its view lives, rev the
 	// revision its bindings follow, and bumpDue tells that a bump is
 	// posted.
@@ -266,21 +269,23 @@ func (a *App) bumped(fn func()) func() {
 func (a *App) post(fn func()) {
 	a.postMu.Lock()
 	a.posted = append(a.posted, fn)
+	c := a.postTo
 	a.postMu.Unlock()
+	if c != nil {
+		c.Post(func() {
+			a.runPosted()
+			a.revision().Bump()
+		})
+	}
 }
 
 // later changes the tree of tabs and panes once the frame building now
 // is built, as closing what it is building would pull it from under it.
 func (a *App) later(fn func()) {
-	run := func() {
+	a.postNext(func() {
 		fn()
 		a.revision().Bump()
-	}
-	if a.ctx != nil {
-		a.ctx.Post(run)
-	} else {
-		a.post(run)
-	}
+	})
 }
 
 // runPosted makes the changes posted since the last frame.

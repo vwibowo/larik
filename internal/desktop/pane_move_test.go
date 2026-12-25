@@ -223,10 +223,10 @@ func TestDragPaneHandleMovesOnDrop(t *testing.T) {
 			bounds := target.bounds
 			fromX, fromY := handle.X+handle.W/2, handle.Y+handle.H/2
 			toX, toY := bounds.X+bounds.W/2, bounds.Y+bounds.H/2
-			tt.Press(fromX, fromY)
-			tt.Move(fromX+12, fromY+10)
-			tt.Move(toX, toY)
-			tt.Release(toX, toY)
+			tt.Press(ui.Point{X: fromX, Y: fromY}, 0)
+			tt.MoveTo(ui.Point{X: fromX + 12, Y: fromY + 10})
+			tt.MoveTo(ui.Point{X: toX, Y: toY})
+			tt.Release(ui.Point{X: toX, Y: toY})
 			tt.Frame()
 			if got := a.tab().panes(); got[0] != ps[1] || got[1] != ps[0] {
 				t.Fatalf("drag did not swap panes over %s", kind)

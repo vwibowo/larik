@@ -75,15 +75,23 @@ func When(r *Rev, cond func() bool, on s.Attr) s.Attr {
 // ui.Switch): the signal follows the field as the revision changes, and an
 // edit writes the field with set and bumps the revision. Call it while a
 // view is made; it goes with the component.
+//
+// The edit is written as the widget sets the signal, before the widget's
+// OnChange runs, so that a handler saving the field saves the new value:
+// a Watch would run only once the event's batch is done. Signal.Set asks
+// equal of the old and the new value as it is set.
 func Field[T comparable](r *Rev, get func() T, set func(T)) *ui.Signal[T] {
-	sig := ui.NewSignal(get())
-	ui.Watch(Live(r, get), func(v, _ T) { sig.Set(v) })
-	ui.Watch(sig.Get, func(v, _ T) {
+	sig := ui.NewSignalFunc(get(), func(old, v T) bool {
+		if old == v {
+			return true
+		}
 		if get() != v {
 			set(v)
 			r.Bump()
 		}
+		return false
 	})
+	ui.Watch(Live(r, get), func(v, _ T) { sig.Set(v) })
 	return sig
 }
 

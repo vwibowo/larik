@@ -145,7 +145,7 @@ func TestSearchPanesShowsSidebarAndFocusesSearch(t *testing.T) {
 	}
 
 	// Too narrow for the sidebar, it opens the palette.
-	tt.SetSize(700, 600)
+	tt.Resize(700, 600)
 	a.searchPanes()
 	if !a.paletteOpen {
 		t.Fatal("narrow window did not open the palette")
