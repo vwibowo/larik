@@ -45,6 +45,8 @@ type Options struct {
 	InitialPrompt string
 	// Build resolves "provider/model" (or just a model) for /model; nil disables switching.
 	Build func(spec string) (*setup.Result, error)
+	// ModelChanged records an accepted /model switch for the embedding.
+	ModelChanged func(*setup.Result)
 	// APIType of the running provider: switching across API types would break the native transcript.
 	APIType string
 	Runtime provider.RuntimeInfo // resolved, credential-free adapter settings
@@ -1054,13 +1056,7 @@ func (m *model) command(text string) tea.Cmd {
 			if saved != nil {
 				saved(d)
 			}
-			m.configRestart = config.NeedsRestart(m.configBase, d)
-			m.restartFields = nil
-			for _, path := range config.Changed(m.configBase, d) {
-				if f, ok := config.Find(path); ok && f.Effect == config.Restart {
-					m.restartFields = append(m.restartFields, path)
-				}
-			}
+			m.updateConfigRestart(d)
 			if next, e := config.NextTaskConfig(runtimeCfg, d); e == nil {
 				runtimeCfg = next
 			}
@@ -1119,6 +1115,9 @@ func (m *model) command(text string) tea.Cmd {
 		}
 		m.ag.Switch(r.Provider, r.Prices, win)
 		m.ag.Vision = r.Vision
+		if m.opt.ModelChanged != nil {
+			m.opt.ModelChanged(r)
+		}
 		if m.opt.Config != nil {
 			if m.opt.Config.Sources == nil {
 				m.opt.Config.Sources = map[string]string{}
@@ -1133,6 +1132,7 @@ func (m *model) command(text string) tea.Cmd {
 		if m.ag.Sess.Info.Title != "" {
 			_ = m.ag.Sess.SaveInfo()
 		}
+		m.persistSelection(r, false)
 		return say("model: " + m.opt.Title)
 	case "/undo":
 		if m.opt.Undo == nil {
@@ -1247,6 +1247,7 @@ func (m *model) provider(args []string) tea.Cmd {
 	m.clearMessageUI()
 	m.blocks, m.dirty = nil, true // a new conversation replaces the old one on screen
 	m.add(kInfo, "new session on "+m.opt.Title+" (/resume goes back to an earlier one)")
+	m.persistSelection(r, true)
 	if notice != "" {
 		m.add(kInfo, "🔒 "+notice)
 	}

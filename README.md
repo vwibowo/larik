@@ -218,9 +218,14 @@ ACP and Claude Code fields. You can also manage sign-in/API keys, exact-folder t
   explanations/review details. Text inputs use Enter to finish; multiline JSON/instruction editors use **Ctrl+S**.
 - Changes stay in a **draft** until **Review & save**. Canceling a wizard discards that wizard's edits. Closing a dirty
   draft asks before discarding it. Use default removes an override rather than saving a resolved catalog value.
-- Saved defaults and running values are separate: CLI flags, resumed-session choices, catalog fallbacks and `/model`
-  switches are not accidentally saved. Saving a default provider/model does not switch the current conversation;
-  `/model` and `/provider` still perform explicit compatible switches/new sessions.
+- Successful **`/model` and `/provider` selections are saved automatically** as the provider/model defaults for future
+  launches. `/model` still requires a compatible API type; `/provider` starts a new conversation. Both reset a saved
+  context-window override; `/provider` also clears the old connection endpoint, protocol and key-variable overrides,
+  matching its new connection. Other settings are preserved. If saving fails, the switch still works for this session
+  and a warning explains that the startup default was not saved.
+- CLI flags, resumed-session choices and catalog fallbacks are not automatically saved and still override startup
+  defaults. Saving a provider/model through `/config` does not switch the current conversation. Other `/config`
+  changes persist when you choose **Review & save**; `/sandbox`, `/env` and `/approvals` also save their settings.
 
 **When changes apply:** command/turn/cost limits, status output, performance/deadline controls, API retries and compaction apply to the next task
 while idle. Provider/model, request options, workdir, agent, sandbox and environment changes require restarting larik;

@@ -310,11 +310,9 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt, mode st
 	// newProvider starts a new session on another provider. The running session cannot move: its transcript is in the
 	// first provider's own format.
 	newProvider := func(spec string) (*setup.Result, string, error) {
-		c := cfg.WithoutOverrides("api_type", "api_base", "api_key_env")
+		c := providerConfig(cfg)
 		c.Mode = a.Cfg.Mode // mode switches are runtime authority, not the launch default
-		d := config.Default()
 		c.Provider, c.Model, c.ContextWindow = spec, "", nil
-		c.APIType, c.APIBase, c.APIKeyEnv = d.APIType, d.APIBase, d.APIKeyEnv // those belong to the first provider
 		var info *setup.ProviderInfo
 		for _, p := range setup.Providers(&c) {
 			if p.ID == spec {
@@ -607,6 +605,14 @@ type tuiHooks struct {
 	delete        func(session.Listed) error
 }
 
+// providerConfig drops connection overrides belonging to the previous provider.
+func providerConfig(cfg config.Config) config.Config {
+	cfg = cfg.WithoutOverrides("api_type", "api_base", "api_key_env")
+	d := config.Default()
+	cfg.APIType, cfg.APIBase, cfg.APIKeyEnv = d.APIType, d.APIBase, d.APIKeyEnv
+	return cfg
+}
+
 func runTUI(a *agent.Agent, current func() *setup.Result, cfg config.Config, store *auth.Store, h tuiHooks) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
@@ -627,9 +633,16 @@ func runTUI(a *agent.Agent, current func() *setup.Result, cfg config.Config, sto
 		Runtime:       built.Runtime(),
 		Config:        &configOpt,
 		Providers:     func() []tui.Choice { return providerChoices(&cfg) },
-		NewProvider:   h.newProvider,
-		NewSession:    h.newSession,
-		Undo:          h.undo, Sessions: h.sessions, Resume: h.resume, ShowHistory: h.history,
+		NewProvider: func(spec string) (*setup.Result, string, error) {
+			next, notice, err := h.newProvider(spec)
+			if err == nil {
+				cfg = providerConfig(cfg)
+			}
+			return next, notice, err
+		},
+		ModelChanged: func(next *setup.Result) { *current() = *next },
+		NewSession:   h.newSession,
+		Undo:         h.undo, Sessions: h.sessions, Resume: h.resume, ShowHistory: h.history,
 		Cwd: cfg.Workdir, History: loadHistory(), SaveHistory: saveHistory, Startup: h.startup, Trust: h.trust, Fork: h.fork, Models: h.models, Skills: h.skills, Safety: h.safety, Untrusted: h.untrusted, Rename: h.rename, Delete: h.delete,
 		Term: h.term,
 		Build: func(spec string) (*setup.Result, error) {

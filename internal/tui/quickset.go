@@ -83,13 +83,7 @@ func (m *model) saveSetting(path string, value any) error {
 	if _, err := config.Save(home, snap, doc); err != nil {
 		return err
 	}
-	m.configRestart = config.NeedsRestart(m.configBase, doc)
-	m.restartFields = nil
-	for _, p := range config.Changed(m.configBase, doc) {
-		if f, ok := config.Find(p); ok && f.Effect == config.Restart {
-			m.restartFields = append(m.restartFields, p)
-		}
-	}
+	m.updateConfigRestart(doc)
 	return nil
 }
 
@@ -207,5 +201,16 @@ func (m *model) quickSet(f []string) {
 			note = "Every request the agent makes will be approved."
 		}
 		apply(path, q, args[0], "approvals", note)
+	}
+}
+
+// updateConfigRestart keeps the footer and status inspector in sync after a save.
+func (m *model) updateConfigRestart(doc config.Document) {
+	m.configRestart = config.NeedsRestart(m.configBase, doc)
+	m.restartFields = nil
+	for _, p := range config.Changed(m.configBase, doc) {
+		if f, ok := config.Find(p); ok && f.Effect == config.Restart {
+			m.restartFields = append(m.restartFields, p)
+		}
 	}
 }

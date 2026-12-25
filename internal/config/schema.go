@@ -38,8 +38,8 @@ func options(s string) []Option {
 
 // Fields includes every leaf in Config except MCP's dynamically named children.
 var Fields = []Field{
-	{Path: "provider", Section: "Provider & model", Label: "Provider", Help: "Saved default only. /provider switches the current session separately.", Example: "openai", Kind: "provider", Effect: Restart},
-	{Path: "model", Section: "Provider & model", Label: "Model", Help: "Use default lets the provider choose. Custom model IDs are accepted.", Example: "sonnet", Kind: "model", Effect: Restart},
+	{Path: "provider", Section: "Provider & model", Label: "Provider", Help: "Startup default. /provider starts a new session and saves its selection here.", Example: "openai", Kind: "provider", Effect: Restart},
+	{Path: "model", Section: "Provider & model", Label: "Model", Help: "Use default lets the provider choose. Custom model IDs are accepted. /model also saves its selection here.", Example: "sonnet", Kind: "model", Effect: Restart},
 	{Path: "auth", Section: "Provider & model", Label: "Authentication", Help: "Automatic prefers an available API key, otherwise ChatGPT for OpenAI. No authentication sends no stored key.", Kind: "choice", Choices: options("auto:Automatic|chatgpt:ChatGPT plan|api_key:API key|none:No authentication"), Effect: Restart},
 	{Path: "mode", Section: "Provider & model", Label: "Startup mode", Help: "Build permits tools under existing limits. Plan exposes only scoped file readers for native providers. /plan and /build switch the current mode between tasks.", Kind: "choice", Choices: options("build:Build|plan:Plan (read-only)"), Effect: Restart},
 	{Path: "api_type", Section: "Advanced connection", Label: "API protocol", Help: "Use default follows the catalog. ACP delegates to an external agent.", Kind: "choice", Choices: options("responses:OpenAI Responses|completions:Chat Completions|messages:Anthropic Messages|acp:Agent Client Protocol"), Effect: Restart},
