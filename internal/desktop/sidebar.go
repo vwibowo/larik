@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -286,16 +287,15 @@ func (a *App) sidebarList(k *colors, feed sidebarFeed, now time.Time, targets ma
 				}
 				paneID := fmt.Sprintf("pane:%d", p.ID)
 				targets[paneID] = sidebarTarget{tab: t, pane: p}
-				look := s.Of(s.TextColor(k.text))
-				if active && t.Focus == p {
-					if a.focusedWin {
-						look = s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))
-					} else {
-						look = s.Of(s.Background(k.pressed), s.TextColor(k.text))
-					}
-				}
-				item := ui.SidebarItem(paneID, nil, paneName).Style(s.Height(30), s.MinWidth(0), s.Overflow(s.ClipX), s.PaddingStart(68), look).Level(3).
+				item := ui.SidebarItem(paneID, nil, paneName).Style(s.Height(30), s.MinWidth(0), s.Overflow(s.ClipX), s.PaddingStart(68), s.TextColor(k.text)).Level(3).
 					Tooltip(strings.TrimSpace(paneName + "  " + paneDetail))
+				if active && t.Focus == p {
+					// The focused pane is a pill of glass, as the active tab
+					// is: the material takes the place of the list's accent.
+					// Tinted, as an untinted glass barely shows over a light,
+					// opaque sidebar.
+					item.Material(glass.Glass{Tint: k.text.Alpha(0.1)})
+				}
 				item.Children(func() {
 					if a.needsYou(p) {
 						attentionMark(k, 1, 10)

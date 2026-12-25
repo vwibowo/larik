@@ -3,7 +3,9 @@ package desktop
 import (
 	"fmt"
 	"image/color"
+	"image/png"
 	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -261,6 +263,11 @@ func TestSidebarHighlightsOnlyFocusedPane(t *testing.T) {
 		return [4]uint8{pixel.R, pixel.G, pixel.B, pixel.A}
 	}
 	alpha, beta, page := background("Alpha"), background("Beta"), background("Beta Page")
+	if dir := os.Getenv("LARIK_SIDEBAR_SHOT"); dir != "" {
+		f, _ := os.Create(filepath.Join(dir, "sidebar.png"))
+		png.Encode(f, tt.Image())
+		f.Close()
+	}
 	if alpha != beta || page == beta {
 		t.Fatalf("selection should belong to the pane only: Alpha=%v Beta=%v Page=%v", alpha, beta, page)
 	}
