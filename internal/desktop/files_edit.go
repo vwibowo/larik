@@ -2,13 +2,11 @@ package desktop
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui/editor"
@@ -243,38 +241,6 @@ func unsavedFileEdits(panes []*Pane) []string {
 		}
 	}
 	return names
-}
-
-// filesWatchEvery is how often an open text preview looks at its file.
-const filesWatchEvery = time.Second
-
-// watchFilesPreview looks at the previewed text file every second until
-// the preview closes, reloading it when it changes on disk.
-func (a *App) watchFilesPreview(p *Pane) {
-	f := p.filesState()
-	if a.win == nil || f == nil || f.Preview.Code == nil || f.Preview.Unwatch != nil {
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	f.Preview.Unwatch = cancel
-	win, code, path := a.win, f.Preview.Code, f.Preview.Path
-	go func() {
-		tick := time.NewTicker(filesWatchEvery)
-		defer tick.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-tick.C:
-			}
-			info, err := os.Stat(path)
-			win.Update(a.bumped(func() {
-				if ctx.Err() == nil && !a.checkFilesDisk(p, code, info, err) {
-					cancel()
-				}
-			}))
-		}
-	}()
 }
 
 // checkFilesDisk compares what os.Stat found with the file the preview

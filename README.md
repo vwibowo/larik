@@ -609,7 +609,8 @@ file they name inside the pane's folder. Press **Edit** (`⌘E`, `Ctrl+E` on Lin
 `⌘S` to save it; `⌘F` finds within the file. **Show changes** lists the unsaved edits as a diff against the saved
 text, where you can keep editing or revert a change. **Discard changes** puts the file back to its saved text, and `⌘Z`
 brings the edits back. Saving replaces the file atomically and keeps its permissions and line
-endings. A file changed by another program reloads by itself unless you have unsaved edits; then the header says
+endings. The tree follows files that other programs add, remove, or rename (outside `.git` and `node_modules`). A
+file changed by another program reloads by itself unless you have unsaved edits; then the header says
 **Changed on disk**, and saving asks whether to overwrite it or reload it. Desktop also asks before you
 select another file, choose another folder, close the pane, or quit with unsaved edits. Right-click an item, or the
 empty part of the tree for the folder itself, to open or reveal it, copy its path, rename, duplicate, or move it to the

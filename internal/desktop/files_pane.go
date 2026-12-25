@@ -53,6 +53,7 @@ func (a *App) startFilesSaved(p *Pane, saved *savedFiles) {
 	if p.Tab != nil && a.tab() == p.Tab && p.Tab.Focus == p {
 		a.focusReq = p
 	}
+	a.watchFilesTree(p)
 	a.changed()
 }
 
@@ -293,6 +294,7 @@ func (a *App) refreshFiles(p *Pane) {
 			a.loadFile(p, saved.Selected, info.IsDir(), editing && !info.IsDir())
 		}
 	}
+	a.watchFilesTree(p)
 	a.changed()
 }
 
@@ -324,6 +326,7 @@ func (a *App) openFilesRootDialog(p *Pane) {
 					p.filesState().ShowHidden, p.filesState().ShowIgnored, p.filesState().Wrap, p.filesState().TreeW = settings.ShowHidden, settings.ShowIgnored, settings.Wrap, settings.TreeWidth
 					p.filesState().MarkdownSource = settings.MarkdownSource
 					p.startDir, p.info.Dir = p.filesState().Root, p.filesState().Root
+					a.watchFilesTree(p)
 					a.changed()
 				}
 			}
