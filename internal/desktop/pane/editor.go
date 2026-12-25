@@ -12,11 +12,7 @@ import (
 // color is read from theme as each popup is made, so it follows a theme
 // change.
 func SolidEditorPopups(st *editor.State, theme *ui.Theme) {
-	solid := func(el ui.Element) {
-		bg := theme.Background
-		bg.A = 255
-		el.Style(s.Background(bg))
-	}
+	solid := func(el ui.Element) { el.Style(s.Background(opaque(theme.Background))) }
 	st.RenderCompletions = func(panel ui.Element, m *editor.CompletionMenu) {
 		editor.DefaultCompletions(panel, m)
 		solid(panel)
@@ -33,4 +29,17 @@ func SolidEditorPopups(st *editor.State, theme *ui.Theme) {
 		editor.DefaultGoToLine(bar, g)
 		solid(bar)
 	}
+}
+
+// SeeThrough leaves a code editor's background unpainted, for a pane that
+// shows what is behind it, and tells MyGo the pane's color, opaque, as
+// the one to expect there: a diff's changed lines are tinted for it. A
+// Background made transparent instead would tint them as over white.
+func SeeThrough(t *editor.Theme, theme *ui.Theme) {
+	t.Background, t.Transparent = opaque(theme.Background), true
+}
+
+func opaque(c s.Color) s.Color {
+	c.A = 255
+	return c
 }

@@ -232,7 +232,7 @@ func PreviewView(theme *ui.Theme, v PreviewViewOptions) {
 			case "code":
 				codeTheme := editor.DefaultTheme(theme)
 				if v.Opacity < 1 {
-					codeTheme.Background = theme.Background.Alpha(0)
+					pane.SeeThrough(codeTheme, theme)
 				}
 				p.Code.Theme = codeTheme
 				p.Code.Refresh()
@@ -328,7 +328,7 @@ func changesView(theme *ui.Theme, f *State, opacity float32) {
 	}
 	codeTheme := editor.DefaultTheme(theme)
 	if opacity < 1 {
-		codeTheme.Background = theme.Background.Alpha(0)
+		pane.SeeThrough(codeTheme, theme)
 	}
 	p.Diff.Theme, p.Diff.Wrap = codeTheme, f.Wrap
 	p.Diff.Refresh()

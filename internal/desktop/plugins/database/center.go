@@ -37,7 +37,7 @@ func codeTheme(theme *ui.Theme, opacity float32) *editor.Theme {
 	t := editor.DefaultTheme(theme)
 	t.Background = theme.Background
 	if opacity < 1 {
-		t.Background = theme.Background.Alpha(0)
+		pane.SeeThrough(t, theme)
 	}
 	t.Tokens[editor.TokenKeyword].Color = theme.Accent
 	t.Tokens[editor.TokenString].Color = theme.Success
