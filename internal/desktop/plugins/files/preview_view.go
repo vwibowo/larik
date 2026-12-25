@@ -24,6 +24,7 @@ type PreviewViewOptions struct {
 	EditIcon     *ui.SVG
 	SaveIcon     *ui.SVG
 	DiscardIcon  *ui.SVG
+	ChangesIcon  *ui.SVG
 	SourceIcon   *ui.SVG
 	RenderIcon   *ui.SVG
 	IconButton   func(string, *ui.SVG, string, bool, func())
@@ -38,7 +39,7 @@ type PreviewViewOptions struct {
 
 // previewTools is what decides the preview's toolbar buttons.
 type previewTools struct {
-	narrow, path, dirty, canEdit, editing, markdownToggle, mdSource, wrapToggle, wrap bool
+	narrow, path, dirty, canEdit, editing, markdownToggle, mdSource, wrapToggle, wrap, changes bool
 }
 
 // previewBody is what decides the preview's body: it is made anew as
@@ -66,6 +67,8 @@ func (f *State) previewBody() previewBody {
 		b.mode, b.web = "web", p.Web
 	case p.Loading:
 		b.mode = "loading"
+	case p.Code != nil && f.ShowsChanges():
+		b.mode, b.code = "changes", p.Code
 	case p.Code != nil && f.ShowsRendered():
 		b.mode, b.code = "markdown", p.Code
 	case p.Code != nil:
@@ -136,11 +139,18 @@ func PreviewView(theme *ui.Theme, v PreviewViewOptions) {
 				return previewTools{
 					path: f.Preview.Path != "", dirty: f.Dirty(), canEdit: f.CanEdit(), editing: f.Preview.Editing,
 					markdownToggle: f.Preview.Markdown && f.Preview.Code != nil && !f.Preview.Editing, mdSource: f.MarkdownSource,
-					wrapToggle: f.Preview.Code != nil && !f.ShowsRendered(), wrap: f.Wrap,
+					wrapToggle: f.Preview.Code != nil && !f.ShowsRendered(), wrap: f.Wrap, changes: f.Preview.ShowChanges,
 				}
 			}), func(t previewTools) {
 				if !t.path {
 					return
+				}
+				if t.dirty && v.ChangesIcon != nil {
+					tip := "Show changes"
+					if t.changes {
+						tip = "Hide changes"
+					}
+					v.IconButton("file-changes", v.ChangesIcon, tip, t.changes, func() { f.Preview.ShowChanges = !f.Preview.ShowChanges; rev.Bump() })
 				}
 				if t.dirty && v.Discard != nil {
 					v.IconButton("discard-file", v.DiscardIcon, "Discard changes", false, v.Discard)
@@ -215,6 +225,9 @@ func PreviewView(theme *ui.Theme, v PreviewViewOptions) {
 			case "markdown":
 				p.editorFocused = false
 				markdownPreview(theme, f, v)
+			case "changes":
+				p.editorFocused = false
+				changesView(theme, f, v.Opacity)
 			case "code":
 				codeTheme := editor.DefaultTheme(theme)
 				if v.Opacity < 1 {
@@ -298,4 +311,25 @@ func RevealLabel() string {
 		return "Show in Finder"
 	}
 	return "Show in file manager"
+}
+
+// changesView shows the edits against the text last read or saved, the
+// edits' side the buffer itself, so typing there edits the file.
+func changesView(theme *ui.Theme, f *State, opacity float32) {
+	p := &f.Preview
+	if p.Diff == nil || p.Diff.New != p.Code.Buffer {
+		old := editor.NewBuffer(p.Text)
+		old.SetLanguage(p.Code.Buffer.Language())
+		p.Diff = &editor.DiffState{Old: old, New: p.Code.Buffer, Editable: true, HunkActions: true, Layout: editor.DiffUnified}
+	} else if p.Diff.Old.String() != p.Text {
+		// Saved since: the text on disk is what the edits are against.
+		p.Diff.Old.Set(p.Text)
+	}
+	codeTheme := editor.DefaultTheme(theme)
+	if opacity < 1 {
+		codeTheme.Background = theme.Background.Alpha(0)
+	}
+	p.Diff.Theme, p.Diff.Wrap = codeTheme, f.Wrap
+	p.Diff.Refresh()
+	editor.DiffView(p.Diff).Key("file-changes-view").Label("Changes").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
 }

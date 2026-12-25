@@ -337,6 +337,7 @@ var (
 	filesExternalIcon = databaseSVG(`<path d="M14 3h7v7m0-7-9 9"/><path d="M20 13v7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7"/>`)
 	filesEditIcon     = databaseSVG(`<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>`)
 	filesSaveIcon     = databaseSVG(`<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>`)
+	filesChangesIcon  = databaseSVG(`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M9 10h6"/><path d="M12 13V7"/><path d="M9 17h6"/>`)
 	filesDiscardIcon  = databaseSVG(`<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>`)
 	filesSourceIcon   = databaseSVG(`<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>`)
 	filesMoreIcon     = databaseSVG(`<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>`)
@@ -405,7 +406,7 @@ func (a *App) filesView(p *Pane, opacity float32) {
 		Preview: filespane.PreviewViewOptions{
 			Opacity: opacity, BackIcon: filesBackIcon, WrapIcon: filesWrapIcon,
 			ExternalIcon: filesExternalIcon, FolderIcon: icon("folder-open"),
-			EditIcon: filesEditIcon, SaveIcon: filesSaveIcon, DiscardIcon: filesDiscardIcon, SourceIcon: filesSourceIcon, RenderIcon: filesRenderIcon,
+			EditIcon: filesEditIcon, SaveIcon: filesSaveIcon, DiscardIcon: filesDiscardIcon, ChangesIcon: filesChangesIcon, SourceIcon: filesSourceIcon, RenderIcon: filesRenderIcon,
 			ToggleEdit: func() { a.toggleFilesEdit(p) },
 			Save:       func() { a.saveFilesEdits(p, false, nil, nil) },
 			Discard:    func() { a.discardFilesEdits(p) },

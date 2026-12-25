@@ -364,3 +364,41 @@ func TestFilesDiscardButtonRevertsAndUndoRestores(t *testing.T) {
 		t.Fatalf("undo after discard: %q", f.Preview.Code.Buffer.String())
 	}
 }
+
+func TestFilesShowChangesDiffsAgainstSavedText(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "a.txt")
+	os.WriteFile(path, []byte("one\ntwo\n"), 0o644)
+	f := filespane.NewState(root)
+	defer f.Close()
+	f.Dirs[root] = &filespane.Directory{Loaded: true, Entries: []filespane.Entry{{Path: path}}}
+	p := &Pane{instance: f}
+	a, _ := focusTestApp(p)
+	a.selectFile(p, path, false)
+	tt := ui.NewTester(func() { a.filesView(p, 1) }, 900, 550)
+	a.toggleFilesEdit(p)
+	tt.Frame()
+	if tt.HasText("Show changes") {
+		t.Fatal("Show changes shows without edits")
+	}
+	f.Preview.Code.Buffer.Set("one\nthree\n")
+	tt.Frame()
+	if err := tt.Click("Show changes"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.AccessNamed("Changes"); !ok || f.Preview.Diff == nil {
+		t.Fatalf("no diff of the edits: %q", tt.Texts())
+	}
+	if added, deleted := f.Preview.Diff.Stats(); added != 1 || deleted != 1 {
+		t.Fatalf("diff has %d added and %d deleted lines, want one of each", added, deleted)
+	}
+	// Discarding leaves nothing to compare: the editor shows again.
+	if err := tt.Click("Discard changes"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.AccessNamed("Changes"); ok || f.Dirty() {
+		t.Fatal("the diff stayed after discarding")
+	}
+}

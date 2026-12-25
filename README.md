@@ -606,7 +606,8 @@ Files panes explore the focused session's folder beside your work. Choose **File
 ignored files; text opens in a read-only code preview, images in a fitted preview. Markdown files render as formatted
 documents; the code button shows their source. Links to web pages open in your browser, and relative links select the
 file they name inside the pane's folder. Press **Edit** (`⌘E`, `Ctrl+E` on Linux) to edit a text file in place and
-`⌘S` to save it; `⌘F` finds within the file. **Discard changes** puts the file back to its saved text, and `⌘Z`
+`⌘S` to save it; `⌘F` finds within the file. **Show changes** lists the unsaved edits as a diff against the saved
+text, where you can keep editing or revert a change. **Discard changes** puts the file back to its saved text, and `⌘Z`
 brings the edits back. Saving replaces the file atomically and keeps its permissions and line
 endings. A file changed by another program reloads by itself unless you have unsaved edits; then the header says
 **Changed on disk**, and saving asks whether to overwrite it or reload it. Desktop also asks before you

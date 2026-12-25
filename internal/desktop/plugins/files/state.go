@@ -74,6 +74,10 @@ type Preview struct {
 	MD       *markdown.Options
 	// Editing makes Code writable; Saving is set while a save runs.
 	Editing, Saving bool
+	// ShowChanges shows the edits as a diff against the text last read
+	// or saved, in Diff, editable on the side of the edits.
+	ShowChanges bool
+	Diff        *editor.DiffState
 	// Disk says whether the file changed on disk since it was read,
 	// while edits keep it from reloading; Unwatch stops watching it.
 	Disk          DiskState

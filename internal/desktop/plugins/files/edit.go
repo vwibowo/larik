@@ -39,6 +39,12 @@ func (f *State) Dirty() bool {
 	return p.Editing && p.Code != nil && p.Code.Buffer != nil && p.Code.Buffer.Modified()
 }
 
+// ShowsChanges reports whether the preview shows the edits as a diff:
+// once nothing differs from the saved text, the editor shows again.
+func (f *State) ShowsChanges() bool {
+	return f.Preview.ShowChanges && f.Dirty()
+}
+
 // ShowsRendered reports whether the preview renders Markdown rather than
 // showing its source.
 func (f *State) ShowsRendered() bool {
