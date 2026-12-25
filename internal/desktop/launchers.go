@@ -275,8 +275,9 @@ func launcherKey(i int) string {
 
 // launcherSettings edits the global launchers, and tells of a project's.
 func (a *App) launcherSettings() {
-	c := ui.Current()
-	t := c.Theme()
+	// The Settings window is made anew as the theme or appearance changes
+	// (settingsLook), so the theme is read once.
+	t := ui.Untrack(ui.Current().Theme)
 	rev := a.revision()
 	settingsGroup("Launchers", func() {
 		settingsRow("Your launchers", "Your own buttons in every new pane: a terminal that runs a command, or a browser at a URL. Keys 1–9 open them.", func() {

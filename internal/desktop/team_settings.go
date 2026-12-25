@@ -25,8 +25,9 @@ func (a *App) openSettingsTo(title string) {
 // teamSettings edits the Workspace's AI team: how hard it works, and its
 // roles, each a CLI agent with a job.
 func (a *App) teamSettings() {
-	c := ui.Current()
-	t := c.Theme()
+	// The Settings window is made anew as the theme or appearance changes
+	// (settingsLook), so the theme is read once.
+	t := ui.Untrack(ui.Current().Theme)
 	rev := a.revision()
 	save := func() {
 		a.savePreferences()

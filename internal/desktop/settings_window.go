@@ -373,8 +373,7 @@ func (a *App) appearanceSettings() {
 // its panes' face, its text, its accent and the colors of its terminals.
 // The Settings window is made anew as the theme changes.
 func (a *App) themeGallery(query string) {
-	c := ui.Current()
-	dark := c.Theme().Dark
+	dark := ui.Untrack(ui.Current().Theme).Dark
 	chosen := activeTheme().id
 	ui.Column().Style(style.Padding(12, 16), style.Gap(9)).Children(func() {
 		shown := 0
