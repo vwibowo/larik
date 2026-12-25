@@ -434,7 +434,6 @@ func (a *App) databaseObjectMenu(p *Pane, m *ui.Menu, object database.Table) {
 	databasepane.ObjectMenu(m, object, p.databaseState().Driver, databasepane.ObjectMenuActions{
 		Open: func() { r.OpenObject(object) }, OpenStructure: func() { r.OpenStructure(object) },
 		CopyText: func(value string) {
-			// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 			c.WriteClipboard(value)
 		},
 		CopyFunction: func() { r.CopyFunctionDefinition(object) }, CopyCreation: func() { r.CopyCreationStatement(object) },

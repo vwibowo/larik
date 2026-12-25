@@ -272,6 +272,7 @@ func (a *App) cheatSheet(k *colors) {
 	})
 	query := pane.Ptr(rev, &a.cheatQuery)
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		a.observe(panel)
 		backdrop.Style(style.Background(k.backdrop), style.Padding(40, 24))
 		panel.Style(style.Width(860), style.MaxWidth(style.Percent(100)), style.MaxHeight(style.Percent(100)), style.Radius(16), style.Background(k.panel),
 			style.BorderWidth(1), style.BorderColor(k.panelBorder), style.Shadow(style.BoxShadow{Y: 24, Blur: 60, Spread: -8, Color: style.RGBA(0, 0, 0, 0.28)}),
@@ -327,14 +328,10 @@ func (a *App) cheatSheet(k *colors) {
 
 func (a *App) cheatGroupView(k *colors, g cheatGroup) {
 	ui.Column().Style(style.Gap(1)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(g.name).Style(style.FontSize(11.5), style.FontWeight(700), style.TextColor(k.textFaint), style.Padding(6, 0, 4, 0))
 		for i, r := range g.rows {
 			ui.Row().Key(i).Style(style.MinHeight(24), style.Gap(12), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(r.title).Style(style.FontSize(12.5), style.TextColor(k.text), style.Grow(1), style.MinWidth(0), style.MaxLines(2), style.Ellipsis("…"))
-				// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Background(k.hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(r.keys).Style(style.FontSize(12), style.TextColor(k.textMuted), style.Padding(1, 7), style.Radius(5), style.Background(k.hover), style.NoShrink(true))
 			})
 		}

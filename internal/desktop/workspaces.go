@@ -365,9 +365,9 @@ func (a *App) workspaceItem(k *colors, w team.Workspace, targets map[string]side
 	}
 	item.ContextMenu(func(m *ui.Menu) {
 		m.Item("Open").OnClick(func() {
+			a.bump()
 			a.openWorkspaceID(wid)
 		})
-		// TODO(mygo 1.0): this handler changes a.renamingWorkspace, a.workspaceRenameText, a.workspaceRenameFocus, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		m.Item("Rename…").OnClick(func() {
 			a.renamingWorkspace, a.workspaceRenameText, a.workspaceRenameFocus = wid, w.Name, false
 		})

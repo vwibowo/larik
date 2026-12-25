@@ -114,5 +114,11 @@ func Modal(r *Rev, key func() any, dismiss func(), fn func(panel ui.Element)) {
 			r.Bump()
 		}
 	})
-	ui.DialogFor(open, func(_ any, panel ui.Element) { fn(panel) })
+	c := ui.Current()
+	ui.DialogFor(open, func(_ any, panel ui.Element) {
+		// The window's root does not see what goes to a dialog: what the
+		// user does in it bumps the revision, after the event.
+		panel.ObserveInput(func(ui.InputEvent) { c.Post(r.Bump) })
+		fn(panel)
+	})
 }

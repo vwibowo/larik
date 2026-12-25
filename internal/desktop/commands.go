@@ -806,6 +806,7 @@ func (a *App) palette(k *colors) {
 		a.bump()
 	}
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		a.observe(panel)
 		backdrop.Style(style.Background(k.backdrop), style.Justify(style.Start), style.Padding(78, 0, 0, 0))
 		panel.Style(style.Width(560), style.MaxHeight(440), style.Radius(16), style.Background(k.panel), style.BorderWidth(1), style.BorderColor(k.panelBorder),
 			style.Shadow(style.BoxShadow{Y: 24, Blur: 60, Spread: -8, Color: style.RGBA(0, 0, 0, 0.28)}, style.BoxShadow{Y: 2, Blur: 6, Color: style.RGBA(0, 0, 0, 0.06)}),

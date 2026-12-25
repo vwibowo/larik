@@ -213,8 +213,7 @@ func hexColor(s string) (style.Color, bool) {
 	if len(s) == 6 {
 		n = n<<8 | 0xff
 	}
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	return style.Color{R: uint8(n >> 24), G: uint8(n >> 16), B: uint8(n >> 8), A: uint8(n)}, true
+	return style.RGBA(uint8(n>>24), uint8(n>>16), uint8(n>>8), float32(uint8(n))/255), true
 }
 
 // variant builds a kind of the theme. A color the file leaves out, or

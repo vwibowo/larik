@@ -286,11 +286,13 @@ func (a *App) moveTab(t *Tab, to int) {
 
 func (a *App) tabMenu(m *ui.Menu, t *Tab) {
 	m.Item("Rename Tab…").OnClick(func() {
+		a.bump()
 		a.selectTab(slices.Index(a.tabs, t))
 		a.startRename()
 	})
 	if t.Name != "" {
 		m.Item("Reset Name").OnClick(func() {
+			a.bump()
 			t.Name = ""
 			a.changed()
 			a.bump()
@@ -299,9 +301,11 @@ func (a *App) tabMenu(m *ui.Menu, t *Tab) {
 	m.Separator()
 	i := slices.Index(a.tabs, t)
 	m.Item("Move Left").Disabled(i <= 0).OnClick(func() {
+		a.bump()
 		a.moveTab(t, i-1)
 	})
 	m.Item("Move Right").Disabled(i >= len(a.tabs)-1).OnClick(func() {
+		a.bump()
 		a.moveTab(t, i+1)
 	})
 	m.Separator()
@@ -310,12 +314,15 @@ func (a *App) tabMenu(m *ui.Menu, t *Tab) {
 		mods, key = cmdNewTab.Other.Mods, cmdNewTab.Other.Key
 	}
 	m.Item("New Tab").Shortcut(mods, key).OnClick(func() {
+		a.bump()
 		a.newTab(a.currentDir())
 	})
 	m.Item("Close Tab").OnClick(func() {
+		a.bump()
 		a.laterService(func() { a.requestCloseTabs([]*Tab{t}) })
 	})
 	m.Item("Close Other Tabs").Disabled(len(a.tabs) < 2).OnClick(func() {
+		a.bump()
 		a.laterService(func() {
 			a.requestCloseTabs(slices.DeleteFunc(slices.Clone(a.tabs), func(o *Tab) bool { return o == t }))
 		})

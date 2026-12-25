@@ -185,8 +185,7 @@ func (a *App) bindBrowserView(p *Pane, tab *browserTab, v *mygo.WebView) {
 			e.Path = path
 		} else if err != nil {
 			tab.DownloadText = "Download folder unavailable; using Downloads"
-			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-			a.win.Invalidate()
+			a.bump()
 		}
 	})
 	page.OnDidNavigate(func(u string) {
@@ -277,10 +276,7 @@ func (a *App) closeBrowserTab(p *Pane, tab *browserTab) {
 	b.SelectTab(selected)
 	a.focusReq = p
 	a.changed()
-	if a.win != nil {
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-		a.win.Invalidate()
-	}
+	a.bump()
 }
 
 func (a *App) selectBrowserTab(p *Pane, i int) {
@@ -290,10 +286,7 @@ func (a *App) selectBrowserTab(p *Pane, i int) {
 	p.browserState().SelectTab(i)
 	a.focusReq = p
 	a.changed()
-	if a.win != nil {
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-		a.win.Invalidate()
-	}
+	a.bump()
 }
 
 func (a *App) openBrowserTab(p *Pane) {
@@ -303,10 +296,7 @@ func (a *App) openBrowserTab(p *Pane) {
 	tab := a.addBrowserTab(p, savedBrowserTab{Zoom: prefs.BrowserZoom, DownloadFolder: prefs.DownloadFolder}, true)
 	tab.AddrFocus = true
 	a.changed()
-	if a.win != nil {
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-		a.win.Invalidate()
-	}
+	a.bump()
 }
 
 func browserURL(input string) string { return browserplugin.NormalizeURL(input, prefs.SearchEngine) }
@@ -388,10 +378,7 @@ func (a *App) configureBrowserPage(p *Pane, tab *browserTab, page *mygo.Page) {
 				tab.View.Page().Reload()
 			}
 		})
-		if a.win != nil {
-			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-			a.win.Invalidate()
-		}
+		a.bump()
 	})
 	page.OnDownloadDone(func(d *mygo.Download) {
 		message := "Downloaded " + filepath.Base(d.Path)
@@ -452,10 +439,7 @@ func (a *App) openBrowserLink(p *Pane, from *browserTab, u string) {
 	} else if from.View != nil {
 		_ = from.View.Page().LoadURL(a.pageURL(u))
 	}
-	if a.win != nil {
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-		a.win.Invalidate()
-	}
+	a.bump()
 }
 
 func permissionNames(ps []mygo.Permission) []string {

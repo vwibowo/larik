@@ -115,7 +115,6 @@ func (p *Pane) terminalFontSize() float32 {
 	return prefs.FontSize
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // App is the state of Larik Desktop's window.
 type App struct {
 	// team is the Workspace's task board and its dispatcher; awake keeps
@@ -1082,7 +1081,12 @@ func (a *App) saveLeaf(p *Pane) *savedNode {
 }
 
 // changed notes that the layout changed, to save it soon.
-func (a *App) changed() { a.saveDue = true }
+// changed marks the layout to be saved, and bumps the revision: what
+// changed it shows in the window.
+func (a *App) changed() {
+	a.saveDue = true
+	a.bump()
+}
 
 // save sends the layout to the server, which keeps it on disk.
 func (a *App) save() {

@@ -197,7 +197,8 @@ func (a *App) open() {
 			close(a.pollStop)
 			a.pollStop = nil
 		}
-		a.win = nil
+		// A bump waiting on the window's context would wait for ever.
+		a.win, a.ctx, a.bumpDue = nil, nil, false
 		if !trayOn() || a.tray == nil {
 			a.closeHosts()
 			return
