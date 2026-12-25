@@ -38,7 +38,7 @@ func TabStrip(options ViewOptions) {
 				item := ui.Row().Style(s.Height(27), s.Basis(150), s.Shrink(1), s.MinWidth(70), s.Padding(0, 5), s.Gap(3), s.Align(s.Center), s.Radius(6),
 					s.Hover(s.Background(options.Colors.Hover)),
 					s.When(active, s.Background(options.Colors.TabActive)),
-				).Role(ui.RoleTab).Selected(active).Label(name)
+				).Role(ui.RoleTab).Checked(active).Label(name)
 				item.OnClick(func() {
 					if i := slices.Index(b.Tabs, tab); i >= 0 && b.Current != tab {
 						options.Later(func() { options.SelectTab(i) })

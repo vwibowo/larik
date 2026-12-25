@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -99,7 +100,6 @@ func (a *App) tabItem(k *colors, t *Tab, width func() float32) {
 			}
 			return 64
 		}), style.Padding(0, 10, 0, 6), style.Gap(9), style.Align(style.Center), style.Radius(tabH/2),
-		style.When(active, style.Background(k.tabActive), style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: k.shadow}, style.BoxShadow{Y: 2, Blur: 8, Color: k.shadow})),
 		style.When(func() bool { return !active() && hovered.Get() }, style.Background(k.hover)),
 		style.When(over.Get, style.BorderWidth(1.5), style.BorderColor(k.busy.Alpha(0.6))),
 		style.Opacity(func() float32 {
@@ -109,7 +109,14 @@ func (a *App) tabItem(k *colors, t *Tab, width func() float32) {
 			return 1
 		}),
 		ui.Animate(&ui.Transition{Colors: true, Position: true, Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}})).
-		Role(ui.RoleTab).Selected(active)
+		Role(ui.RoleTab).Checked(active) // Checked, not Selected: Selected paints the accent over it
+	// The active tab is a pill of glass on the track.
+	e.MaterialFunc(func() ui.Material {
+		if active() {
+			return glass.Glass{}
+		}
+		return nil
+	})
 	label := pane.Live(rev, func() string { name, detail := t.label(); return name + " " + detail })
 	e.Label(label)
 	e.OnHover(hovered.Set)
