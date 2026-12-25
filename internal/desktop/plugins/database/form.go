@@ -11,8 +11,10 @@ import (
 
 type FormOptions struct {
 	State *State
-	// FocusName reports whether the name field should take the focus.
+	// FocusName reports whether the name field should take the focus, and
+	// FocusTaken is told once it took it.
 	FocusName        func() bool
+	FocusTaken       func()
 	PasswordField    func(label string)
 	ChooseSQLiteFile func()
 	Test, Save       func()
@@ -70,6 +72,9 @@ func ProfileForm(theme *ui.Theme, opts FormOptions) {
 					ui.Watch(pane.Live(rev, func() bool { return opts.FocusName != nil && opts.FocusName() }), func(want, _ bool) {
 						if want {
 							name.Focus()
+							if opts.FocusTaken != nil {
+								opts.FocusTaken()
+							}
 						}
 					})
 				})

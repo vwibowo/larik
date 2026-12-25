@@ -17,12 +17,14 @@ type CenterOptions struct {
 	BackIcon, CopyIcon *ui.SVG
 	RunShortcut        string
 	FocusSQL           func() bool
-	IconButton         IconButton
-	OpenObject         func(database.Table)
-	RunQuery           func()
-	RunSQL             func(string)
-	RunAnalyze         func(string)
-	CancelQuery        func()
+	// FocusTaken is told once the SQL editor took the focus FocusSQL asked.
+	FocusTaken  func()
+	IconButton  IconButton
+	OpenObject  func(database.Table)
+	RunQuery    func()
+	RunSQL      func(string)
+	RunAnalyze  func(string)
+	CancelQuery func()
 	// ConfirmRun runs the statement waiting for confirmation; trust skips
 	// the question for this connection from now on.
 	ConfirmRun  func(trust bool)
@@ -268,6 +270,9 @@ func queryView(theme *ui.Theme, d *State, k centerShape, opts CenterOptions) {
 			ui.Watch(pane.Live(rev, func() bool { return opts.FocusSQL != nil && opts.FocusSQL() }), func(want, _ bool) {
 				if want {
 					sqlEditor.Focus()
+					if opts.FocusTaken != nil {
+						opts.FocusTaken()
+					}
 				}
 			})
 			sqlEditor.ContextMenu(func(m *ui.Menu) {

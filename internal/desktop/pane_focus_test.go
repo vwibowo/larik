@@ -69,7 +69,7 @@ func TestDatabasePaneFocusUsesVisibleControlWithoutConnection(t *testing.T) {
 	a.dbStore = &databaseStore{profiles: map[string]database.ConnectionConfig{}}
 	tt := ui.NewTester(func() { a.databaseView(p, 1) }, 900, 500)
 	if !tt.Focused("Database connection") || !d.EditorCollapsed {
-		t.Fatal("unconnected pane did not focus connection chooser")
+		t.Fatalf("unconnected pane did not focus connection chooser: focused=%v collapsed=%v", tt.Focused("Database connection"), d.EditorCollapsed)
 	}
 	d.Editing = true
 	a.focusReq = p

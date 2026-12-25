@@ -274,15 +274,17 @@ func databaseSVG(body string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
 }
 
-func (a *App) databaseToolbar(p *Pane, focusConnection func() bool) {
+func (a *App) databaseToolbar(p *Pane, focusConnection func() bool, taken func()) {
 	d := p.databaseState()
 	rev := a.revision()
 	ui.Row().Style(s.Height(44), s.Gap(7), s.Padding(5, 10), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Icon(icon("database")).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.Accent))
 		type bar struct {
-			editing, profile, readOnly, compact bool
+			editing, profile, readOnly bool
 		}
-		ui.DynamicOn(pane.Live(rev, func() bar { return bar{d.Editing, d.Profile != "", d.ReadOnly, d.Compact} }), func(k bar) {
+		// Compact is left out of the key, as the first layout sets it: the
+		// picker would be made anew and lose the focus it just took.
+		ui.DynamicOn(pane.Live(rev, func() bar { return bar{d.Editing, d.Profile != "", d.ReadOnly} }), func(k bar) {
 			if k.editing {
 				ui.Text(pane.Live(rev, func() string {
 					if d.OldName != "" {
@@ -309,6 +311,7 @@ func (a *App) databaseToolbar(p *Pane, focusConnection func() bool) {
 			ui.Watch(pane.Live(rev, focusConnection), func(want, _ bool) {
 				if want {
 					choice.Focus()
+					taken()
 				}
 			})
 			a.databaseIconButton("db-add-profile", icon("plus"), "Add connection", false, func() { a.databaseBeginProfile(p, "") })
@@ -322,10 +325,10 @@ func (a *App) databaseToolbar(p *Pane, focusConnection func() bool) {
 				ui.Text("Read only").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).Tooltip("This connection is read only. Edit the connection to allow changes.")
 			}
 			ui.Spacer()
-			if !k.compact {
+			ui.Show(pane.Bool(rev, func() bool { return !d.Compact }), func() {
 				a.databaseIconButton("db-objects-toggle", dbPanelIcon, "Show or hide objects", false, func() { d.ShowBrowser = !d.ShowBrowser; a.changed() })
 				a.databaseIconButtonWhen("db-details-toggle", dbPanelRightIcon, "Show or hide row details", func() bool { return !d.HasSelectedRow() }, func() { d.ShowDetails = !d.ShowDetails; a.changed() })
-			}
+			})
 		})
 	})
 }
@@ -347,8 +350,10 @@ func (a *App) databaseView(p *Pane, opacity float32) {
 		focus.Set(d.PlanFocus(true, profileExists, a.dbStore.Err() == nil))
 		a.focusReq = nil
 		rev.Bump()
-		c.Post(func() { focus.Set(databasepane.FocusPlan{}) })
 	})
+	// The plan holds until its input takes the focus, as the pane may make
+	// it anew while it settles.
+	taken := func() { c.Post(func() { focus.Set(databasepane.FocusPlan{}) }) }
 	databasepane.View(theme, databasepane.DatabaseView{
 		ID: strconv.Itoa(p.ID), Narrow: &d.Narrow, Compact: &d.Compact,
 		LegacyEditorPercent: &d.LegacyEditorPercent, EditorHeight: &d.EditorHeight,
@@ -357,10 +362,10 @@ func (a *App) databaseView(p *Pane, opacity float32) {
 		ShowDetails: func() bool { return d.ShowDetails }, Rev: rev,
 		Profile: func() string { return d.Profile }, ProfileExists: func(name string) bool { _, ok := a.dbStore.Get(name); return ok },
 		StoreError: a.dbStore.Err,
-		Header:     func() { a.databaseToolbar(p, func() bool { return focus.Get().Connection }) },
+		Header:     func() { a.databaseToolbar(p, func() bool { return focus.Get().Connection }, taken) },
 		Form: func() {
 			databasepane.ProfileForm(theme, databasepane.FormOptions{
-				State: d, FocusName: func() bool { return focus.Get().Name }, PasswordField: func(label string) {
+				State: d, FocusName: func() bool { return focus.Get().Name }, FocusTaken: taken, PasswordField: func(label string) {
 					config, ok := a.dbStore.Get(d.OldName)
 					databasepane.PasswordField(d, label, ok && config.HasPassword)
 				},
@@ -394,7 +399,7 @@ func (a *App) databaseView(p *Pane, opacity float32) {
 			}
 			databasepane.Center(theme, databasepane.CenterOptions{
 				State: d, PaneOpacity: opacity, BackIcon: dbBackIcon, CopyIcon: icon("copy"),
-				RunShortcut: shortcut, FocusSQL: func() bool { return focus.Get().SQL }, IconButton: func(id string, graphic *ui.SVG, tip string, disabled bool, action func()) {
+				RunShortcut: shortcut, FocusSQL: func() bool { return focus.Get().SQL }, FocusTaken: taken, IconButton: func(id string, graphic *ui.SVG, tip string, disabled bool, action func()) {
 					a.databaseIconButton(id, graphic, tip, disabled, action)
 				},
 				OpenObject: func(object database.Table) { r.OpenObject(object) }, RunQuery: func() { r.RunQuery() },

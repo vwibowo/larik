@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -227,8 +228,9 @@ func (a *App) boardKey(b *board) string {
 	s := b.s
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "k=%v|open=%d|edit=%d|remote=%v|roles=%s|", prefs.TaskBoardKanban, s.Open, s.EditID, a.isRemote(), roleList(b.cfg))
-	for state, folded := range s.Folded {
-		fmt.Fprintf(&sb, "%s=%v,", state, folded)
+	// In a fixed order: a map's would make the key, and the board, anew.
+	for _, state := range slices.Sorted(maps.Keys(s.Folded)) {
+		fmt.Fprintf(&sb, "%s=%v,", state, s.Folded[state])
 	}
 	for _, t := range b.tasks {
 		sb.WriteString(a.taskKey(t))

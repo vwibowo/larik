@@ -449,20 +449,35 @@ func tabSplits(t *Tab) []*Node {
 // splitting, moving or zooming leaves its terminal or page as it is.
 func (a *App) tabContent(k *colors, t *Tab) {
 	rev := a.revision()
-	box := ui.Box().Key(t.ID).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
-	size := box.Size()
+	c := ui.Current()
+	box := ui.Box().Key(t.ID).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
+	measured := box.Size()
+	// The box's size is the last frame's: before its first, it is what
+	// the window leaves it, so that no pane, nor its terminal, starts at
+	// nothing.
+	size := func() ui.Size {
+		if sz := measured.Get(); sz.Width > 0 || sz.Height > 0 {
+			return sz
+		}
+		win := c.Size().Get()
+		w := win.Width - 2*gap
+		if a.sidebarVisible(win.Width) {
+			w -= min(prefs.SidebarWidth, sidebarWidthLimit(win.Width)) + gap
+		}
+		return ui.Size{Width: max(w, 0), Height: max(win.Height-titleH-gap, 0)}
+	}
 	layout := func() (map[*Pane]placed, map[*Node]placed) {
 		rev.Track()
-		sz := size.Get()
+		sz := size()
 		return layoutTab(t, sz.Width, sz.Height)
 	}
 	box.Children(func() {
 		ui.For(pane.Live(rev, func() []*Node { return tabSplits(t) }), func(n *Node) *Node { return n }, func(n *Node) {
 			at := func() placed { _, d := layout(); return d[n] }
 			div := splitHandle(k, "divider", n.Vertical, func(d float32) {
-				total := size.Peek().Width - gap
+				total := measured.Peek().Width - gap
 				if n.Vertical {
-					total = size.Peek().Height - gap
+					total = measured.Peek().Height - gap
 				}
 				if t.Zoom == nil && total > 0 {
 					n.Ratio = min(max(n.Ratio+d/total, 0.08), 0.92)
@@ -482,7 +497,7 @@ func (a *App) tabContent(k *colors, t *Tab) {
 		ui.For(pane.Live(rev, func() []*Pane { return tabPanes(t) }), func(p *Pane) *Pane { return p }, func(p *Pane) {
 			at := func() placed {
 				if t.Zoom == p {
-					sz := size.Get()
+					sz := size()
 					return placed{0, 0, sz.Width, sz.Height}
 				}
 				panes, _ := layout()
@@ -548,20 +563,26 @@ func (a *App) paneCard(k *colors, t *Tab, p *Pane) ui.Element {
 	// The whole card accepts pane moves, so native and plugin content does
 	// not need to know about the host's split tree.
 	dropAt := ui.NewSignal(paneDropNone)
-	var pointer ui.Point
-	card.OnPointerMove(func(x, y float32) { pointer = ui.Point{X: x, Y: y} })
+	// Drags report where they are in the window; the drop targets are laid
+	// out in the card.
+	placeAt := func(at ui.Point) paneDropPlace {
+		b := card.Bounds()
+		return paneDropAt(at.X-b.X, at.Y-b.Y, b.W, b.H)
+	}
+	takes := func(dragged *Pane) bool { return dragged != p && dragged.Tab == t && t.Zoom == nil }
 	card.OnDragOver(func(dragged *Pane, over bool) {
-		place := paneDropNone
-		if over && dragged != p && dragged.Tab == t && t.Zoom == nil {
-			b := card.Bounds()
-			place = paneDropAt(pointer.X, pointer.Y, b.W, b.H)
+		if !over || !takes(dragged) {
+			dropAt.Set(paneDropNone)
 		}
-		dropAt.Set(place)
+	})
+	card.OnDragMove(func(dragged *Pane, at ui.Point) {
+		if takes(dragged) {
+			dropAt.Set(placeAt(at))
+		}
 	})
 	card.OnDrop(func(dragged *Pane, at ui.Point) {
 		dropAt.Set(paneDropNone)
-		b := card.Bounds()
-		place := paneDropAt(at.X, at.Y, b.W, b.H)
+		place := placeAt(at)
 		a.later(func() { a.movePane(dragged, p, place) })
 	})
 	card.DrawOver(func(painter *ui.Painter, r ui.Rect) {

@@ -55,13 +55,11 @@ func PaneView(options PaneViewOptions) {
 			return
 		}
 		f.PreviewOnly = false
-		if f.FocusSearch {
-			f.FocusTreePending = false
-			if options.OnFocusHandled != nil {
-				options.OnFocusHandled()
-			}
-		} else {
-			f.FocusTreePending = true
+		// The search field has it, or the tree takes it once its rows
+		// show: the pane holds the request from here.
+		f.FocusTreePending = !f.FocusSearch
+		if options.OnFocusHandled != nil {
+			options.OnFocusHandled()
 		}
 		rev.Bump()
 	})
