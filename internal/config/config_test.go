@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -136,8 +137,11 @@ func TestSlashCommandWordsAreAliases(t *testing.T) {
 	if err := DecodeDocument(b, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if err := Validate(doc, home); err != nil {
+	// Seatbelt is macOS's: elsewhere the sandbox is refused, not run unconfined.
+	if err := Validate(doc, home); runtime.GOOS == "darwin" && err != nil {
 		t.Fatalf("aliases must validate: %v", err)
+	} else if runtime.GOOS != "darwin" && (err == nil || !strings.Contains(err.Error(), "macOS only")) {
+		t.Fatalf("the sandbox must be refused off macOS: %v", err)
 	}
 	for path, want := range map[string]string{"sandbox.mode": "On", "claude.permission": "Match larik"} {
 		f, _ := Find(path)

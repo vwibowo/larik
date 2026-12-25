@@ -18,7 +18,7 @@ func TestCheatSheet(t *testing.T) {
 	cmdCheatSheet.Run(a)
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Keyboard Shortcuts") || !tt.HasText("Split Right") || !tt.HasText("Change folder") {
+	if !tt.HasText("Keyboard Shortcuts") || !tt.HasText("Split Right") || !tt.HasText("Move Divider") || !tt.HasText("Change folder") {
 		t.Fatalf("cheat sheet missing rows: %v", tt.Texts())
 	}
 	if runtime.GOOS == "darwin" && !tt.HasText("⌥⇧⌘←→↑↓") {
@@ -39,8 +39,10 @@ func TestCheatSheet(t *testing.T) {
 	if a.cheatQuery != "tab" || !a.tab().Focus.empty {
 		t.Fatalf("typing in the filter: query %q, pane started %v", a.cheatQuery, !a.tab().Focus.empty)
 	}
-	if !tt.HasText("Close Tab") || tt.HasText("Split Right") {
-		t.Fatal("filter tab kept the wrong rows")
+	// Move Divider is a row of the sheet alone: Split Right is also the
+	// pane header's button.
+	if !tt.HasText("Close Tab") || tt.HasText("Move Divider") {
+		t.Fatalf("filter tab kept the wrong rows: %v", tt.Texts())
 	}
 
 	// A rebound command shows its new key; one rebound arrow splits the line.
@@ -55,5 +57,30 @@ func TestCheatSheet(t *testing.T) {
 	tt.Frame()
 	if a.cheatOpen {
 		t.Fatal("Escape did not close the cheat sheet")
+	}
+}
+
+// The filter keeps the groups named by the query whole, and of the others
+// the rows whose title or keys hold it, on every platform's keys.
+func TestFilterCheatMatchesTitlesAndKeys(t *testing.T) {
+	sidebarTestPrefs(t)
+	a := &App{}
+	rows := func(q string) map[string]bool {
+		got := map[string]bool{}
+		for _, g := range filterCheat(a.cheatGroups(), q) {
+			for _, r := range g.rows {
+				got[r.title] = true
+			}
+		}
+		return got
+	}
+	if got := rows("tab"); !got["Close Tab"] || !got["New Tab"] || got["Split Right"] || got["Move Divider"] {
+		t.Errorf("tab: %v", got)
+	}
+	if got := rows("PANES"); !got["Split Right"] || !got["Move Divider"] || got["Close Tab"] {
+		t.Errorf("panes, a group's name: %v", got)
+	}
+	if got := rows("  "); len(got) == 0 {
+		t.Error("a blank query hid every row")
 	}
 }

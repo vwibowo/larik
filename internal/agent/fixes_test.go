@@ -55,8 +55,24 @@ func TestCheckpointStoppedByQuickReplyIsSilent(t *testing.T) {
 	}
 }
 
+// afterCheckpoint answers once the turn's checkpoint has ended, as a model
+// slower than the checkpoint does.
+type afterCheckpoint struct {
+	fake
+	a *Agent
+}
+
+func (f *afterCheckpoint) Send(ctx context.Context, r provider.Request, t func(string)) (*provider.Response, error) {
+	<-f.a.gate
+	return f.fake.Send(ctx, r, t)
+}
+
 func TestCheckpointFailureIsStillReported(t *testing.T) {
-	a, _ := newAgent(t, &fake{script: []*provider.Response{{Reply: "hi"}}})
+	// A model answering at once may end the turn before the checkpoint
+	// starts, which is stopped quietly then (above): this one answers after.
+	f := &afterCheckpoint{fake: fake{script: []*provider.Response{{Reply: "hi"}}}}
+	a, _ := newAgent(t, f)
+	f.a = a
 	a.Snap = &stuckSnap{fail: errors.New("disk full")}
 	var notices []string
 	a.Ev.Notice = func(s string) { notices = append(notices, s) }

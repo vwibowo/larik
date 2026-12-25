@@ -478,8 +478,10 @@ func (c *Client) Prompt(ctx context.Context, sid string, blocks []Block) (*Promp
 	go func() {
 		select {
 		case <-ctx.Done():
-			_ = c.Notify("session/cancel", map[string]any{"sessionId": sid})
+			// Closed before the agent hears of it: its reply, ending the
+			// call, must find the prompt cancelled.
 			close(cancelled)
+			_ = c.Notify("session/cancel", map[string]any{"sessionId": sid})
 			select { // the agent ends the turn with stopReason cancelled; do not wait forever for it
 			case <-time.After(5 * time.Second):
 				stop()

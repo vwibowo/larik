@@ -5,6 +5,7 @@ import (
 
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -21,6 +22,15 @@ func quickModel(t *testing.T) (*model, string) {
 	return m, home
 }
 
+// needsSeatbelt skips a test that saves the sandbox on, which config
+// validation refuses where Seatbelt is missing: everywhere but macOS.
+func needsSeatbelt(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("the sandbox is macOS's Seatbelt")
+	}
+}
+
 func lastBlock(m *model) *block { return m.blocks[len(m.blocks)-1] }
 
 func saved(t *testing.T, home string) config.Document {
@@ -33,6 +43,7 @@ func saved(t *testing.T, home string) config.Document {
 }
 
 func TestSandboxCommandSavesAndMarksRestart(t *testing.T) {
+	needsSeatbelt(t)
 	m, home := quickModel(t)
 	m.command("/sandbox")
 	if b := lastBlock(m); b.k != kInfo || !strings.Contains(b.text, "/sandbox on | off") || !strings.Contains(b.text, "restart") {
@@ -72,6 +83,7 @@ func TestSandboxCommandSavesAndMarksRestart(t *testing.T) {
 // Saving one setting must keep every other saved override, the sandbox above all: losing sandbox.mode would quietly
 // turn the sandbox off at the next start. Seeded with a real config.json shape, not an empty one.
 func TestQuickCommandsKeepOtherSettings(t *testing.T) {
+	needsSeatbelt(t)
 	m, home := quickModel(t)
 	seed := `{"bash_timeout_s": 300, "compaction": {"enabled": true}, "context_window": null, "max_output_tokens": null,
   "reasoning_effort": "medium", "sandbox": {"mode": "project", "network": "all", "write": ["/tmp/x"]},
@@ -163,6 +175,7 @@ func TestApprovalsCommand(t *testing.T) {
 
 // An agent larik cannot confine must not be left unable to start: refuse the save that would do it.
 func TestSandboxOnIsRefusedWhereTheAgentCouldNotStart(t *testing.T) {
+	needsSeatbelt(t)
 	m, home := quickModel(t)
 	m.opt.APIType, m.opt.Title = "claude-code", "claude-code/opus"
 	m.command("/sandbox on") // Claude Code under the default (match) sandboxes itself
@@ -204,5 +217,21 @@ func TestReloadQuitsOnlyWhenIdle(t *testing.T) {
 	}
 	if _, ok := cmd().(tea.QuitMsg); !ok {
 		t.Fatalf("%T", cmd())
+	}
+}
+
+// Off macOS there is no sandbox to turn on: /sandbox on says so and saves
+// nothing, so the next start does not fail.
+func TestSandboxOnIsRefusedOffMacOS(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS has Seatbelt")
+	}
+	m, home := quickModel(t)
+	m.command("/sandbox on")
+	if b := lastBlock(m); b.k != kError || !strings.Contains(b.text, "macOS only") {
+		t.Fatalf("%+v", *b)
+	}
+	if _, err := os.Stat(filepath.Join(home, "config.json")); !os.IsNotExist(err) {
+		t.Fatal("a refused /sandbox on wrote config.json")
 	}
 }
