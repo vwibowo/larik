@@ -43,6 +43,19 @@ Settings › Themes picks one theme for the whole window, not for the terminals 
 
 Each theme has a light and a dark kind, and Appearance picks between them; a few have no light kind of their own and show their dark one in both. A theme paints the window in its own opaque colors, so window blur is off while one is chosen (Larik brings it back). Terminal colors come from the theme's status and syntax colors: each ANSI color is the theme's color nearest that hue, or Larik's where it has none, and every color is kept readable on the theme's background. Web pages in Browser panes keep the colors of their sites. Earlier per-terminal Ghostty theme choices are not carried over.
 
+## Driving Desktop in end-to-end tests
+
+A build with the `e2e` tag includes MyGo's automation plugin, which lets a test runner or a script drive the window from another process: list windows, read the accessibility tree with the app's element keys, press buttons, type, choose menu items, capture PNGs, and wait for the window to settle. Run such a build only in an isolated instance, with its own directories and without `LARIK_DESKTOP_CONTROL` from the shell it starts in:
+
+```sh
+go build -tags e2e -o /tmp/larik-e2e ./cmd/larik
+env -u LARIK_DESKTOP_CONTROL LARIK_HOME=$(mktemp -d) LARIK_DESKTOP_DIR=$(mktemp -d) \
+  MYGO_AUTOMATION=/tmp/larik-e2e.sock /tmp/larik-e2e desktop
+echo '{"id": 1, "method": "windows"}' | nc -U /tmp/larik-e2e.sock
+```
+
+The protocol is newline-delimited JSON over a socket only your user can open; MyGo's `mygo-automation` client gives agents compact snapshots of it. Everyday and release builds leave the plugin out. Agents working in Desktop use `larik desktop control`, not this. A window with blur captures without the blur behind it: turn blur off in the instance's settings for captures that look like the screen.
+
 ## Undo Close
 
 Closing a pane or tab in which a program other than the shell runs, such as an agent, a dev server or ssh, asks first and names the programs; closing several tabs asks once. Idle shells, empty panes and Browser, Files and Database panes close at once, and agents closing panes through `larik desktop control` are never asked. Turn the question off with its **Don't ask again** box or Settings › Workspace › Ask before closing a running program.

@@ -155,7 +155,8 @@ func (a *App) toastClosed(item *closedItem) {
 	if item.tab != nil {
 		what = locales.UndoCloseTab()
 	}
-	c.AddToast(ui.Toast{ID: undoCloseToast, Title: what, Action: locales.UndoCloseAction(), OnAction: func() {
+	// As long as ToastAction shows a toast with an action: time to reach it.
+	c.AddToast(ui.Toast{ID: undoCloseToast, Title: what, Timeout: 8 * time.Second, Action: locales.UndoCloseAction(), OnAction: func() {
 		a.reopenItem(item)
 		a.changed()
 	}})
