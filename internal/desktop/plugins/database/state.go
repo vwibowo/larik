@@ -304,8 +304,18 @@ func (d *State) ClearProfile() {
 	d.InspectorField = -1
 	d.ResetBrowse()
 	for i := range d.Results {
-		d.Results[i] = ResultView{SelectedRow: -1}
+		d.Results[i].reset()
 	}
+}
+
+// reset empties the view for another connection. Its signals stay, and
+// are emptied: the grid the view made is bound to them, and a view
+// without them would fail the next frame.
+func (v *ResultView) reset() {
+	sel, cells, layout, cols := v.Selection, v.Cells, v.Layout, v.selectedColumns
+	*v = ResultView{SelectedRow: -1, Selection: sel, Cells: cells, Layout: layout, selectedColumns: cols}
+	v.ClearSelection()
+	v.Layout.Set(ui.TableLayout{})
 }
 
 // Guard runs action now, or holds it until the user decides what happens to

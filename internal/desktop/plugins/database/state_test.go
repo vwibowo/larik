@@ -45,3 +45,16 @@ func TestFitResultColumnsUsesLoadedValues(t *testing.T) {
 		t.Fatalf("column widths: %#v", v.ColumnWidths())
 	}
 }
+
+func TestClearProfileKeepsResultSignals(t *testing.T) {
+	d := NewState()
+	defer d.Close()
+	v := d.CurrentResult()
+	sel := v.Selection
+	sel.Add(3)
+	d.ClearProfile()
+	v = d.CurrentResult()
+	if v.Selection != sel || v.Selection.Len() != 0 || v.Cells == nil || v.Layout == nil || v.SelectedRow != -1 {
+		t.Fatalf("after ClearProfile: selection %p (was %p) len %d cells %v layout %v row %d", v.Selection, sel, v.Selection.Len(), v.Cells != nil, v.Layout != nil, v.SelectedRow)
+	}
+}

@@ -165,3 +165,26 @@ func TestChooserFocusesFirstChoice(t *testing.T) {
 		t.Fatalf("chooser did not focus Terminal: focused=%v request=%v", tt.Focused("Open Terminal"), a.focusReq)
 	}
 }
+
+// TestDatabaseSwitchingConnectionsKeepsDrawing switches connections while
+// the results show, as saving a new connection does: the results' views
+// are emptied for the new one and the next frames must still draw them.
+func TestDatabaseSwitchingConnectionsKeepsDrawing(t *testing.T) {
+	d := databasepane.NewState()
+	defer d.Close()
+	d.Profile = "first"
+	p := &Pane{instance: d}
+	a, _ := focusTestApp(p)
+	a.dbStore = &databaseStore{profiles: map[string]database.ConnectionConfig{
+		"first": {Driver: "sqlite"}, "second": {Driver: "sqlite"},
+	}}
+	a.ensureDatabaseEditor(p)
+	tt := ui.NewTester(func() { a.databaseView(p, 1) }, 1100, 600)
+	tt.Frame()
+	a.databaseSwitchProfile(p, "second")
+	tt.Frame()
+	tt.Frame()
+	if d.Profile != "second" || d.CurrentResult().Selection == nil {
+		t.Fatalf("after switching: profile %q selection %v", d.Profile, d.CurrentResult().Selection)
+	}
+}
