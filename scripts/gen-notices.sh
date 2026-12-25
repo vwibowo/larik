@@ -25,6 +25,16 @@ modules=$(
 )
 [[ -n $modules ]] || die 'go list found no modules'
 
+# Packages may keep a NOTICE of their own below their module's root, as
+# MyGo's plugins do for code derived from other projects.
+package_dirs=$(
+  for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+    CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go list -deps \
+      -f '{{if not .Standard}}{{with .Module}}{{if not .Main}}{{$.ImportPath}} {{$.Dir}} {{.Dir}}{{end}}{{end}}{{end}}' \
+      ./cmd/larik
+  done | sort -u
+)
+
 # Homebrew moves Go's LICENSE out of GOROOT, one directory up.
 goroot=$(go env GOROOT)
 go_license=$goroot/LICENSE
@@ -49,6 +59,13 @@ trap 'rm -f "$tmp"' EXIT
       cat "$notice"
     done
   done <<< "$modules"
+  while read -r pkg dir moddir; do
+    [[ $dir != "$moddir" ]] || continue
+    find "$dir" -maxdepth 1 -type f -iname 'notice*' | sort | while read -r notice; do
+      printf '\n================ %s (NOTICE) ================\n\n' "$pkg"
+      cat "$notice"
+    done
+  done <<< "$package_dirs"
 } > "$tmp"
 # Normalize license files that contain trailing spaces so generated notices
 # pass repository whitespace checks without changing their license text.
