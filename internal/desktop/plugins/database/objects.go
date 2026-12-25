@@ -191,6 +191,9 @@ func Objects(theme *ui.Theme, d *State, onOpen func(database.Table), menu func(*
 				row.ContextMenu(func(m *ui.Menu) { menu(m, table) })
 			}).Expanded(open).RowLabel(objectNode.label).Label("Database objects").Style(s.Padding(6, 8))
 			ui.Show(pane.Bool(rev, func() bool { schemas, _, _ := d.visibleObjects(); return len(schemas) == 0 }), func() {
+				ui.Show(pane.Bool(rev, func() bool { return d.SchemaLoad.Busy }), func() {
+					ui.Row().Style(s.Padding(12, 12, 0, 12)).Children(func() { pane.Spinner(14) })
+				})
 				ui.Text(pane.Live(rev, func() string {
 					switch {
 					case d.SchemaLoad.Busy:

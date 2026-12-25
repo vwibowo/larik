@@ -201,11 +201,17 @@ func PreviewView(theme *ui.Theme, v PreviewViewOptions) {
 			case "web":
 				ui.WebView(p.Web).Key("pdf-preview").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 					ui.Show(pane.Bool(rev, func() bool { return p.Loading }), func() {
-						ui.Text("Loading preview…").Style(s.FontSize(12), s.Padding(6, 10), s.Radius(6), s.Background(theme.Background), s.Position(s.Absolute), s.Top(12), s.Left(12))
+						ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(6, 10), s.Radius(6), s.Background(theme.Background), s.Position(s.Absolute), s.Top(12), s.Left(12)).Children(func() {
+							pane.Spinner(12)
+							ui.Text("Loading preview…").Style(s.FontSize(12))
+						})
 					})
 				})
 			case "loading":
-				ui.Text("Loading preview…").Style(s.FontSize(12), muted, s.Margin(s.AutoMargin))
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Margin(s.AutoMargin)).Children(func() {
+					pane.Spinner(14)
+					ui.Text("Loading preview…").Style(s.FontSize(12), muted)
+				})
 			case "markdown":
 				p.editorFocused = false
 				markdownPreview(theme, f, v)

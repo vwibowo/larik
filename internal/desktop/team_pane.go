@@ -785,6 +785,7 @@ func (a *App) taskEditor(k *colors, s *tasksplugin.State, task team.Task) {
 				ui.DynamicOn(choice, func(roleChoice) {
 					ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(5), style.Wrap(true)).Children(func() {
 						if s.EditRolesLoading {
+							pane.Spinner(12)
 							ui.Text("Loading roles…").Style(style.FontSize(11.5), style.TextColor(k.textMuted))
 						}
 						for _, h := range s.EditRoles {

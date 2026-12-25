@@ -470,6 +470,7 @@ func resultsStatus(theme *ui.Theme, d *State, opts ResultsOptions) {
 		noKey, narrow            bool
 		pageCount                int
 		queryBusy, rowsBusy      bool
+		busy                     bool
 		first, last              bool
 		pageSize                 int
 	}
@@ -488,7 +489,8 @@ func resultsStatus(theme *ui.Theme, d *State, opts ResultsOptions) {
 			if opts.HasSharedFailure {
 				st.text = ""
 			}
-			st.quiet = d.Loading() || d.SchemaLoad.Busy || strings.HasPrefix(st.text, "Exported ") || strings.HasPrefix(st.text, "Copied ") || strings.HasPrefix(st.text, "Pasted ") || st.text == "Query cancelled"
+			st.busy = d.Loading() || d.SchemaLoad.Busy
+			st.quiet = st.busy || strings.HasPrefix(st.text, "Exported ") || strings.HasPrefix(st.text, "Copied ") || strings.HasPrefix(st.text, "Pasted ") || st.text == "Query cancelled"
 		} else {
 			label := fmt.Sprintf("%d rows · %s", len(r.Rows), Timing(v.Elapsed))
 			if data && len(r.Rows) > 0 {
@@ -528,6 +530,9 @@ func resultsStatus(theme *ui.Theme, d *State, opts ResultsOptions) {
 			color := style.TextColor(theme.Danger)
 			if st.quiet {
 				color = muted
+			}
+			if st.busy {
+				pane.Spinner(11)
 			}
 			ui.Text(st.text).Style(style.FontSize(11), color, style.Grow(1), style.SingleLine(true))
 		case st.label != "":
