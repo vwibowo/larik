@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"slices"
 	"time"
@@ -136,6 +137,27 @@ func (a *App) pushClosed(item *closedItem) {
 			a.onMain(func() { a.endClosed(item) })
 		})
 	}
+	a.toastClosed(item)
+}
+
+// undoCloseToast names the toast that offers to bring back what was
+// closed last: a later close takes its place.
+const undoCloseToast = "undo-close"
+
+// toastClosed offers Undo in a toast of the main window, beside ⇧⌘T.
+func (a *App) toastClosed(item *closedItem) {
+	c := a.ctx
+	if c == nil {
+		return
+	}
+	what := "Pane closed"
+	if item.tab != nil {
+		what = "Tab closed"
+	}
+	c.AddToast(ui.Toast{ID: undoCloseToast, Title: what, Action: "Undo", OnAction: func() {
+		a.reopenItem(item)
+		a.changed()
+	}})
 }
 
 // endClosed ends the kept sessions of an item and forgets it.
@@ -205,10 +227,21 @@ func (a *App) reopenClosed() {
 	if len(a.closed) == 0 {
 		return
 	}
-	item := a.closed[len(a.closed)-1]
-	a.closed = a.closed[:len(a.closed)-1]
+	a.reopenItem(a.closed[len(a.closed)-1])
+}
+
+// reopenItem brings back a closed pane or tab, if it is still kept.
+func (a *App) reopenItem(item *closedItem) {
+	i := slices.Index(a.closed, item)
+	if i < 0 {
+		return
+	}
+	a.closed = slices.Delete(a.closed, i, i+1)
 	if item.expire != nil {
 		item.expire.Stop()
+	}
+	if c := a.ctx; c != nil {
+		c.CloseToast(undoCloseToast)
 	}
 	if item.tab != nil {
 		a.reopenTab(item)

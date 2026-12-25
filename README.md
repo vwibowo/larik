@@ -581,8 +581,8 @@ larik conversation comes back as `larik -r ID` in its folder. It also restarts C
 - **Attention.** larik reports what it is doing over OSC 7501, so its panes show working, blocked (waiting for you) or
   done. The Activity view (⇧⌘A) lists which panes are waiting on you, need a look, are working, or are done. Closing the
   window leaves Desktop in the menu bar or system tray, listing agents that wait on you and notifying you; Quit ends it.
-- **Undo close.** Reopen Closed Pane (⇧⌘T) brings back a closed pane or tab with its terminals still running, for one
-  minute by default (Settings › Workspace › Undo Close).
+- **Undo close.** Reopen Closed Pane (⇧⌘T), or Undo in the toast a close shows, brings back a closed pane or tab with
+  its terminals still running, for one minute by default (Settings › Workspace › Undo Close).
 - **Other machines.** The machine name in the title bar switches the window to another machine reached over SSH, with
   larik installed there; see [docs/desktop.md](docs/desktop.md#other-machines).
 - **Phone.** `larik desktop phone pair | list | revoke <id>` pairs a phone to follow and answer agents; see
