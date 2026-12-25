@@ -101,20 +101,37 @@ func (a *App) keepMainVibrant(settingsFocused bool) {
 	}
 }
 
+// settingsLook is what the Settings window's elements are made for.
+type settingsLook struct {
+	theme       string
+	dark, glass bool
+}
+
 func (a *App) settingsView() {
 	c := ui.Current()
-	applyDesktopTheme()
-	t := c.Theme()
-	themed := !activeTheme().isLarik()
-	glass := windowVibrancy() != mygo.VibrancyNone
+	rev := a.revision()
+	// The root does not see the window's overlays, and this window is not
+	// the main one: its input bumps the revision too.
+	c.Root().ObserveInput(func(ui.InputEvent) { a.bump() })
+	ui.Watch(pane.Live(rev, func() string { return activeTheme().id }), func(string, string) { applyDesktopTheme() })
+	ui.DynamicOn(func() settingsLook {
+		rev.Track()
+		return settingsLook{activeTheme().id, c.Theme().Dark, windowVibrancy() != mygo.VibrancyNone}
+	}, func(look settingsLook) { a.settingsBody(look) })
+}
+
+func (a *App) settingsBody(look settingsLook) {
+	c := ui.Current()
+	rev := a.revision()
+	themed := look.theme != "" && !activeTheme().isLarik()
 	background, sidebar := style.Hex("#f5f5f7"), style.Hex("#e9e9ee")
-	if t.Dark {
+	if look.dark {
 		background, sidebar = style.Hex("#1c1c1e"), style.Hex("#252529")
 	}
 	if themed {
 		background, sidebar = style.Palette.Background, colorsOf().panel
-	} else if glass {
-		if t.Dark {
+	} else if look.glass {
+		if look.dark {
 			background = style.RGBA(28, 28, 30, 195)
 			sidebar = style.RGBA(38, 38, 40, 185)
 		} else {
@@ -127,8 +144,7 @@ func (a *App) settingsView() {
 		ui.Column().Style(style.Width(220), style.Height(style.Fill), style.Padding(0, 12, 18, 12), style.Gap(0), style.Background(sidebar), style.BorderColor(style.Palette.
 			Border), style.BorderWidth(0, 1, 0, 0)).Children(func() {
 			ui.Box().Style(style.Width(style.Fill), style.Height(70)).DragWindow()
-			// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep a.settingsSearch in a *ui.Signal and pass it
-			ui.SearchField(&a.settingsSearch).
+			ui.SearchField(pane.Ptr(rev, &a.settingsSearch)).
 				Placeholder("Search settings").
 				OnChange(func() {
 					for i := range settingsEntries {
@@ -137,73 +153,77 @@ func (a *App) settingsView() {
 							break
 						}
 					}
+					a.bump()
 				}).Key("settings-search").
 				Style(style.Width(style.Fill), style.Height(29)).Label("Search settings")
 
 			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-				group, visible := "", 0
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				for i, entry := range settingsEntries {
-					if !settingsMatches(i, a.settingsSearch) {
-						continue
-					}
-					visible++
-					currentGroup := entry.group
-					if a.settingsSearch != "" {
-						currentGroup = "Results"
-					}
-					if currentGroup != group {
-						group = currentGroup
-						ui.Text(group).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted), style.Padding(18, 8, 6, 8))
-					}
-					row := ui.Box().Key("settings-section-"+entry.title).Style(style.Width(style.Fill), style.Padding(7, 10), style.Radius(6)).Focusable().Role(ui.RoleButton).Label(entry.title)
-					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-					if i == a.settingsSection {
+				ui.DynamicOn(pane.Live(rev, func() string { return a.settingsSearch }), func(query string) {
+					group, visible := "", 0
+					for i, entry := range settingsEntries {
+						if !settingsMatches(i, query) {
+							continue
+						}
+						visible++
+						currentGroup := entry.group
+						if query != "" {
+							currentGroup = "Results"
+						}
+						if currentGroup != group {
+							group = currentGroup
+							ui.Text(group).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted), style.Padding(18, 8, 6, 8))
+						}
+						chosen := style.Hex("#c7dcf7")
 						if themed {
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-							row.Background(style.Palette.Accent.Alpha(0.24))
-						} else if t.Dark {
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-							row.Background(style.Hex("#20568e"))
-						} else {
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-							row.Background(style.Hex("#c7dcf7"))
+							chosen = style.Palette.Accent.Alpha(0.24)
+						} else if look.dark {
+							chosen = style.Hex("#20568e")
 						}
-					} else if row.Hovered() {
-						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-						row.Background(style.Palette.Text.Alpha(0.07))
+						picked := pane.Bool(rev, func() bool { return a.settingsSection == i })
+						row := ui.Box().Key("settings-section-"+entry.title).Style(style.Width(style.Fill), style.Padding(7, 10), style.Radius(6),
+							pane.Attr(rev, func() style.Attr {
+								if picked() {
+									return style.Background(chosen)
+								}
+								return style.Hover(style.Background(style.Palette.Text.Alpha(0.07)))
+							})).Focusable().Role(ui.RoleButton).Label(entry.title)
+						row.Children(func() {
+							ui.Text(entry.title).Style(style.FontSize(13), style.FontWeight(550), style.TextColor(func() style.Color {
+								if picked() && look.dark && !themed {
+									return style.Hex("#ffffff")
+								}
+								return style.Palette.Text
+							}))
+						})
+						row.OnClick(func() {
+							a.settingsSection = i
+							a.bump()
+						})
 					}
-					row.Children(func() {
-						color := style.Palette.Text
-						if i == a.settingsSection && t.Dark && !themed {
-							color = style.Hex("#ffffff")
-						}
-						ui.Text(entry.title).Style(style.FontSize(13), style.FontWeight(550), style.TextColor(color))
-					})
-					// TODO(mygo 1.0): this handler changes a.settingsSection, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-					row.OnClick(func() {
-						a.settingsSection = i
-					})
-				}
-				if visible == 0 {
-					settingsHint("No matching settings")
-				}
+					if visible == 0 {
+						settingsHint("No matching settings")
+					}
+				})
 			})
 		})
 		ui.ScrollView().Style(style.Grow(1), style.Height(style.Fill), style.MinWidth(0)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(20, 28), style.Gap(16)).Children(func() {
 				ui.Text("Settings").Style(style.FontSize(17), style.FontWeight(style.Bold))
-				entry := settingsEntries[a.settingsSection]
-				ui.Text(entry.title).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
-				entry.render(a)
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if a.settingsError != "" {
-					ui.Text(a.settingsError).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
-				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if a.settingsNotice != "" {
-					ui.Text(a.settingsNotice).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-				}
+				ui.DynamicOn(pane.Live(rev, func() int { return a.settingsSection }), func(section int) {
+					entry := settingsEntries[section]
+					ui.Column().Style(style.Width(style.Fill), style.Gap(16)).Children(func() {
+						ui.Text(entry.title).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
+						entry.render(a)
+					})
+				})
+				errText := pane.Live(rev, func() string { return a.settingsError })
+				ui.Show(func() bool { return errText() != "" }, func() {
+					ui.Text(errText).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+				})
+				notice := pane.Live(rev, func() string { return a.settingsNotice })
+				ui.Show(func() bool { return notice() != "" }, func() {
+					ui.Text(notice).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				})
 			})
 		})
 	})
@@ -270,77 +290,97 @@ func settingsRow(title, description string, control func()) {
 	})
 }
 
-func settingsChrome() pane.SettingsChrome {
+func (a *App) settingsChrome() pane.SettingsChrome {
 	return pane.SettingsChrome{
-		Group:   func(title string, content func()) { settingsGroup(title, content) },
-		Row:     func(title, description string, control func()) { settingsRow(title, description, control) },
+		Rev:   a.revision(),
+		Group: func(title string, content func()) { settingsGroup(title, content) },
+		Row:   func(title, description string, control func()) { settingsRow(title, description, control) },
+		RowLive: func(title string, description func() string, control func()) {
+			settingsRowLive(a.revision(), title, description, control)
+		},
 		Divider: func() { settingsDivider() },
 		Hint:    func(message string) { settingsHint(message) },
 	}
 }
 
+// settingsRowLive is settingsRow with a description that follows the
+// revision.
+func settingsRowLive(rev *pane.Rev, title string, description func() string, control func()) {
+	text := pane.Live(rev, description)
+	ui.Row().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(16), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+			ui.Text(title).Style(style.FontSize(13), style.FontWeight(550))
+			ui.Text(text).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.MaxWidth(450))
+		})
+		control()
+	})
+}
+
+// settingsSwitch is a switch of a setting: get reads it, set changes it
+// as the user turns it.
+func (a *App) settingsSwitch(key, label string, get func() bool, set func(bool)) ui.Element {
+	on := pane.Field(a.revision(), get, set)
+	return ui.Switch(on, "").Key(key).Label(label)
+}
+
+// settingsSelect is a menu of a setting's choices, by their labels.
+func (a *App) settingsSelect(key string, labels []string, get func() string, set func(string)) ui.Element {
+	choice := pane.Field(a.revision(), get, set)
+	return ui.Select(choice, labels).Key(key)
+}
+
 func (a *App) windowSettings() {
 	settingsGroup("", func() {
 		settingsRow("Blurred window background", "Blur the Desktop background where supported; with reduced opacity, blur extends behind the panes.", func() {
-			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep prefs.WindowBlur in a *ui.Signal and pass it
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if runtime.GOOS != "linux" && ui.Switch(&prefs.WindowBlur).Key("window-blur").Label("Blurred window background").Changed() {
-				a.setWindowBlur(prefs.WindowBlur)
+			if runtime.GOOS != "linux" {
+				a.settingsSwitch("window-blur", "Blurred window background", func() bool { return prefs.WindowBlur }, a.setWindowBlur)
 			}
 		})
 		settingsDivider()
 		settingsRow("Desktop opacity", "Set transparency for the entire Desktop window, including pane content.", func() {
 			ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-				value := prefs.DesktopOpacity
-				// TODO(mygo 1.0): ui.Slider takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
-				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if ui.Slider(&value, 0.3, 1).Key("desktop-opacity").Style(style.Width(160)).Changed() {
-					a.setDesktopOpacity(value)
-				}
-				ui.Textf("%.0f%%", prefs.DesktopOpacity*100).Style(style.FontSize(12))
+				value := pane.Field(a.revision(), func() float64 { return prefs.DesktopOpacity }, a.setDesktopOpacity)
+				ui.Slider(value, 0.3, 1).Key("desktop-opacity").Style(style.Width(160))
+				ui.Text(pane.Live(a.revision(), func() string { return fmt.Sprintf("%.0f%%", prefs.DesktopOpacity*100) })).Style(style.FontSize(12))
 			})
 		})
 	})
 }
 
 func (a *App) appearanceSettings() {
+	rev := a.revision()
 	settingsGroup("", func() {
 		settingsRow("Appearance", "Choose the app’s color scheme.", func() {
-			appearance := map[string]string{"": "System", "light": "Light", "dark": "Dark"}[prefs.Appearance]
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep appearance in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Select(&appearance, []string{"System", "Light", "Dark"}).Key("appearance").Style(style.Width(150)).Changed() {
-				v := map[string]string{"System": "", "Light": "light", "Dark": "dark"}[appearance]
-				a.setAppearance(v)
-			}
+			a.settingsSelect("appearance", []string{"System", "Light", "Dark"},
+				func() string {
+					return map[string]string{"": "System", "light": "Light", "dark": "Dark"}[prefs.Appearance]
+				},
+				func(v string) { a.setAppearance(map[string]string{"System": "", "Light": "light", "Dark": "dark"}[v]) }).Style(style.Width(150))
 		})
 	})
 	settingsGroup("Theme", func() {
 		settingsRow("Search themes", "A theme colors the window, its panes, and the terminals. Each has a light and a dark kind that Appearance picks between.", func() {
-			// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep a.settingsThemeSearch in a *ui.Signal and pass it
-			ui.SearchField(&a.settingsThemeSearch).Placeholder("Search themes").Key("theme-search").Style(style.Width(210))
+			ui.SearchField(pane.Ptr(rev, &a.settingsThemeSearch)).Placeholder("Search themes").Key("theme-search").Style(style.Width(210))
 		})
 		settingsDivider()
-		a.themeGallery()
+		ui.DynamicOn(pane.Live(rev, func() string { return a.settingsThemeSearch }), func(query string) {
+			a.themeGallery(query)
+		})
 	})
 }
 
 // themeGallery lists the themes as cards that show each as it looks now:
 // its panes' face, its text, its accent and the colors of its terminals.
-func (a *App) themeGallery() {
+// The Settings window is made anew as the theme changes.
+func (a *App) themeGallery(query string) {
 	c := ui.Current()
 	dark := c.Theme().Dark
 	chosen := activeTheme().id
 	ui.Column().Style(style.Padding(12, 16), style.Gap(9)).Children(func() {
 		shown := 0
 		ui.Box().Style(style.Columns(style.Repeat(3, style.Fr(1))), style.Gap(8), style.Width(style.Fill)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, th := range desktopThemes() {
-				if a.settingsThemeSearch != "" && !strings.Contains(strings.ToLower(th.name), strings.ToLower(a.settingsThemeSearch)) {
+				if query != "" && !strings.Contains(strings.ToLower(th.name), strings.ToLower(query)) {
 					continue
 				}
 				shown++
@@ -350,25 +390,20 @@ func (a *App) themeGallery() {
 				if !th.isLarik() {
 					accent = th.variant(dark).primary
 				}
-				// TODO(mygo 1.0): .Background(look.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				card := ui.Column().Key("theme-"+id).Style(style.Padding(9), style.Gap(6), style.Radius(8), style.Background(look.Background), style.BorderWidth(1), style.BorderColor(style.Palette.
-					Border)).Focusable().Role(ui.RoleButton).Label(name)
+				border := style.Of(style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 				if chosen == id {
-					// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-					card.BorderWidth(2).BorderColor(style.Palette.Accent)
+					border = style.Of(style.BorderWidth(2), style.BorderColor(style.Palette.Accent))
 				}
+				card := ui.Column().Key("theme-"+id).Style(style.Padding(9), style.Gap(6), style.Radius(8), style.Background(look.Background), border).
+					Focusable().Role(ui.RoleButton).Label(name)
 				card.Children(func() {
 					ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						// TODO(mygo 1.0): .Background(accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(accent), style.NoShrink(true))
-						// TODO(mygo 1.0): .TextColor(look.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(name).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(look.Foreground), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 					})
 					for row := 0; row < 2; row++ {
 						ui.Row().Style(style.Gap(2)).Children(func() {
 							for _, color := range look.Palette[row*8 : row*8+8] {
-								// TODO(mygo 1.0): .Background(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Box().Style(style.Width(8), style.Height(8), style.Radius(2), style.Background(color))
 							}
 						})
@@ -376,6 +411,7 @@ func (a *App) themeGallery() {
 				})
 				card.OnClick(func() {
 					a.setTheme(id)
+					a.bump()
 				})
 			}
 		})
@@ -387,7 +423,7 @@ func (a *App) themeGallery() {
 
 func (a *App) terminalSettings() {
 	terminalplugin.Settings(terminalplugin.SettingsOptions{
-		Chrome: settingsChrome(), FontSize: &prefs.FontSize, CopyOnSelect: &prefs.CopyOnSelect,
+		Chrome: a.settingsChrome(), FontSize: &prefs.FontSize, CopyOnSelect: &prefs.CopyOnSelect,
 		ScrollSpeed: &prefs.ScrollSpeed, ResumeAgents: prefs.resumeAgentsOn(),
 		SetResumeAgents:    func(value bool) { prefs.ResumeAgents = &value },
 		SetDefaultFontSize: a.setDefaultFontSize, Apply: a.applyTerminalSettings, Save: a.savePreferences,
@@ -395,36 +431,27 @@ func (a *App) terminalSettings() {
 }
 
 func (a *App) workspaceSettings() {
+	save := func() { a.savePreferences() }
 	settingsGroup("Tabs and splits", func() {
 		settingsRow("New tab placement", "Place a new tab after the current tab or at the end.", func() {
-			choice := map[string]string{"after-current": "After current", "end": "At end"}[prefs.NewTabPlacement]
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep choice in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Select(&choice, []string{"After current", "At end"}).Key("tab-placement").Style(style.Width(140)).Changed() {
-				prefs.NewTabPlacement = map[string]string{"After current": "after-current", "At end": "end"}[choice]
-				a.savePreferences()
-			}
+			a.settingsSelect("tab-placement", []string{"After current", "At end"},
+				func() string {
+					return map[string]string{"after-current": "After current", "end": "At end"}[prefs.NewTabPlacement]
+				},
+				func(v string) {
+					prefs.NewTabPlacement = map[string]string{"After current": "after-current", "At end": "end"}[v]
+					save()
+				}).Style(style.Width(140))
 		})
 		settingsDivider()
 		settingsRow("Equalize splits on create", "Make every split in the tab equal when creating a new pane.", func() {
-			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep prefs.EqualizeOnSplit in a *ui.Signal and pass it
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Switch(&prefs.EqualizeOnSplit).Key("equalize-splits").Changed() {
-				a.savePreferences()
-			}
+			a.settingsSwitch("equalize-splits", "Equalize splits on create", func() bool { return prefs.EqualizeOnSplit },
+				func(on bool) { prefs.EqualizeOnSplit = on; save() })
 		})
 		settingsDivider()
 		settingsRow("Hide the tab bar with one tab", "Show tabs in the title bar only when the window has more than one.", func() {
-			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep prefs.HideSingleTab in a *ui.Signal and pass it
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Switch(&prefs.HideSingleTab).Key("hide-single-tab").Changed() {
-				a.savePreferences()
-			}
+			a.settingsSwitch("hide-single-tab", "Hide the tab bar with one tab", func() bool { return prefs.HideSingleTab },
+				func(on bool) { prefs.HideSingleTab = on; save() })
 		})
 		settingsDivider()
 		trayName := "menu bar"
@@ -432,77 +459,53 @@ func (a *App) workspaceSettings() {
 			trayName = "system tray"
 		}
 		settingsRow("Show Larik in the "+trayName, "Closing the window keeps Desktop there, listing agents that wait on you on every machine. Quit ends it.", func() {
-			shown := !prefs.TrayHidden
-			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep shown in a *ui.Signal and pass it
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Switch(&shown).Key("show-tray").Changed() {
-				prefs.TrayHidden = !shown
-				a.savePreferences()
+			a.settingsSwitch("show-tray", "Show Larik in the "+trayName, func() bool { return !prefs.TrayHidden }, func(on bool) {
+				prefs.TrayHidden = !on
+				save()
 				applyTrayPref(a)
-			}
+			})
 		})
 		if runtime.GOOS == "darwin" {
 			settingsDivider()
 			settingsRow("⌘Q keeps Larik in the menu bar", "⌘Q closes the window instead of quitting, so Desktop keeps watching your agents. Quit Larik Desktop in the menu bar ends it.", func() {
-				on := prefs.QuitKeepsTray && trayOn()
-				// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
-				// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if ui.Switch(&on).Key("quit-keeps-tray").Disabled(!trayOn()).Changed() {
+				a.settingsSwitch("quit-keeps-tray", "⌘Q keeps Larik in the menu bar", func() bool { return prefs.QuitKeepsTray && trayOn() }, func(on bool) {
 					prefs.QuitKeepsTray = on
-					a.savePreferences()
+					save()
 					a.syncQuitMenu()
-				}
+				}).Disabled(pane.Bool(a.revision(), func() bool { return !trayOn() }))
 			})
 		}
 		settingsDivider()
 		settingsRow("Ask before closing a running program", "Closing a pane or tab in which a program other than the shell runs, such as an agent or a dev server, asks first.", func() {
-			ask := !prefs.CloseNoConfirm
-			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep ask in a *ui.Signal and pass it
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Switch(&ask).Key("confirm-close").Changed() {
-				prefs.CloseNoConfirm = !ask
-				a.savePreferences()
-			}
+			a.settingsSwitch("confirm-close", "Ask before closing a running program", func() bool { return !prefs.CloseNoConfirm },
+				func(on bool) { prefs.CloseNoConfirm = !on; save() })
 		})
 		settingsDivider()
 		settingsRow("Ask before quitting while the AI team works", "Quitting Larik Desktop while tasks run, wait or are queued asks first, since no task starts or is reviewed while it is quit.", func() {
-			ask := !prefs.TeamNoConfirm
-			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep ask in a *ui.Signal and pass it
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Switch(&ask).Key("confirm-team").Changed() {
-				prefs.TeamNoConfirm = !ask
-				a.savePreferences()
-			}
+			a.settingsSwitch("confirm-team", "Ask before quitting while the AI team works", func() bool { return !prefs.TeamNoConfirm },
+				func(on bool) { prefs.TeamNoConfirm = !on; save() })
 		})
 		settingsDivider()
 		settingsRow("Undo Close", "How long a closed pane or tab can come back with Reopen Closed Pane, its terminals still running.", func() {
 			var labels []string
-			choice := ""
 			for _, o := range undoCloseChoices {
 				labels = append(labels, o.label)
-				if o.seconds == prefs.UndoCloseSeconds {
-					choice = o.label
-				}
 			}
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep choice in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Select(&choice, labels).Key("undo-close").Style(style.Width(140)).Changed() {
+			a.settingsSelect("undo-close", labels, func() string {
 				for _, o := range undoCloseChoices {
-					if o.label == choice {
+					if o.seconds == prefs.UndoCloseSeconds {
+						return o.label
+					}
+				}
+				return ""
+			}, func(v string) {
+				for _, o := range undoCloseChoices {
+					if o.label == v {
 						prefs.UndoCloseSeconds = o.seconds
 					}
 				}
-				a.savePreferences()
-			}
+				save()
+			}).Style(style.Width(140))
 		})
 	})
 	a.launcherSettings()
@@ -510,14 +513,11 @@ func (a *App) workspaceSettings() {
 
 func (a *App) browserSettings() {
 	browserplugin.Settings(browserplugin.SettingsOptions{
-		Chrome: settingsChrome(), Enabled: prefs.browserOn(),
+		Chrome: a.settingsChrome(), Enabled: prefs.browserOn(),
 		SetEnabled: func(value bool) {
 			prefs.BrowserEnabled = &value
 			a.savePreferences()
-			if a.win != nil {
-				// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-				a.win.Invalidate()
-			}
+			a.bump()
 		},
 		SearchEngine: &prefs.SearchEngine, TerminalLinksInApp: &prefs.TerminalLinksInApp, BrowserZoom: &prefs.BrowserZoom,
 		DownloadFolder: &prefs.DownloadFolder, AskDownloadLocation: &prefs.AskDownloadLocation,
@@ -584,10 +584,7 @@ func (a *App) clearBrowserData(kind mygo.SiteData) {
 	}
 	a.settingsError = ""
 	a.settingsNotice = "Cleared " + what + ". Reload open pages to see the change."
-	if a.settingsWin != nil {
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-		a.settingsWin.Invalidate()
-	}
+	a.bump()
 }
 
 func runPrivacyAction(kind mygo.SiteData, confirm func() (bool, error), clear func(mygo.SiteData) error) (bool, error) {
@@ -600,14 +597,14 @@ func runPrivacyAction(kind mygo.SiteData, confirm func() (bool, error), clear fu
 
 func (a *App) filesSettings() {
 	filesplugin.Settings(filesplugin.SettingsOptions{
-		Chrome: settingsChrome(), ShowHidden: &prefs.FilesShowHidden, ShowIgnored: &prefs.FilesShowIgnored,
+		Chrome: a.settingsChrome(), ShowHidden: &prefs.FilesShowHidden, ShowIgnored: &prefs.FilesShowIgnored,
 		Wrap: &prefs.FilesWrap, Save: a.savePreferences,
 	})
 }
 
 func (a *App) databaseSettings() {
 	databaseplugin.Settings(databaseplugin.SettingsOptions{
-		Chrome: settingsChrome(), PageSize: &prefs.DatabasePageSize,
+		Chrome: a.settingsChrome(), PageSize: &prefs.DatabasePageSize,
 		ShowBrowser: &prefs.DatabaseShowBrowser, Timeout: &prefs.DatabaseTimeout,
 		Save: func() { a.savePreferences(); a.applyDatabaseTimeout() },
 	})
@@ -618,18 +615,16 @@ func (a *App) agentSettings() {
 	settingsGroup("Attention", func() {
 		settingsRow("Notify when an agent needs you", "A pane rings and the Dock icon counts it whenever an agent waits for you or finishes out of sight. This chooses when a system notification joins them.", func() {
 			labels := map[string]string{agentNotifyInactive: "When Larik is in the background", agentNotifyAlways: "When the pane is out of sight", agentNotifyOff: "Never"}
-			choice := labels[prefs.AgentNotify]
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep choice in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Select(&choice, []string{labels[agentNotifyInactive], labels[agentNotifyAlways], labels[agentNotifyOff]}).Key("agent-notify").Style(style.Width(230)).Changed() {
-				for value, label := range labels {
-					if label == choice {
-						prefs.AgentNotify = value
+			a.settingsSelect("agent-notify", []string{labels[agentNotifyInactive], labels[agentNotifyAlways], labels[agentNotifyOff]},
+				func() string { return labels[prefs.AgentNotify] },
+				func(v string) {
+					for value, label := range labels {
+						if label == v {
+							prefs.AgentNotify = value
+						}
 					}
-				}
-				a.savePreferences()
-			}
+					a.savePreferences()
+				}).Style(style.Width(230))
 		})
 	})
 	settingsGroup("Larik", func() {
@@ -639,21 +634,19 @@ func (a *App) agentSettings() {
 		settingsRow("1. Choose a skills folder", "Codex: ~/.codex/skills/larik-desktop · Claude Code: ~/.claude/skills/larik-desktop · Other agents: their Agent Skills folder.", func() {})
 		settingsDivider()
 		settingsRow("2. Name this agent", "Use a unique lowercase name for its revocable Desktop grant.", func() {
-			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.settingsAgentName in a *ui.Signal and pass it
-			ui.TextInputBase(&a.settingsAgentName).Placeholder("other-agent").Key("desktop-agent-name").Style(style.Width(170)).Label("Agent name")
+			ui.TextInputBase(pane.Ptr(a.revision(), &a.settingsAgentName)).Placeholder("other-agent").Key("desktop-agent-name").Style(style.Width(170)).Label("Agent name")
 		})
 		settingsDivider()
 		settingsRow("3. Install the skill", "Copy the template, save it as SKILL.md in that folder, then start a new agent session.", func() {
-			// TODO(mygo 1.0): this handler changes a.settingsError, a.settingsNotice, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button("Copy skill").Key("copy-desktop-skill").OnClick(func() {
 				skill, err := externalAgentSkill(a.settingsAgentName)
 				if err != nil {
 					a.settingsError, a.settingsNotice = err.Error(), ""
 				} else {
-					// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-					c.Services().WriteClipboard(skill)
+					c.WriteClipboard(skill)
 					a.settingsError, a.settingsNotice = "", "Skill template copied. Save it as SKILL.md in the chosen folder."
 				}
+				a.bump()
 			})
 		})
 		settingsDivider()
@@ -662,103 +655,110 @@ func (a *App) agentSettings() {
 }
 
 func (a *App) shortcutSettings() {
+	rev := a.revision()
 	settingsGroup("Commands", func() {
 		settingsRow("Keyboard preset", "Use the same shortcut layout when switching machines. Custom shortcuts take precedence.", func() {
 			labels := map[string]string{"": "System default", "mac": "macOS", "linux": "Linux", "windows": "Windows"}
-			choice := labels[prefs.KeyboardPreset]
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep choice in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Select(&choice, []string{"System default", "macOS", "Linux", "Windows"}).Key("keyboard-preset").Style(style.Width(160)).Changed() {
-				for id, label := range labels {
-					if label == choice {
-						prefs.KeyboardPreset = id
-						break
+			a.settingsSelect("keyboard-preset", []string{"System default", "macOS", "Linux", "Windows"},
+				func() string { return labels[prefs.KeyboardPreset] },
+				func(v string) {
+					for id, label := range labels {
+						if label == v {
+							prefs.KeyboardPreset = id
+							break
+						}
 					}
-				}
-				a.refreshMenuShortcuts()
-				a.savePreferences()
-			}
+					a.refreshMenuShortcuts()
+					a.savePreferences()
+				}).Style(style.Width(160))
 		})
 		settingsDivider()
 		settingsRow("Search shortcuts", "Choose a command, then press Control, Super, or Alt with a key (Command or Option on macOS).", func() {
-			// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep a.settingsShortcutSearch in a *ui.Signal and pass it
-			ui.SearchField(&a.settingsShortcutSearch).Placeholder("Search commands").Key("shortcut-search").Style(style.Width(220))
+			ui.SearchField(pane.Ptr(rev, &a.settingsShortcutSearch)).Placeholder("Search commands").Key("shortcut-search").Style(style.Width(220))
 		})
 		settingsDivider()
 		settingsRow("Reset all shortcuts", "Restore Larik’s default bindings.", func() {
-			// TODO(mygo 1.0): this handler changes prefs.Shortcuts, a.settingsRecording, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button("Reset all").Key("shortcuts-reset-all").OnClick(func() {
 				prefs.Shortcuts = nil
 				a.settingsRecording = ""
 				a.refreshMenuShortcuts()
 				a.savePreferences()
+				a.bump()
 			})
 		})
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for _, cmd := range shortcutCommandList() {
-			if a.settingsShortcutSearch != "" && !strings.Contains(strings.ToLower(cmd.Title+" "+effectiveKeys(cmd)), strings.ToLower(a.settingsShortcutSearch)) {
-				continue
+		ui.DynamicOn(pane.Live(rev, func() string { return a.settingsShortcutSearch }), func(query string) {
+			for _, cmd := range shortcutCommandList() {
+				if query != "" && !strings.Contains(strings.ToLower(cmd.Title+" "+effectiveKeys(cmd)), strings.ToLower(query)) {
+					continue
+				}
+				settingsDivider()
+				settingsRow(cmd.Title, "", func() { a.shortcutRecorder(cmd) })
 			}
-			settingsDivider()
-			cmd := cmd
-			settingsRow(cmd.Title, "", func() {
-				ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-					label := effectiveKeys(cmd)
-					if label == "" {
-						label = "Add shortcut"
-					}
-					if a.settingsRecording == cmd.Title {
-						label = "Press keys…"
-					}
-					recorder := ui.ButtonBase().Key("record-"+cmd.Title).Style(style.Padding(5, 10), style.Radius(6), style.Background(style.Palette.Surface)).Focusable().Role(ui.RoleButton).Label("Change shortcut for " + cmd.Title)
-					recorder.Children(func() { ui.Text(label).Style(style.FontSize(11)) })
-					// TODO(mygo 1.0): this handler changes a.settingsError, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-					recorder.OnClick(func() {
-						a.settingsRecording = cmd.Title
-						a.settingsError = ""
-						a.refreshMenuShortcuts()
-						recorder.Focus()
-					})
-					// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
-					recorder.HandleInput(func(ev ui.InputEvent) bool {
-						if a.settingsRecording != cmd.Title || ev.Kind != ui.InputKeyDown {
-							return false
-						}
-						if ev.Key == ui.KeyEscape {
-							a.settingsRecording = ""
-							a.refreshMenuShortcuts()
-							return true
-						}
-						acc, err := capturedShortcut(ev.Mods, ev.Key)
-						if err == nil {
-							if other := a.shortcutConflict(cmd, acc); other != "" {
-								err = fmt.Errorf("Shortcut already used by %s", other)
-							}
-						}
-						if err != nil {
-							a.settingsError = err.Error()
-							return true
-						}
-						if prefs.Shortcuts == nil {
-							prefs.Shortcuts = map[string]string{}
-						}
-						prefs.Shortcuts[cmd.Title] = acc
-						a.settingsRecording, a.settingsError = "", ""
-						a.refreshMenuShortcuts()
-						a.savePreferences()
-						return true
-					})
-					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-					if prefs.Shortcuts[cmd.Title] != "" && ui.Button("Reset").Key("reset-"+cmd.Title).Clicked() {
-						delete(prefs.Shortcuts, cmd.Title)
-						a.settingsRecording = ""
-						a.refreshMenuShortcuts()
-						a.savePreferences()
-					}
-				})
+		})
+	})
+}
+
+// shortcutRecorder shows a command's keys and records new ones: a click,
+// then the keys pressed.
+func (a *App) shortcutRecorder(cmd *command) {
+	rev := a.revision()
+	ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+		label := pane.Live(rev, func() string {
+			if a.settingsRecording == cmd.Title {
+				return "Press keys…"
+			}
+			if label := effectiveKeys(cmd); label != "" {
+				return label
+			}
+			return "Add shortcut"
+		})
+		recorder := ui.ButtonBase().Key("record-"+cmd.Title).Style(style.Padding(5, 10), style.Radius(6), style.Background(style.Palette.Surface)).Focusable().Role(ui.RoleButton).Label("Change shortcut for " + cmd.Title)
+		recorder.Children(func() { ui.Text(label).Style(style.FontSize(11)) })
+		recorder.OnClick(func() {
+			a.settingsRecording = cmd.Title
+			a.settingsError = ""
+			a.refreshMenuShortcuts()
+			recorder.Focus()
+			a.bump()
+		})
+		recorder.OnKey(func(ev ui.KeyEvent) bool {
+			if a.settingsRecording != cmd.Title {
+				return false
+			}
+			defer a.bump()
+			if ev.Key == ui.KeyEscape {
+				a.settingsRecording = ""
+				a.refreshMenuShortcuts()
+				return true
+			}
+			acc, err := capturedShortcut(ev.Mods, ev.Key)
+			if err == nil {
+				if other := a.shortcutConflict(cmd, acc); other != "" {
+					err = fmt.Errorf("Shortcut already used by %s", other)
+				}
+			}
+			if err != nil {
+				a.settingsError = err.Error()
+				return true
+			}
+			if prefs.Shortcuts == nil {
+				prefs.Shortcuts = map[string]string{}
+			}
+			prefs.Shortcuts[cmd.Title] = acc
+			a.settingsRecording, a.settingsError = "", ""
+			a.refreshMenuShortcuts()
+			a.savePreferences()
+			return true
+		})
+		ui.Show(pane.Bool(rev, func() bool { return prefs.Shortcuts[cmd.Title] != "" }), func() {
+			ui.Button("Reset").Key("reset-" + cmd.Title).OnClick(func() {
+				delete(prefs.Shortcuts, cmd.Title)
+				a.settingsRecording = ""
+				a.refreshMenuShortcuts()
+				a.savePreferences()
+				a.bump()
 			})
-		}
+		})
 	})
 }
 

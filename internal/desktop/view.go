@@ -7,6 +7,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"larik/internal/desktop/pane"
 	terminalplugin "larik/internal/desktop/plugins/terminal"
 )
 
@@ -18,188 +20,279 @@ const (
 	activeFor = 1500 * time.Millisecond
 )
 
+// revision is the signal the window's bindings follow for Desktop's plain
+// state: a change to the tabs, panes or preferences shows once it bumps.
+func (a *App) revision() *pane.Rev {
+	if a.rev == nil {
+		a.rev = pane.NewRev()
+	}
+	return a.rev
+}
+
+// bump has the window show the state as it is now, once the event being
+// handled is done: it is safe to call anywhere on the main thread, as
+// while a view is made, and calls coming together bump once.
+func (a *App) bump() {
+	if a.bumpDue {
+		return
+	}
+	a.bumpDue = true
+	run := func() {
+		a.bumpDue = false
+		a.revision().Bump()
+	}
+	if a.ctx != nil {
+		a.ctx.Post(run)
+	} else {
+		a.post(run)
+	}
+}
+
+// windowLook is what the window's elements are made for: the theme and its
+// appearance. Changing it makes them anew, in its colors.
+type windowLook struct {
+	name string
+	dark bool
+}
+
 func (a *App) view() {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	a.services = c.Services()
+	a.ctx = c
+	rev := a.revision()
+	// Every key and press the window takes may change Desktop's plain
+	// state: what reads it follows once the event is handled.
+	c.Root().ObserveInput(func(ui.InputEvent) { a.bump() })
 	a.runPosted()
-	applyDesktopTheme()
-	k := colorsOf()
-	a.focusedWin = a.win == nil || a.win.IsFocused()
-	a.sidebarFocused = false
-	background := s.Transparent
-	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if k.themed {
-		background = k.window
-	} else if !c.Vibrancy() {
-		background = ui.DarkTheme().Background
-		if !c.Theme().Dark {
-			background = s.Hex("#f5f5f7")
+	ui.Watch(pane.Live(rev, func() string { return activeTheme().id }), func(string, string) { applyDesktopTheme() })
+	c.Root().Style(s.Background(func() s.Color {
+		rev.Track()
+		k := colorsOf()
+		switch {
+		case k.themed:
+			return k.window
+		case c.Vibrancy().Get():
+			return s.Transparent
+		case c.Theme().Dark:
+			return ui.DarkTheme().Background
 		}
-	}
-	c.Root().Style(s.Background(background))
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	windowWidth, _ := c.Size()
-	a.windowWidth = windowWidth
-	showSidebar := a.sidebarVisible(windowWidth)
-	// The title bar runs the window's width; under it the sidebar, a card
-	// like the panes', sits left of them, the divider in the gap between.
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-		a.titleBar(k, showSidebar, windowWidth)
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(0, gap, gap, gap)).Children(func() {
-			paneArea := func() {
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
-					if t := a.tab(); t != nil {
-						a.tabContent(k, t)
-					}
-				})
-			}
-			if !showSidebar {
-				paneArea()
-				return
-			}
-			a.sidebarSplit(k, windowWidth, paneArea)
-		})
+		return s.Hex("#f5f5f7")
+	}))
+	size := c.Size()
+	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) {
+		a.windowWidth = w
+		rev.Bump()
 	})
-	if !a.sidebarWidthDue.IsZero() {
-		if c.Now().Before(a.sidebarWidthDue) {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(a.sidebarWidthDue.Sub(c.Now()))
-		} else {
-			a.sidebarWidthDue = time.Time{}
-			a.savePreferences()
-		}
-	}
-	if a.err != "" {
-		a.errorBanner(k)
-	}
-	a.updateBrowserMenu()
+	ui.Watch(func() bool { return a.win == nil || c.WindowActive().Get() }, func(on, _ bool) {
+		a.focusedWin = on
+		rev.Bump()
+	})
+	ui.DynamicOn(func() windowLook { rev.Track(); return windowLook{activeTheme().id, c.Theme().Dark} }, func(windowLook) {
+		k := colorsOf()
+		// The title bar runs the window's width; under it the sidebar, a
+		// card like the panes', sits left of them, the divider in the gap
+		// between.
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+			a.titleBar(k)
+			ui.Row().Key("sidebar-split").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch), s.Padding(0, gap, gap, gap)).Children(func() {
+				ui.Show(pane.Bool(rev, func() bool { return a.sidebarVisible(a.windowWidth) }), func() {
+					a.sidebarSplit(k)
+				})
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
+					ui.DynamicOn(pane.Live(rev, a.tab), func(t *Tab) {
+						if t != nil {
+							a.tabContent(k, t)
+						}
+					})
+				})
+			})
+		})
+		ui.Show(pane.Bool(rev, func() bool { return a.err != "" }), func() { a.errorBanner(k) })
+		a.palette(k)
+		a.cheatSheet(k)
+	})
 	a.shortcuts()
-	a.palette(k)
-	a.cheatSheet(k)
 	a.filesDialogs()
-	if a.saveDue && time.Since(a.lastSave) > time.Second {
-		a.save()
-	}
+	// What the window does as the state changes: the sidebar's width and
+	// the layout saved a moment after the last change, the browser's menu,
+	// and the window's title.
+	ui.Watch(rev.Get, func(uint64, uint64) {
+		a.updateBrowserMenu()
+		if !a.sidebarWidthDue.IsZero() {
+			if wait := a.sidebarWidthDue.Sub(c.Now()); wait > 0 {
+				c.After(wait, a.bump)
+			} else {
+				a.sidebarWidthDue = time.Time{}
+				a.savePreferences()
+			}
+		}
+		if a.saveDue {
+			if wait := time.Second - time.Since(a.lastSave); wait > 0 {
+				c.After(wait, a.bump)
+			} else {
+				a.save()
+			}
+		}
+	})
 	// The window's title, which the Window menu and Mission Control show,
 	// is the active tab's.
-	if t := a.tab(); t != nil && a.win != nil {
-		name, detail := t.label()
-		if title := strings.TrimSpace(name + " " + detail); title != a.title {
+	ui.Watch(pane.Live(rev, func() string {
+		if t := a.tab(); t != nil {
+			name, detail := t.label()
+			return strings.TrimSpace(name + " " + detail)
+		}
+		return ""
+	}), func(title, _ string) {
+		if title != "" && title != a.title && a.win != nil {
 			a.title = title
 			a.win.SetTitle(title)
 		}
-	}
+	})
 }
 
 // sidebarSplit lays out the sidebar card left of the panes, with a divider
 // in the gap between them drawn as the panes' own: unseen until hovered,
 // then a short grip at its middle. Dragging it, or the arrows once it has
 // the focus, resizes the sidebar; a double click puts back the default.
-func (a *App) sidebarSplit(k *colors, windowWidth float32, paneArea func()) {
-	c := ui.Current()
-	limit := sidebarWidthLimit(windowWidth)
-	width := min(prefs.SidebarWidth, limit)
+func (a *App) sidebarSplit(k *colors) {
+	rev := a.revision()
+	width := func() float32 {
+		rev.Track()
+		return min(prefs.SidebarWidth, sidebarWidthLimit(a.windowWidth))
+	}
 	set := func(w float32) {
+		limit := sidebarWidthLimit(a.windowWidth)
 		w = min(max(w, sidebarMinWidth), limit)
-		if w == width {
+		if w == min(prefs.SidebarWidth, limit) {
 			return
 		}
-		width, prefs.SidebarWidth = w, w
-		a.sidebarWidthDue = c.Now().Add(350 * time.Millisecond)
-		a.changed() // the sidebar, built already, takes it in the next frame
+		prefs.SidebarWidth = w
+		a.sidebarWidthDue = time.Now().Add(350 * time.Millisecond)
+		rev.Bump()
 	}
-	ui.Row().Key("sidebar-split").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-		ui.Box().Key("sidebar-slot").Style(s.Width(width), s.NoShrink(true), s.MinHeight(0)).Children(func() {
-			a.sidebarView(k)
-		})
-		div := ui.Box().Key("sidebar-divider").Style(s.Width(gap), s.NoShrink(true), s.Cursor(s.CursorResizeColumn)).
-			Role(ui.RoleSplitter).Label("Divider").Focusable().FocusRing(false).
-			OnShortcut(0, ui.KeyLeft, func() { set(width - 10) }).
-			OnShortcut(0, ui.KeyRight, func() { set(width + 10) })
-		// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
-		if dx, _, ok := div.Dragged(); ok {
-			set(width + dx)
-		}
-		// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
-		if div.DoubleClicked() {
-			set(defaultSidebarWidth)
-		}
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
-		// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-		if div.Hovered() || div.Dragging() || div.Pressed() || div.Focused() {
-			div.Draw(func(p *ui.Painter, r ui.Rect) {
-				p.Fill(ui.Rect{X: r.X + r.W/2 - 1.5, Y: r.Y + r.H/2 - 18, W: 3, H: 36}, k.iconMuted.Alpha(0.6), 1.5)
-			})
-		}
-		paneArea()
+	ui.Box().Key("sidebar-slot").Style(s.Width(width), s.NoShrink(true), s.MinHeight(0)).Children(func() {
+		a.sidebarView(k)
 	})
+	div := splitHandle(k, "sidebar-divider", false, func(d float32) {
+		set(min(prefs.SidebarWidth, sidebarWidthLimit(a.windowWidth)) + d)
+	}, func() { set(defaultSidebarWidth) })
+	div.Focusable().FocusRing(false).
+		OnShortcut(0, ui.KeyLeft, func() { set(width() - 10) }).
+		OnShortcut(0, ui.KeyRight, func() { set(width() + 10) })
+}
+
+// splitHandle is a divider in the gap between two parts: unseen until
+// hovered, pressed or focused, then a short grip at its middle. drag gets
+// the pointer's moves across it, in DIPs, and a double click runs reset.
+func splitHandle(k *colors, key string, vertical bool, drag func(d float32), reset func()) ui.Element {
+	hover, held, focused := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
+	var last float32
+	div := ui.Box().Key(key).Role(ui.RoleSplitter).Label("Divider")
+	if vertical {
+		div.Style(s.Height(gap), s.Width(s.Fill), s.Cursor(s.CursorResizeRow))
+	} else {
+		div.Style(s.Width(gap), s.Height(s.Fill), s.Cursor(s.CursorResizeColumn))
+	}
+	div.Style(s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
+	div.OnHover(hover.Set).OnFocus(focused.Set).OnPointer(func(ev ui.PointerEvent) {
+		pos := ev.Window.X
+		if vertical {
+			pos = ev.Window.Y
+		}
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			if ev.Clicks == 2 {
+				reset()
+				return
+			}
+			held.Set(true)
+			last = pos
+		case ui.PointerMove:
+			if held.Peek() && pos != last {
+				drag(pos - last)
+				last = pos
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			held.Set(false)
+		}
+	})
+	div.Children(func() {
+		grip := ui.Box().Style(s.Radius(1.5), s.Background(k.iconMuted.Alpha(0.6)), s.Opacity(func() float32 {
+			if hover.Get() || held.Get() || focused.Get() {
+				return 1
+			}
+			return 0
+		}))
+		if vertical {
+			grip.Style(s.Width(36), s.Height(3))
+		} else {
+			grip.Style(s.Width(3), s.Height(36))
+		}
+	})
+	return div
 }
 
 // titleBar draws the title bar under the window's controls: the host,
 // the tabs, and the buttons of the command palette and a new tab.
-func (a *App) titleBar(k *colors, sidebarShown bool, windowWidth float32) {
+func (a *App) titleBar(k *colors) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
+	rev := a.revision()
 	bar := c.TitleBar()
-	left := float32(12)
-	if bar.Left > 0 {
-		left = bar.Left + 14 // past the window's controls
-	}
-	// TODO(mygo 1.0): .Padding(max(bar.Right, 10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Height(titleH), s.Padding(0, max(bar.Right, 10), 0, left), s.Gap(14), s.Align(s.Center)).DragWindow().Children(func() {
-		a.sidebarToggle(k, sidebarShown, windowWidth)
-		a.hostChip(k)
-		if !a.tabStripHidden() {
-			a.tabStrip(k)
+	padding := s.Dynamic(func() s.Attr {
+		b := bar.Get()
+		left := float32(12)
+		if b.Left > 0 {
+			left = b.Left + 14 // past the window's controls
 		}
+		return s.Padding(0, max(b.Right, 10), 0, left)
+	})
+	ui.Row().Style(s.Height(titleH), padding, s.Gap(14), s.Align(s.Center)).DragWindow().Children(func() {
+		a.sidebarToggle(k)
+		a.hostChip(k)
+		ui.Show(pane.Bool(rev, func() bool { return !a.tabStripHidden() }), func() { a.tabStrip(k) })
 		// The title bar between the tabs and the buttons, which drags the
 		// window, and a double click on which zooms it.
 		ui.Spacer().Style(s.MinWidth(titleFree - 14))
 		ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			iconButton(k, "command", "Command Palette", 30, 17).Tooltip(tip("Command Palette", &cmdPalette)).OnClick(func() {
-				a.openPalette()
+			iconButton(k, "command", "Command Palette", 30, 17).Tooltip(pane.Live(rev, func() string { return tip("Command Palette", &cmdPalette) })).
+				OnClick(a.openPalette)
+			ui.Show(pane.Bool(rev, func() bool { return !a.isRemote() }), func() {
+				iconButton(k, "users", "Workspace", 30, 17).Tooltip(pane.Live(rev, func() string { return tip("Workspace: your AI team's task board", &cmdWorkspace) })).
+					OnClick(a.openWorkspace)
 			})
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			if !a.isRemote() && iconButton(k, "users", "Workspace", 30, 17).Tooltip(tip("Workspace: your AI team's task board", &cmdWorkspace)).Clicked() {
-				a.openWorkspace()
-			}
-			iconButton(k, "plus", "New Tab", 30, 19).Tooltip(tip("New Tab", &cmdNewTab)).OnClick(func() {
+			iconButton(k, "plus", "New Tab", 30, 19).Tooltip(pane.Live(rev, func() string { return tip("New Tab", &cmdNewTab) })).OnClick(func() {
 				a.newTab(a.currentDir())
 			})
 		})
 	})
 }
 
-func (a *App) sidebarToggle(k *colors, shown bool, windowWidth float32) {
-	label := "Show Sidebar"
-	if shown {
-		label = "Hide Sidebar"
-	}
-	narrow := windowWidth > 0 && windowWidth < sidebarMinRoom
-	if narrow {
-		label = "Widen window to show Sidebar"
-	}
-	tip := label
-	if keys := effectiveKeys(&cmdSidebar); keys != "" && !narrow {
-		tip += "  " + keys
-	}
-	b := ui.ButtonBase().Key("sidebar-toggle").Style(s.Width(30), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Radius(7)).
-		Role(ui.RoleButton).Label(label).Tooltip(tip).Disabled(narrow)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(k.hover)
-	}
+func (a *App) sidebarToggle(k *colors) {
+	rev := a.revision()
+	narrow := func() bool { return a.windowWidth > 0 && a.windowWidth < sidebarMinRoom }
+	label := pane.Live(rev, func() string {
+		switch {
+		case narrow():
+			return "Widen window to show Sidebar"
+		case a.sidebarVisible(a.windowWidth):
+			return "Hide Sidebar"
+		}
+		return "Show Sidebar"
+	})
+	b := ui.ButtonBase().Key("sidebar-toggle").Style(s.Width(30), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Radius(7), s.Hover(s.Background(k.hover))).
+		Role(ui.RoleButton).Label(label).Tooltip(pane.Live(rev, func() string {
+		tip := label()
+		if keys := effectiveKeys(&cmdSidebar); keys != "" && !narrow() {
+			tip += "  " + keys
+		}
+		return tip
+	})).Disabled(pane.Bool(rev, narrow))
 	b.Children(func() {
-		// TODO(mygo 1.0): .TextColor(k.iconMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Icon(icon("columns-2")).Style(s.Width(16), s.Height(16), s.TextColor(k.iconMuted))
 	})
-	b.OnClick(func() {
-		a.toggleSidebar()
-	})
+	b.OnClick(a.toggleSidebar)
 }
 
 // tip is the tooltip of a button that runs a command: its label and its
@@ -214,194 +307,253 @@ func tip(label string, cmd *command) string {
 // iconButton is a borderless button of an icon, with a face on hover;
 // label names it for screen readers and its tooltip.
 func iconButton(k *colors, name, label string, size, iconSize float32) ui.Element {
-	b := ui.Box().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center), s.Radius(size/2.6), s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Label(label)
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Pressed() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(k.pressed)
-	} else if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(k.hover)
-	}
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
-	b.Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond})
-	col := k.iconMuted
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() {
-		col = k.text
-	}
+	b := ui.Box().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center), s.Radius(size/2.6), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(k.hover)), s.Pressed(s.Background(k.pressed)),
+		ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut}})).
+		Role(ui.RoleButton).Label(label)
+	hovered := ui.NewSignal(false)
+	b.OnHover(hovered.Set)
 	b.Children(func() {
-		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(icon(name)).Style(s.Width(iconSize), s.Height(iconSize), s.TextColor(col))
+		ui.Icon(icon(name)).Style(s.Width(iconSize), s.Height(iconSize), s.TextColor(func() s.Color {
+			if hovered.Get() {
+				return k.text
+			}
+			return k.iconMuted
+		}))
 	})
 	return b
 }
 
-// tabContent lays out the panes of a tab, or the one zoomed.
-func (a *App) tabContent(k *colors, t *Tab) {
-	if t.Zoom != nil {
-		a.paneCard(k, t, t.Zoom).Style(s.Grow(1))
-		return
-	}
-	a.node(k, t, t.Root).Style(s.Grow(1))
+// placed is where a pane or a divider of a tab goes, in the tab's box.
+type placed struct {
+	x, y, w, h float32
 }
 
-// node lays out a node of the tree of splits.
-func (a *App) node(k *colors, t *Tab, n *Node) ui.Element {
-	if n.Pane != nil {
-		return a.paneCard(k, t, n.Pane)
-	}
-	var box ui.Element
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if n.Vertical {
-		box = ui.Column().Key(n.ID)
-	} else {
-		box = ui.Row().Key(n.ID)
-	}
-	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-	box.MinWidth(0).MinHeight(0).AlignItems(s.Stretch)
-	bounds := box.Bounds()
-	// The tree may change as its panes build, as a split: build the
-	// children it has now.
-	first, second, ratio := n.A, n.B, n.Ratio
-	box.Children(func() {
-		// TODO(mygo 1.0): .Grow(ratio) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		a.node(k, t, first).Style(s.Grow(ratio), s.Basis(0), s.MinWidth(0), s.MinHeight(0))
-		div := ui.Box().Key("divider").Role(ui.RoleSplitter).Label("Divider")
+// layoutTab places the panes and dividers of a tab's tree of splits in a
+// box w×h: each split gives its first part ratio of the room left by the
+// gap between them.
+func layoutTab(t *Tab, w, h float32) (panes map[*Pane]placed, dividers map[*Node]placed) {
+	panes, dividers = map[*Pane]placed{}, map[*Node]placed{}
+	var place func(n *Node, r placed)
+	place = func(n *Node, r placed) {
+		if n == nil {
+			return
+		}
+		if n.Pane != nil {
+			panes[n.Pane] = r
+			return
+		}
 		if n.Vertical {
-			// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-			div.Height(gap).Cursor(s.CursorResizeRow)
-		} else {
-			// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-			div.Width(gap).Cursor(s.CursorResizeColumn)
+			first := max(0, (r.h-gap)*n.Ratio)
+			place(n.A, placed{r.x, r.y, r.w, first})
+			dividers[n] = placed{r.x, r.y + first, r.w, gap}
+			place(n.B, placed{r.x, r.y + first + gap, r.w, max(0, r.h-first-gap)})
+			return
 		}
-		// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
-		if dx, dy, ok := div.Dragged(); ok {
-			total := bounds.W - gap
-			d := dx
-			if n.Vertical {
-				total, d = bounds.H-gap, dy
-			}
-			if total > 0 {
-				n.Ratio = min(max(n.Ratio+d/total, 0.08), 0.92)
-				a.changed()
-			}
-		}
-		// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
-		if div.DoubleClicked() {
-			n.Ratio = 0.5
-			a.changed()
-		}
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
-		// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-		if div.Hovered() || div.Dragging() || div.Pressed() {
-			div.Draw(func(p *ui.Painter, r ui.Rect) {
-				if n.Vertical {
-					p.Fill(ui.Rect{X: r.X + r.W/2 - 18, Y: r.Y + r.H/2 - 1.5, W: 36, H: 3}, k.iconMuted.Alpha(0.6), 1.5)
-				} else {
-					p.Fill(ui.Rect{X: r.X + r.W/2 - 1.5, Y: r.Y + r.H/2 - 18, W: 3, H: 36}, k.iconMuted.Alpha(0.6), 1.5)
-				}
-			})
-		}
-		// TODO(mygo 1.0): .Grow(1 - ratio) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		a.node(k, t, second).Style(s.Grow(1-ratio), s.Basis(0), s.MinWidth(0), s.MinHeight(0))
-	})
-	return box
+		first := max(0, (r.w-gap)*n.Ratio)
+		place(n.A, placed{r.x, r.y, first, r.h})
+		dividers[n] = placed{r.x + first, r.y, gap, r.h}
+		place(n.B, placed{r.x + first + gap, r.y, max(0, r.w-first-gap), r.h})
+	}
+	place(t.Root, placed{0, 0, w, h})
+	return panes, dividers
 }
 
-// styleCard gives a card the panes' face: their fill, border, corners and
-// shadow. border is its own, except a plain one in light opaque windows,
-// which takes the theme's. It returns the opacity of the card's fill, for
-// content that paints its own background.
-func styleCard(k *colors, card ui.Element, border s.Color) float32 {
+// tabPanes are the panes of a tab's tree, in order.
+func tabPanes(t *Tab) []*Pane {
+	var out []*Pane
+	var walk func(n *Node)
+	walk = func(n *Node) {
+		switch {
+		case n == nil:
+		case n.Pane != nil:
+			out = append(out, n.Pane)
+		default:
+			walk(n.A)
+			walk(n.B)
+		}
+	}
+	walk(t.Root)
+	return out
+}
+
+// tabSplits are the splits of a tab's tree.
+func tabSplits(t *Tab) []*Node {
+	var out []*Node
+	var walk func(n *Node)
+	walk = func(n *Node) {
+		if n == nil || n.Pane != nil {
+			return
+		}
+		out = append(out, n)
+		walk(n.A)
+		walk(n.B)
+	}
+	walk(t.Root)
+	return out
+}
+
+// tabContent lays out the panes of a tab, or the one zoomed. Each pane's
+// card is made once and placed where the tree of splits puts it, so that
+// splitting, moving or zooming leaves its terminal or page as it is.
+func (a *App) tabContent(k *colors, t *Tab) {
+	rev := a.revision()
+	box := ui.Box().Key(t.ID).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+	size := box.Size()
+	layout := func() (map[*Pane]placed, map[*Node]placed) {
+		rev.Track()
+		sz := size.Get()
+		return layoutTab(t, sz.Width, sz.Height)
+	}
+	box.Children(func() {
+		ui.For(pane.Live(rev, func() []*Node { return tabSplits(t) }), func(n *Node) *Node { return n }, func(n *Node) {
+			at := func() placed { _, d := layout(); return d[n] }
+			div := splitHandle(k, "divider", n.Vertical, func(d float32) {
+				total := size.Peek().Width - gap
+				if n.Vertical {
+					total = size.Peek().Height - gap
+				}
+				if t.Zoom == nil && total > 0 {
+					n.Ratio = min(max(n.Ratio+d/total, 0.08), 0.92)
+					a.changed()
+					rev.Bump()
+				}
+			}, func() {
+				n.Ratio = 0.5
+				a.changed()
+				rev.Bump()
+			})
+			div.Style(s.Position(s.Absolute),
+				s.Left(func() float32 { return at().x }), s.Top(func() float32 { return at().y }),
+				s.Width(func() float32 { return at().w }), s.Height(func() float32 { return at().h }),
+				s.Invisible(pane.Bool(rev, func() bool { return t.Zoom != nil })))
+		})
+		ui.For(pane.Live(rev, func() []*Pane { return tabPanes(t) }), func(p *Pane) *Pane { return p }, func(p *Pane) {
+			at := func() placed {
+				if t.Zoom == p {
+					sz := size.Get()
+					return placed{0, 0, sz.Width, sz.Height}
+				}
+				panes, _ := layout()
+				return panes[p]
+			}
+			a.paneCard(k, t, p).Style(s.Position(s.Absolute),
+				s.Left(func() float32 { return at().x }), s.Top(func() float32 { return at().y }),
+				s.Width(func() float32 { return at().w }), s.Height(func() float32 { return at().h }),
+				s.Invisible(pane.Bool(rev, func() bool { return t.Zoom != nil && t.Zoom != p })))
+		})
+	})
+}
+
+// cardFace is the panes' face: their fill, border, corners and shadow.
+// border is its own, except a plain one in light opaque windows, which
+// takes the theme's. opacity is that of the card's fill, for content that
+// paints its own background.
+func cardFace(k *colors, border s.Color) (attrs s.Attr, opacity float32) {
 	c := ui.Current()
 	fill := k.card
-	opacity := float32(fill.A) / 255
-	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-	if k.themed {
+	opacity = float32(fill.A) / 255
+	switch {
+	case k.themed:
 		// A theme's cards are its own opaque face, light or dark.
-	} else if c.Vibrancy() {
+	case c.Vibrancy().Peek():
 		fill = s.Transparent
-	} else if !c.Theme().Dark {
+	case !c.Theme().Dark:
 		fill, opacity = s.Hex("#ffffff"), 1
 		if border != k.focusBorder && border != k.attention {
 			border = s.Palette.Border
 		}
 	}
-	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	card.Radius(cardR).Clip().Background(fill).Border(1.5, border).
-		Shadow(0, 1, 2, 0, k.shadow).
-		Shadow(0, 6, 22, -2, k.shadow)
+	return s.Of(s.Radius(cardR), s.Overflow(s.Clip), s.Background(fill), s.BorderWidth(1.5), s.BorderColor(border),
+		s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 2, Color: k.shadow}, s.BoxShadow{X: 0, Y: 6, Blur: 22, Spread: -2, Color: k.shadow})), opacity
+}
+
+// styleCard gives a card the panes' face, following border as the state
+// changes, and returns the opacity of its fill.
+func styleCard(k *colors, card ui.Element, border func() s.Color) float32 {
+	_, opacity := cardFace(k, k.cardBorder)
+	card.Style(s.Dynamic(func() s.Attr {
+		attrs, _ := cardFace(k, border())
+		return attrs
+	}))
 	return opacity
+}
+
+// paneBody is what a pane's card shows, made anew as it changes kind.
+type paneBody struct {
+	empty       bool
+	unavailable string
+	instance    any
 }
 
 // paneCard draws a pane: a card with a header over its picker or terminal.
 func (a *App) paneCard(k *colors, t *Tab, p *Pane) ui.Element {
 	c := ui.Current()
-	card := ui.Column().Key(p.ID).Style(s.Radius(cardR), s.Overflow(s.Clip), s.MinWidth(0), s.MinHeight(0))
-	contentOpacity := styleCard(k, card, a.paneBorder(k, t, p))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	hovered := card.Hovered()
+	rev := a.revision()
+	card := ui.Column().Key(p.ID).Style(s.MinWidth(0), s.MinHeight(0))
+	contentOpacity := styleCard(k, card, func() s.Color { rev.Track(); return a.paneBorder(k, t, p) })
+	hovered := ui.NewSignal(false)
+	card.OnHover(hovered.Set)
 	// The whole card accepts pane moves, so native and plugin content does
 	// not need to know about the host's split tree.
-	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
-	x, y, _ := card.PointerPosition()
-	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if dragged, over := ui.DragOver[*Pane](card); over && dragged != p && dragged.Tab == t && t.Zoom == nil {
-		place := paneDropAt(x, y, card.Bounds().W, card.Bounds().H)
-		card.DrawOver(func(painter *ui.Painter, r ui.Rect) {
-			drawPaneDropTargets(painter, r, place, c.Theme().Dark, k)
-		})
-	}
-	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if dragged, dropped := ui.Drop[*Pane](card); dropped {
-		place := paneDropAt(x, y, card.Bounds().W, card.Bounds().H)
+	dropAt := ui.NewSignal(paneDropNone)
+	var pointer ui.Point
+	card.OnPointerMove(func(x, y float32) { pointer = ui.Point{X: x, Y: y} })
+	card.OnDragOver(func(dragged *Pane, over bool) {
+		place := paneDropNone
+		if over && dragged != p && dragged.Tab == t && t.Zoom == nil {
+			b := card.Bounds()
+			place = paneDropAt(pointer.X, pointer.Y, b.W, b.H)
+		}
+		dropAt.Set(place)
+	})
+	card.OnDrop(func(dragged *Pane, at ui.Point) {
+		dropAt.Set(paneDropNone)
+		b := card.Bounds()
+		place := paneDropAt(at.X, at.Y, b.W, b.H)
 		a.later(func() { a.movePane(dragged, p, place) })
-	}
+	})
+	card.DrawOver(func(painter *ui.Painter, r ui.Rect) {
+		if place := dropAt.Peek(); place != paneDropNone {
+			drawPaneDropTargets(painter, r, place, c.Theme().Dark, k)
+		}
+	})
+	ui.Watch(dropAt.Get, func(paneDropPlace, paneDropPlace) { card.Repaint() })
+	ui.Watch(card.FocusWithin, func(in, _ bool) {
+		if in && t.Focus != p && a.focusReq == nil {
+			t.setFocus(p)
+			a.changed()
+			a.bump()
+		}
+	})
+	card.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && t.Focus != p {
+			t.setFocus(p)
+			a.focusReq = p
+			a.bump()
+		}
+	})
+	ui.Watch(func() ui.Size { return card.Size().Get() }, func(sz, _ ui.Size) {
+		b := card.Bounds()
+		p.bounds = b
+	})
 	card.Children(func() {
 		a.paneHeader(k, t, p, hovered)
-		body := ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 5, 6, 5))
-		body.Children(func() {
-			if p.empty {
-				a.emptyPaneView(k, t, p)
-				return
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if p.unavailableKind != "" {
-				// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("Pane plugin unavailable: " + p.unavailableKind).Style(s.TextColor(k.textMuted))
-				return
-			}
-			if p.instance != nil {
-				if binding, ok := paneBindings[p.instance.Kind()]; ok {
-					binding.render(a, k, t, p, contentOpacity)
+		ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 5, 6, 5)).Children(func() {
+			ui.DynamicOn(pane.Live(rev, func() paneBody { return paneBody{p.empty, p.unavailableKind, p.instance} }), func(b paneBody) {
+				switch {
+				case b.empty:
+					a.emptyPaneView(k, t, p)
+				case b.unavailable != "":
+					ui.Text("Pane plugin unavailable: " + b.unavailable).Style(s.TextColor(k.textMuted))
+				case p.instance != nil:
+					if binding, ok := paneBindings[p.instance.Kind()]; ok {
+						binding.render(a, k, t, p, contentOpacity)
+					}
 				}
-			}
+			})
 		})
 	})
-	p.bounds = card.Bounds()
-	if card.FocusWithin() && t.Focus != p && a.focusReq == nil {
-		t.setFocus(p)
-		a.changed()
-	}
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if card.Pressed() && t.Focus != p {
-		t.setFocus(p)
-		a.focusReq = p
-	}
 	return card
 }
 
@@ -409,19 +561,25 @@ func (a *App) renderTerminal(t *Tab, p *Pane) {
 	if p.terminal() == nil {
 		return
 	}
+	rev := a.revision()
 	tv := terminalplugin.View(p.terminal())
-	if a.focusReq == p && a.tab() == t {
-		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-		tv.Focus()
-		a.focusReq = nil
-	}
-	if tv.Focused() && t.Focus != p && a.focusReq == nil {
-		t.setFocus(p)
-		a.changed()
-	}
-	if tv.Focused() {
+	ui.Watch(pane.Live(rev, func() bool { return a.focusReq == p && a.tab() == t }), func(want, _ bool) {
+		if want {
+			tv.Focus()
+			a.focusReq = nil
+		}
+	})
+	tv.OnFocus(func(in bool) {
+		if !in {
+			return
+		}
 		p.attention = false
-	}
+		if t.Focus != p && a.focusReq == nil {
+			t.setFocus(p)
+			a.changed()
+		}
+		a.bump()
+	})
 }
 
 // paneBorder identifies the selected pane while keeping inactive windows
@@ -441,76 +599,88 @@ func (a *App) paneBorder(k *colors, t *Tab, p *Pane) s.Color {
 
 // paneHeader draws a pane's program, title and directory, its activity,
 // and its buttons.
-func (a *App) paneHeader(k *colors, t *Tab, p *Pane, hovered bool) {
-	name, detail := p.label()
-	prog := paneProgram(p)
+func (a *App) paneHeader(k *colors, t *Tab, p *Pane, hovered *ui.Signal[bool]) {
+	rev := a.revision()
 	h := ui.Row().Style(s.Height(headerH), s.Padding(0, 8, 0, 12), s.Gap(7), s.Align(s.Center), s.MinWidth(0))
-	// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
-	if h.DoubleClicked() {
-		t.setFocus(p)
-		a.toggleZoom()
-	}
-	// TODO(mygo 1.0): this handler changes a.focusReq, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	h.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 {
+			t.setFocus(p)
+			a.toggleZoom()
+			a.bump()
+		}
+	})
 	h.OnClick(func() {
 		t.setFocus(p)
 		a.focusReq = p
 	})
 	h.Children(func() {
-		grip := ui.Box().Key("move-pane").Style(s.Width(14), s.Height(22), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorGrab)).
-			Role(ui.RoleButton).Label("Move pane").Tooltip(movePaneTip()).Disabled(t.Zoom != nil)
-		if t.Zoom == nil {
-			grip.Drag(p)
-		}
-		// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
-		if grip.Dragging() {
-			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-			grip.Cursor(s.CursorGrabbing).Style(ui.LiveOpacity(0.55))
-		}
+		zoomed := pane.Bool(rev, func() bool { return t.Zoom != nil })
+		dragging := ui.NewSignal(false)
+		grip := ui.Box().Key("move-pane").Style(s.Width(14), s.Height(22), s.Align(s.Center), s.Justify(s.Center),
+			s.Cursor(func() s.CursorShape {
+				if dragging.Get() {
+					return s.CursorGrabbing
+				}
+				return s.CursorGrab
+			}), s.Opacity(func() float32 {
+				if dragging.Get() {
+					return 0.55
+				}
+				return 1
+			})).
+			Role(ui.RoleButton).Label("Move pane").Tooltip(pane.Live(rev, movePaneTip)).Disabled(zoomed)
+		grip.Drag(p).OnDragging(dragging.Set)
 		grip.Children(func() {
-			// TODO(mygo 1.0): .TextColor(k.iconMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Icon(icon("grip-vertical")).Style(s.Width(13), s.Height(13), s.TextColor(k.iconMuted))
 		})
-		iconColor := k.text
-		if p.empty {
-			iconColor = prog.TileFg
-		}
-		// TODO(mygo 1.0): .TextColor(iconColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(programIcon(prog.Glyph)).Style(s.Width(14.5), s.Height(14.5), s.TextColor(iconColor))
+		ui.DynamicOn(pane.Live(rev, func() string { return paneProgram(p).Glyph }), func(string) {
+			prog := paneProgram(p)
+			ui.Icon(programIcon(prog.Glyph)).Style(s.Width(14.5), s.Height(14.5), s.TextColor(func() s.Color {
+				rev.Track()
+				if p.empty {
+					return paneProgram(p).TileFg
+				}
+				return k.text
+			}))
+		})
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(5), s.Align(s.Center), s.Overflow(s.ClipX)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(name).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(k.text), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true), s.MaxWidth(s.Percent(80)))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if detail != "" {
-				// TODO(mygo 1.0): .TextColor(k.text.Alpha(0.86)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(pane.Live(rev, func() string { name, _ := p.label(); return name })).
+				Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(k.text), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true), s.MaxWidth(s.Percent(80)))
+			detail := pane.Live(rev, func() string { _, detail := p.label(); return detail })
+			ui.Show(func() bool { return detail() != "" }, func() {
 				ui.Text(detail).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(k.text.Alpha(0.86)), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
-			}
+			})
 			a.activityBadge(k, p)
 		})
-		show := hovered
-		// TODO(mygo 1.0): .Opacity(map[bool]float32{true: 1, false: 0}[show]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Gap(1), s.Align(s.Center), s.Opacity(map[bool]float32{true: 1, false: 0}[show])).Children(func() {
-			if !show {
-				return
-			}
-			iconButton(k, "columns-2", "Split Right", 26, 16).Tooltip(tip("Split Right", &cmdSplitRight)).OnClick(func() {
-				t.setFocus(p)
-				a.split(false)
-			})
-			iconButton(k, "rows-2", "Split Down", 26, 16).Tooltip(tip("Split Down", &cmdSplitDown)).OnClick(func() {
-				t.setFocus(p)
-				a.split(true)
-			})
-			zoom, label := "maximize-2", "Zoom"
-			if t.Zoom == p {
-				zoom, label = "minimize-2", "Unzoom"
-			}
-			iconButton(k, zoom, "Zoom", 26, 16).Tooltip(tip(label, &cmdZoom)).OnClick(func() {
-				t.setFocus(p)
-				a.toggleZoom()
-			})
-			iconButton(k, "x", "Close Pane", 26, 17).Tooltip(tip("Close Pane", &cmdClosePane)).OnClick(func() {
-				a.later(func() { a.requestClosePane(p) })
+		ui.Row().Style(s.Gap(1), s.Align(s.Center)).Children(func() {
+			ui.Show(hovered.Get, func() {
+				iconButton(k, "columns-2", "Split Right", 26, 16).Tooltip(pane.Live(rev, func() string { return tip("Split Right", &cmdSplitRight) })).OnClick(func() {
+					t.setFocus(p)
+					a.split(false)
+				})
+				iconButton(k, "rows-2", "Split Down", 26, 16).Tooltip(pane.Live(rev, func() string { return tip("Split Down", &cmdSplitDown) })).OnClick(func() {
+					t.setFocus(p)
+					a.split(true)
+				})
+				zoomTip := pane.Live(rev, func() string {
+					if t.Zoom == p {
+						return tip("Unzoom", &cmdZoom)
+					}
+					return tip("Zoom", &cmdZoom)
+				})
+				ui.DynamicOn(pane.Live(rev, func() bool { return t.Zoom == p }), func(on bool) {
+					name := "maximize-2"
+					if on {
+						name = "minimize-2"
+					}
+					iconButton(k, name, "Zoom", 26, 16).Tooltip(zoomTip).OnClick(func() {
+						t.setFocus(p)
+						a.toggleZoom()
+					})
+				})
+				iconButton(k, "x", "Close Pane", 26, 17).Tooltip(pane.Live(rev, func() string { return tip("Close Pane", &cmdClosePane) })).OnClick(func() {
+					a.later(func() { a.requestClosePane(p) })
+				})
 			})
 		})
 	})
@@ -528,7 +698,6 @@ const (
 )
 
 func (a *App) statusOf(p *Pane) status {
-	c := ui.Current()
 	if p.blocked() {
 		return statusBlocked
 	}
@@ -542,9 +711,11 @@ func (a *App) statusOf(p *Pane) status {
 		return statusRunning
 	}
 	last := time.Unix(0, p.lastData.Load())
-	if since := c.Now().Sub(last); since < activeFor {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(activeFor - since)
+	if since := time.Since(last); since < activeFor {
+		// The pulse goes once the program has been quiet a while.
+		if a.ctx != nil {
+			a.ctx.After(activeFor-since, a.bump)
+		}
 		return statusRunning
 	}
 	return statusQuiet
@@ -553,17 +724,18 @@ func (a *App) statusOf(p *Pane) status {
 // activityBadge shows what a pane does: a pulse while its program
 // prints, a dot when it asks for attention.
 func (a *App) activityBadge(k *colors, p *Pane) {
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch a.statusOf(p) {
-	case statusRunning:
-		activityDot(k.busy, 6)
-	case statusBlocked:
-		// TODO(mygo 1.0): .Background(k.attention) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(k.attention), s.Margin(0, 0, 0, 2)).Tooltip(strings.TrimSpace("Needs you: " + p.waitingText()))
-	case statusAttention:
-		// TODO(mygo 1.0): .Background(k.attention) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(k.attention), s.Margin(0, 0, 0, 2)).Tooltip("Needs attention")
-	}
+	rev := a.revision()
+	ui.DynamicOn(pane.Live(rev, func() status { return a.statusOf(p) }), func(st status) {
+		switch st {
+		case statusRunning:
+			activityDot(k.busy, 6)
+		case statusBlocked:
+			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(k.attention), s.Margin(0, 0, 0, 2)).
+				Tooltip(pane.Live(rev, func() string { return strings.TrimSpace("Needs you: " + p.waitingText()) }))
+		case statusAttention:
+			ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(k.attention), s.Margin(0, 0, 0, 2)).Tooltip("Needs attention")
+		}
+	})
 }
 
 // activityDot is the dot of a program printing: a solid dot in a soft
@@ -582,22 +754,18 @@ func activityDot(col s.Color, size float32) ui.Element {
 
 // errorBanner shows what went wrong with the server.
 func (a *App) errorBanner(k *colors) {
+	rev := a.revision()
 	ui.Overlay(func() {
 		ui.Row().Style(s.Position(s.Absolute), s.Bottom(18), s.Left(0), s.Right(0), s.Justify(s.Center)).PassThrough(true).Children(func() {
-			// TODO(mygo 1.0): .Background(k.panel) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Border(k.panelBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Shadow(k.shadowFocused) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(s.Gap(10), s.Padding(8, 10, 8, 14), s.Radius(12), s.Background(k.panel), s.BorderWidth(1), s.BorderColor(k.panelBorder), s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: 0, Color: k.shadowFocused}), s.Align(s.Center)).Children(func() {
 				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(s.Hex("#ef4444")))
-				// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(a.err).Style(s.FontSize(12.5), s.TextColor(k.text), s.MaxWidth(520))
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if state, _ := a.hostState(a.current); a.lost != "" || state == connLost || state == connFailed && a.switching == "" {
-					ui.Button("Reconnect").Key("reconnect").OnClick(func() {
-						a.reconnect()
-					})
-				}
-				// TODO(mygo 1.0): this handler changes a.err, a.lost, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Text(pane.Live(rev, func() string { return a.err })).Style(s.FontSize(12.5), s.TextColor(k.text), s.MaxWidth(520))
+				ui.Show(pane.Bool(rev, func() bool {
+					state, _ := a.hostState(a.current)
+					return a.lost != "" || state == connLost || state == connFailed && a.switching == ""
+				}), func() {
+					ui.Button("Reconnect").Key("reconnect").OnClick(a.reconnect)
+				})
 				iconButton(k, "x", "Dismiss", 22, 14).OnClick(func() {
 					a.err, a.lost = "", ""
 				})

@@ -86,12 +86,12 @@ var askClose = func(a *App, q closeQuestion, then func(close, dontAsk bool)) {
 		res, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: win, Type: mygo.MessageWarning, Title: q.message,
 			Message: q.message, Detail: q.detail, Buttons: []string{q.button, "Cancel"}, DefaultButton: 0, CancelButton: 1,
 			CheckboxLabel: map[bool]string{false: "Don't ask again"}[q.noDontAsk]})
-		win.Update(func() {
+		win.Update(a.bumped(func() {
 			if a.win != win {
 				return
 			}
 			then(err == nil && res.Button == 0, err == nil && res.Button == 0 && res.CheckboxChecked)
-		})
+		}))
 	}()
 }
 

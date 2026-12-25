@@ -507,24 +507,28 @@ func (a *App) focusedBrowser() *Pane {
 	return nil
 }
 
+// browserShortcuts registers the Browser's window shortcuts once, for the
+// Browser pane focused as they are pressed.
 func (a *App) browserShortcuts() {
-	p := a.focusedBrowser()
-	if p == nil {
-		return
-	}
-	p.browserState().Shortcuts(browserplugin.ShortcutOptions{
-		ReloadIgnoringCache: prefs.Shortcuts[cmdRenameTab.Title] == "",
-		GoBack:              prefs.Shortcuts[cmdFocusLeft.Title] == "",
-		GoForward:           prefs.Shortcuts[cmdFocusRight.Title] == "",
-		NewTab:              prefs.browserOn() && prefs.Shortcuts[cmdNewTab.Title] == "",
-		Bigger:              prefs.Shortcuts[cmdBigger.Title] == "",
-		Smaller:             prefs.Shortcuts[cmdSmaller.Title] == "",
-		ActualSize:          prefs.Shortcuts[cmdActualSize.Title] == "",
-		Reopen:              a.reopenClosed,
-		OpenTab:             a.newBrowserTab,
-		ClosePane:           func() { a.closePane(p, closeUser) },
-		Zoom:                a.browserZoom,
-		Later:               func(fn func()) { a.later(fn) },
+	browserplugin.Shortcuts(a.revision(), func() (*browserPane, browserplugin.ShortcutOptions) {
+		p := a.focusedBrowser()
+		if p == nil || a.paletteOpen || a.cheatOpen {
+			return nil, browserplugin.ShortcutOptions{}
+		}
+		return p.browserState(), browserplugin.ShortcutOptions{
+			ReloadIgnoringCache: prefs.Shortcuts[cmdRenameTab.Title] == "",
+			GoBack:              prefs.Shortcuts[cmdFocusLeft.Title] == "",
+			GoForward:           prefs.Shortcuts[cmdFocusRight.Title] == "",
+			NewTab:              prefs.browserOn() && prefs.Shortcuts[cmdNewTab.Title] == "",
+			Bigger:              prefs.Shortcuts[cmdBigger.Title] == "",
+			Smaller:             prefs.Shortcuts[cmdSmaller.Title] == "",
+			ActualSize:          prefs.Shortcuts[cmdActualSize.Title] == "",
+			Reopen:              a.reopenClosed,
+			OpenTab:             a.newBrowserTab,
+			ClosePane:           func() { a.closePane(p, closeUser) },
+			Zoom:                a.browserZoom,
+			Later:               func(fn func()) { a.later(fn) },
+		}
 	})
 }
 

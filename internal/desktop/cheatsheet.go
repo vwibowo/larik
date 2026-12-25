@@ -1,11 +1,14 @@
 package desktop
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"larik/internal/desktop/pane"
 )
 
 // cheatRow is a line of the keyboard cheat sheet: what a key does, and
@@ -260,82 +263,66 @@ func (a *App) openCheatSheet() {
 // cheatSheet draws every keyboard shortcut over the window, in two
 // columns, with a filter.
 func (a *App) cheatSheet(k *colors) {
-	if !a.cheatOpen {
-		return
-	}
-	groups := filterCheat(a.cheatGroups(), a.cheatQuery)
-	// Two columns, the groups dealt to the shorter one.
-	var cols [2][]cheatGroup
-	var heights [2]int
-	for _, g := range groups {
-		i := 0
-		if heights[1] < heights[0] {
-			i = 1
+	rev := a.revision()
+	open := pane.Field(rev, func() bool { return a.cheatOpen }, func(on bool) {
+		a.cheatOpen = on
+		if t := a.tab(); !on && t != nil && a.focusReq == nil {
+			a.focusReq = t.Focus
 		}
-		cols[i] = append(cols[i], g)
-		heights[i] += len(g.rows) + 2
-	}
-	was := a.cheatOpen
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.cheatOpen in a *ui.Signal and pass it
-	ui.DialogBase(&a.cheatOpen, func(backdrop, panel ui.Element) {
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		backdrop.Background(k.backdrop).Padding(40, 24)
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MaxHeightPercent is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MaxWidthPercent is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(860).MaxWidthPercent(100).MaxHeightPercent(100).Radius(16).Background(k.panel).Border(1, k.panelBorder).
-			Shadow(0, 24, 60, -8, style.RGBA(0, 0, 0, 0.28)).Clip().Label("Keyboard shortcuts")
-		// TODO(mygo 1.0): .BorderColor(k.panelBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	})
+	query := pane.Ptr(rev, &a.cheatQuery)
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(k.backdrop), style.Padding(40, 24))
+		panel.Style(style.Width(860), style.MaxWidth(style.Percent(100)), style.MaxHeight(style.Percent(100)), style.Radius(16), style.Background(k.panel),
+			style.BorderWidth(1), style.BorderColor(k.panelBorder), style.Shadow(style.BoxShadow{Y: 24, Blur: 60, Spread: -8, Color: style.RGBA(0, 0, 0, 0.28)}),
+			style.Overflow(style.Clip)).Label("Keyboard shortcuts")
 		ui.Row().Style(style.Padding(14, 18), style.Gap(12), style.Align(style.Center), style.BorderColor(k.panelBorder), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Icon(icon("keyboard")).Style(style.Width(18), style.Height(18), style.TextColor(k.textMuted))
-			// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text("Keyboard Shortcuts").Style(style.FontSize(15), style.FontWeight(700), style.TextColor(k.text), style.NoShrink(true))
-			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.cheatQuery in a *ui.Signal and pass it
-			ui.TextInputBase(&a.cheatQuery).Placeholder("Filter").Style(style.Grow(1), style.MinWidth(0), style.FontSize(13.5)).
+			ui.TextInputBase(query).Placeholder("Filter").Style(style.Grow(1), style.MinWidth(0), style.FontSize(13.5)).
 				Label("Filter shortcuts").AutoFocus()
-			edit := ui.ButtonBase().Style(style.Padding(3, 6), style.Radius(6), style.Cursor(style.CursorPointer), style.NoShrink(true)).Role(ui.RoleButton).Label("Customize shortcuts")
-
+			edit := ui.ButtonBase().Style(style.Padding(3, 6), style.Radius(6), style.Cursor(style.CursorPointer), style.NoShrink(true), style.Hover(style.Background(k.hover))).
+				Role(ui.RoleButton).Label("Customize shortcuts")
 			edit.Children(func() {
-				// TODO(mygo 1.0): .TextColor(k.accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text("Customize…").Style(style.FontSize(12.5), style.TextColor(k.accent))
 			})
-			// TODO(mygo 1.0): this handler changes a.cheatOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			edit.OnClick(func() {
 				a.cheatOpen = false
 				a.openShortcutSettings()
+				a.bump()
 			})
 		})
-		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if len(groups) == 0 {
-				// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("No matching shortcuts").Style(style.FontSize(13), style.TextColor(k.textFaint), style.Padding(18))
-				return
-			}
-			ui.Row().Style(style.Padding(10, 18, 18, 18), style.Gap(28), style.Align(style.Start)).Children(func() {
-				for ci, col := range cols {
-					ui.Column().Key(ci).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(14)).Children(func() {
-						for _, g := range col {
-							// TODO(mygo 1.0): cheatGroupView no longer takes a context: give the key to the element it makes with .Key
-							a.cheatGroupView(k, g)
-						}
-					})
+		groups := func() []cheatGroup { return filterCheat(a.cheatGroups(), a.cheatQuery) }
+		ui.DynamicOn(pane.Live(rev, func() string { return fmt.Sprint(groups()) }), func(string) {
+			groups := groups()
+			// Two columns, the groups dealt to the shorter one.
+			var cols [2][]cheatGroup
+			var heights [2]int
+			for _, g := range groups {
+				i := 0
+				if heights[1] < heights[0] {
+					i = 1
 				}
+				cols[i] = append(cols[i], g)
+				heights[i] += len(g.rows) + 2
+			}
+			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+				if len(groups) == 0 {
+					ui.Text("No matching shortcuts").Style(style.FontSize(13), style.TextColor(k.textFaint), style.Padding(18))
+					return
+				}
+				ui.Row().Style(style.Padding(10, 18, 18, 18), style.Gap(28), style.Align(style.Start)).Children(func() {
+					for ci, col := range cols {
+						ui.Column().Key(ci).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(14)).Children(func() {
+							for _, g := range col {
+								a.cheatGroupView(k, g)
+							}
+						})
+					}
+				})
 			})
 		})
 	})
-	if was && !a.cheatOpen {
-		if t := a.tab(); t != nil && a.focusReq == nil {
-			a.focusReq = t.Focus
-		}
-	}
 }
 
 func (a *App) cheatGroupView(k *colors, g cheatGroup) {

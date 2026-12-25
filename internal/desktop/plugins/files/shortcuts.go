@@ -35,7 +35,9 @@ func Shortcuts(rev *pane.Rev, current func() (*State, ShortcutActions)) {
 	// The code preview keeps Cmd+F for finding in the file.
 	when(func(f *State, _ ShortcutActions) bool { return !f.EditorFocused() }, ui.Cmd, ui.KeyF,
 		func(f *State, _ ShortcutActions) { f.FocusSearch = true })
-	when(func(f *State, a ShortcutActions) bool { return a.ToggleEdit != nil && (f.CanEdit() || f.Preview.Editing) }, ui.Cmd, ui.KeyE,
+	when(func(f *State, a ShortcutActions) bool {
+		return a.ToggleEdit != nil && (f.CanEdit() || f.Preview.Editing)
+	}, ui.Cmd, ui.KeyE,
 		func(_ *State, a ShortcutActions) { a.ToggleEdit() })
 	when(func(f *State, a ShortcutActions) bool { return a.Save != nil && f.Dirty() }, ui.Cmd, ui.KeyS,
 		func(_ *State, a ShortcutActions) { a.Save() })

@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"larik/internal/desktop/pane"
 	tasksplugin "larik/internal/desktop/plugins/tasks"
 	"larik/internal/desktop/team"
 )
@@ -108,171 +109,199 @@ func agentLabel(r team.Role) string {
 	return name
 }
 
-// mentionState is what the task line's completion shows this frame.
+// mentionState is the mention being typed at the caret: where it starts,
+// the caret, what is typed of the handle, and the roles it matches.
 type mentionState struct {
 	from, caret int
+	query       string
 	matches     []team.Role
 }
 
 // mentionInput follows the mention typed at the caret of in, and takes the
-// keys that choose among the roles while their list shows. It tells
-// whether Enter chose a role, so it doesn't add the task.
-func (a *App) mentionInput(in ui.Element, s *tasksplugin.State, cfg team.Config) (m mentionState, chose bool) {
-	if !in.Focused() || in.Composing() {
-		return m, false
+// keys that choose among the roles while their list shows: Tab and Enter
+// choose, the arrows move, Escape closes the list. It returns what the
+// list shows now, following the revision.
+func (a *App) mentionInput(in *ui.TextInputElement, s *tasksplugin.State, cfg func() team.Config) func() mentionState {
+	rev := a.revision()
+	now := func() mentionState {
+		rev.Track()
+		if !in.Focused() || in.Composing() || s.MentionHidden {
+			return mentionState{}
+		}
+		start, end := in.TextSelection()
+		if start != end {
+			return mentionState{}
+		}
+		from, query, ok := mentionAt([]rune(s.Draft), end)
+		if !ok {
+			return mentionState{}
+		}
+		m := mentionState{from: from, caret: end, query: query, matches: mentionMatches(cfg(), query)}
+		if len(m.matches) == 0 {
+			return mentionState{}
+		}
+		return m
 	}
-	start, end := in.TextSelection()
-	if start != end {
-		return m, false
-	}
-	from, query, ok := mentionAt([]rune(s.Draft), end)
-	if !ok || s.MentionHidden {
-		return m, false
-	}
-	m = mentionState{from: from, caret: end, matches: mentionMatches(cfg, query)}
-	if len(m.matches) == 0 {
-		return m, false
-	}
-	// A whole handle typed, followed by nothing: Enter adds the task.
-	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-	if len(m.matches) == 1 && m.matches[0].Handle == query && in.Submitted() {
-		return mentionState{}, false
-	}
-	s.MentionSel = min(max(s.MentionSel, 0), len(m.matches)-1)
-	// Each key is asked every frame the list shows, so the input claims
-	// them all: Tab doesn't move the focus, nor the arrows the caret.
-	// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-	down, up := in.Shortcut(0, ui.KeyDown), in.Shortcut(0, ui.KeyUp)
-	esc, tab := in.Shortcut(0, ui.KeyEscape), in.Shortcut(0, ui.KeyTab)
-	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-	switch {
-	case down:
-		s.MentionSel = (s.MentionSel + 1) % len(m.matches)
-	case up:
-		s.MentionSel = (s.MentionSel + len(m.matches) - 1) % len(m.matches)
-	case esc:
-		s.MentionHidden = true
-		return mentionState{}, false
-	case tab || in.Submitted():
-		a.chooseMention(in, s, m, m.matches[s.MentionSel])
-		return mentionState{}, true
-	}
-	return m, false
+	ui.Watch(func() bool { return now().matches != nil }, func(on, _ bool) { s.Mention = on })
+	in.OnTextKey(func(k ui.TextKey) bool {
+		m := now()
+		if m.matches == nil || k.Mods != 0 {
+			return false
+		}
+		sel := min(max(s.MentionSel, 0), len(m.matches)-1)
+		defer a.bump()
+		switch k.Key {
+		case ui.KeyDown:
+			s.MentionSel = (sel + 1) % len(m.matches)
+		case ui.KeyUp:
+			s.MentionSel = (sel + len(m.matches) - 1) % len(m.matches)
+		case ui.KeyEscape:
+			s.MentionHidden = true
+		case ui.KeyEnter:
+			// A whole handle typed, followed by nothing: Enter adds the task.
+			if len(m.matches) == 1 && m.matches[0].Handle == m.query {
+				return false
+			}
+			a.chooseMention(in, s, m, m.matches[sel])
+		case ui.KeyTab:
+			a.chooseMention(in, s, m, m.matches[sel])
+		default:
+			return false
+		}
+		return true
+	})
+	return now
 }
 
 // chooseMention puts "@handle " in place of the mention being typed.
-func (a *App) chooseMention(in ui.Element, s *tasksplugin.State, m mentionState, r team.Role) {
+func (a *App) chooseMention(in *ui.TextInputElement, s *tasksplugin.State, m mentionState, r team.Role) {
 	in.ReplaceText(m.from, m.caret, "@"+r.Handle+" ")
 	s.MentionSel, s.Err = 0, ""
 }
 
 // mentionList is the list of roles that match the mention being typed,
 // under the task line; a click chooses one.
-func (a *App) mentionList(k *colors, in ui.Element, s *tasksplugin.State, m mentionState) {
-	// TODO(mygo 1.0): .Background(k.panel) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(k.panelBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("mentions").Style(style.Width(style.Fill), style.Padding(4), style.Gap(1), style.Radius(10), style.Background(k.panel), style.BorderWidth(1), style.BorderColor(k.panelBorder), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: -6, Color: style.RGBA(0, 0, 0, 0.3)})).Role(ui.RoleList).Label("Teammates").KeepFocus().Children(func() {
-		for i, r := range m.matches {
-			row := ui.ButtonBase().Key(r.Handle).Style(style.Width(style.Fill), style.Padding(6, 9), style.Gap(9), style.Radius(7), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Role(ui.RoleButton).Label("Assign to @" + r.Handle)
-			selected := i == s.MentionSel
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if selected {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				row.Background(k.accent.Alpha(0.22))
-			} else if row.Hovered() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				row.Background(k.hover)
-			}
-			row.Children(func() {
-				glyph := "bot"
-				if r.Reviews {
-					glyph = "check"
-				} else if r.Branch {
-					glyph = "git-branch"
-				}
-				// TODO(mygo 1.0): .Background(k.accent.Alpha(0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(style.Width(24), style.Height(24), style.Radius(12), style.Align(style.Center), style.Justify(style.Center), style.Background(k.accent.Alpha(0.16)), style.NoShrink(true)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(k.accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Icon(icon(glyph)).Style(style.Width(13), style.Height(13), style.TextColor(k.accent))
-				})
-				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
-					ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-						// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text("@"+r.Handle).Style(style.FontSize(12.5), style.FontWeight(650), style.TextColor(k.text))
-						// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(r.Name).Style(style.FontSize(12), style.TextColor(k.textMuted), style.SingleLine(true))
-					})
-					// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(roleBlurb(r)).Style(style.FontSize(11), style.TextColor(k.textFaint), style.SingleLine(true), style.Ellipsis("…"))
-				})
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if selected {
-					// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("↩").Style(style.FontSize(11), style.TextColor(k.textFaint), style.NoShrink(true))
-				}
-			})
-			row.OnClick(func() {
-				a.chooseMention(in, s, m, r)
-				in.Focus()
-			})
+func (a *App) mentionList(k *colors, in *ui.TextInputElement, s *tasksplugin.State, mention func() mentionState) {
+	key := func() string {
+		m := mention()
+		if m.matches == nil {
+			return ""
 		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "%d:", min(max(s.MentionSel, 0), len(m.matches)-1))
+		for _, r := range m.matches {
+			fmt.Fprintf(&b, "%s|%s|%s;", r.Handle, r.Name, roleBlurb(r))
+		}
+		return b.String()
+	}
+	ui.DynamicOn(key, func(shown string) {
+		m := mention()
+		if shown == "" || m.matches == nil {
+			return
+		}
+		sel := min(max(s.MentionSel, 0), len(m.matches)-1)
+		ui.Column().Key("mentions").Style(style.Width(style.Fill), style.Padding(4), style.Gap(1), style.Radius(10), style.Background(k.panel), style.BorderWidth(1), style.BorderColor(k.panelBorder), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: -6, Color: style.RGBA(0, 0, 0, 0.3)})).Role(ui.RoleList).Label("Teammates").KeepFocus().Children(func() {
+			for i, r := range m.matches {
+				selected := i == sel
+				look := style.Hover(style.Background(k.hover))
+				if selected {
+					look = style.Background(k.accent.Alpha(0.22))
+				}
+				row := ui.ButtonBase().Key(r.Handle).Style(style.Width(style.Fill), style.Padding(6, 9), style.Gap(9), style.Radius(7), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer), look).Role(ui.RoleButton).Label("Assign to @" + r.Handle)
+				row.Children(func() {
+					glyph := "bot"
+					if r.Reviews {
+						glyph = "check"
+					} else if r.Branch {
+						glyph = "git-branch"
+					}
+					ui.Box().Style(style.Width(24), style.Height(24), style.Radius(12), style.Align(style.Center), style.Justify(style.Center), style.Background(k.accent.Alpha(0.16)), style.NoShrink(true)).Children(func() {
+						ui.Icon(icon(glyph)).Style(style.Width(13), style.Height(13), style.TextColor(k.accent))
+					})
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+						ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+							ui.Text("@"+r.Handle).Style(style.FontSize(12.5), style.FontWeight(650), style.TextColor(k.text))
+							ui.Text(r.Name).Style(style.FontSize(12), style.TextColor(k.textMuted), style.SingleLine(true))
+						})
+						ui.Text(roleBlurb(r)).Style(style.FontSize(11), style.TextColor(k.textFaint), style.SingleLine(true), style.Ellipsis("…"))
+					})
+					if selected {
+						ui.Text("↩").Style(style.FontSize(11), style.TextColor(k.textFaint), style.NoShrink(true))
+					}
+				})
+				row.OnClick(func() {
+					if m := mention(); m.matches != nil {
+						a.chooseMention(in, s, m, r)
+					}
+					in.Focus()
+					a.bump()
+				})
+			}
+		})
 	})
 }
 
 // assignChips are the team's roles under the task line, the one the task
 // goes to now marked; a click makes it that one's.
-func (a *App) assignChips(k *colors, in ui.Element, s *tasksplugin.State, cfg team.Config) {
-	current, start, end, _ := findMention(s.Draft, cfg)
-	defaulted := current == ""
-	if defaulted {
-		current = defaultRole(cfg)
+func (a *App) assignChips(k *colors, in *ui.TextInputElement, s *tasksplugin.State, cfg func() team.Config) {
+	rev := a.revision()
+	type chips struct {
+		current, roles string
+		defaulted      bool
 	}
-	ui.Row().Key("assign").Style(style.Width(style.Fill), style.Gap(5), style.Align(style.Center), style.Padding(0, 2), style.Overflow(style.ClipX)).KeepFocus().Children(func() {
-		// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("Assign to").Style(style.FontSize(11), style.TextColor(k.textFaint), style.NoShrink(true), style.Margin(0, 3, 0, 0))
-		for _, r := range cfg.Roles {
-			on := r.Handle == current
-			chip := ui.ButtonBase().Key("chip-"+r.Handle).Style(style.Padding(2, 8), style.Radius(10), style.Gap(4), style.Align(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true)).Role(ui.RoleButton).Label("Assign to @" + r.Handle).Tooltip(r.Name + ": " + roleBlurb(r))
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			switch {
-			case on:
-				// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				chip.Background(k.accent.Alpha(0.22)).Border(1, k.accent.Alpha(0.5))
-			case chip.Hovered():
-				// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				chip.Background(k.hover).Border(1, k.cardBorder)
-			default:
-				// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				chip.Border(1, k.cardBorder)
-			}
-			chip.Children(func() {
-				color := k.textMuted
-				if on {
-					color = k.accent
+	look := pane.Live(rev, func() chips {
+		c := cfg()
+		current, _, _, _ := findMention(s.Draft, c)
+		defaulted := current == ""
+		if defaulted {
+			current = defaultRole(c)
+		}
+		var roles strings.Builder
+		for _, r := range c.Roles {
+			fmt.Fprintf(&roles, "%s|%s|%s;", r.Handle, r.Name, roleBlurb(r))
+		}
+		return chips{current, roles.String(), defaulted && strings.TrimSpace(s.Draft) != ""}
+	})
+	ui.DynamicOn(look, func(l chips) {
+		ui.Row().Key("assign").Style(style.Width(style.Fill), style.Gap(5), style.Align(style.Center), style.Padding(0, 2), style.Overflow(style.ClipX)).KeepFocus().Children(func() {
+			ui.Text("Assign to").Style(style.FontSize(11), style.TextColor(k.textFaint), style.NoShrink(true), style.Margin(0, 3, 0, 0))
+			for _, r := range cfg().Roles {
+				on := r.Handle == l.current
+				var look style.Attr
+				switch {
+				case on:
+					look = style.Of(style.Background(k.accent.Alpha(0.22)), style.BorderWidth(1), style.BorderColor(k.accent.Alpha(0.5)))
+				default:
+					look = style.Of(style.BorderWidth(1), style.BorderColor(k.cardBorder), style.Hover(style.Background(k.hover)))
 				}
-				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("@"+r.Handle).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(color))
-			})
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			if chip.Clicked() && !on {
-				a.assignTo(in, s, r, start, end)
-				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-				in.Focus()
+				chip := ui.ButtonBase().Key("chip-"+r.Handle).Style(style.Padding(2, 8), style.Radius(10), style.Gap(4), style.Align(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true), look).Role(ui.RoleButton).Label("Assign to @" + r.Handle).Tooltip(r.Name + ": " + roleBlurb(r))
+				chip.Children(func() {
+					color := k.textMuted
+					if on {
+						color = k.accent
+					}
+					ui.Text("@"+r.Handle).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(color))
+				})
+				chip.OnClick(func() {
+					if on {
+						return
+					}
+					_, start, end, _ := findMention(s.Draft, cfg())
+					a.assignTo(in, s, r, start, end)
+					in.Focus()
+					a.bump()
+				})
 			}
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if defaulted && strings.TrimSpace(s.Draft) != "" {
-			// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text("by default").Style(style.FontSize(10.5), style.TextColor(k.textFaint), style.NoShrink(true))
-		}
+			if l.defaulted {
+				ui.Text("by default").Style(style.FontSize(10.5), style.TextColor(k.textFaint), style.NoShrink(true))
+			}
+		})
 	})
 }
 
 // assignTo makes the task line's mention @handle: in place of the one it
 // has, or first.
-func (a *App) assignTo(in ui.Element, s *tasksplugin.State, r team.Role, start, end int) {
+func (a *App) assignTo(in *ui.TextInputElement, s *tasksplugin.State, r team.Role, start, end int) {
 	if start >= 0 {
 		runes := []rune(s.Draft[:start])
 		in.ReplaceText(len(runes), len(runes)+len([]rune(s.Draft[start:end])), "@"+r.Handle)

@@ -5,10 +5,13 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"larik/internal/desktop/pane"
 )
 
 // command is an action of the menus and the command palette.
@@ -409,7 +412,7 @@ func (a *App) do(fn func()) {
 	if a.win == nil {
 		return
 	}
-	a.win.Update(fn)
+	a.win.Update(a.bumped(fn))
 }
 
 // run runs a command of the menus, on the main thread. New Tab opens the
@@ -608,53 +611,94 @@ func (a *App) openPalette() {
 // and commands given keys by a preset or the settings. The window's
 // shortcuts come before the terminal's keys.
 func (a *App) shortcuts() {
-	c := ui.Current()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.empty && !a.sidebarFocused && !a.paletteOpen && !a.hostOpen && !a.cheatOpen && a.renaming == nil {
-		p := t.Focus
-		for _, plugin := range panePlugins.All() {
-			if !a.paneOffered(plugin.Kind) {
-				continue
-			}
-			ui.Shortcut(0, plugin.Key, func() {
-				kind := plugin.Kind
-				a.later(func() { a.startRegisteredPane(p, kind) })
+	rev := a.revision()
+	when := func(cond func() bool, mods ui.Modifiers, key ui.Key, act func()) {
+		ui.Show(pane.Bool(rev, cond), func() {
+			ui.Shortcut(mods, key, func() {
+				if cond() {
+					act()
+					a.bump()
+				}
 			})
-		}
-		// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
-		if c.Shortcut(0, ui.KeyO) && !a.isRemote() {
-			a.later(func() { a.chooseEmptyDir(p) })
-		}
-		launchers, _, _ := launchersFor(p.startDir)
-		for i, key := range launcherKeys {
-			if i < len(launchers) && c.Shortcut(0, key) {
-				l := launchers[i]
-				a.later(func() { a.openLauncher(p, l) })
-			}
-		}
+		})
 	}
-	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.instance != nil {
-		if binding, ok := paneBindings[t.Focus.instance.Kind()]; ok && binding.keys != nil {
+	// An empty pane's keys open what its picker offers.
+	emptyFocus := func() *Pane {
+		if t := a.tab(); t != nil && t.Focus != nil && t.Focus.empty && !a.sidebarFocused && !a.paletteOpen && !a.hostOpen && !a.cheatOpen && a.renaming == nil {
+			return t.Focus
+		}
+		return nil
+	}
+	for _, plugin := range panePlugins.All() {
+		when(func() bool { return emptyFocus() != nil && a.paneOffered(plugin.Kind) }, 0, plugin.Key, func() {
+			p, kind := emptyFocus(), plugin.Kind
+			a.later(func() { a.startRegisteredPane(p, kind) })
+		})
+	}
+	when(func() bool { return emptyFocus() != nil && !a.isRemote() }, 0, ui.KeyO, func() {
+		p := emptyFocus()
+		a.later(func() { a.chooseEmptyDir(p) })
+	})
+	for i, key := range launcherKeys {
+		pick := func() (paneLauncher, bool) {
+			p := emptyFocus()
+			if p == nil {
+				return paneLauncher{}, false
+			}
+			launchers, _, _ := launchersFor(p.startDir)
+			if i >= len(launchers) {
+				return paneLauncher{}, false
+			}
+			return launchers[i], true
+		}
+		when(func() bool { _, ok := pick(); return ok }, 0, key, func() {
+			p := emptyFocus()
+			l, _ := pick()
+			a.later(func() { a.openLauncher(p, l) })
+		})
+	}
+	// The focused pane's plugin's keys.
+	for _, binding := range paneBindings {
+		if binding.keys != nil {
 			binding.keys(a)
 		}
 	}
 	ui.Shortcut(ui.Ctrl, ui.KeyTab, func() {
 		a.cycleBrowserOrTab(1)
+		a.bump()
 	})
 	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab, func() {
 		a.cycleBrowserOrTab(-1)
+		a.bump()
 	})
-	for _, cmd := range commands {
-		if len(a.menuCommands[cmd]) > 0 {
-			continue
-		}
-		if acc := effectiveAccel(cmd); acc != "" && (prefs.KeyboardPreset != "" || prefs.Shortcuts[cmd.Title] != "") {
-			if mods, key, ok := parsePresetShortcut(acc); ok && c.Shortcut(mods, key) {
-				a.later(func() { cmd.Run(a) })
+	// Commands given keys by a preset or the settings that no menu item
+	// carries, registered anew as the keys change.
+	type bound struct {
+		cmd  *command
+		mods ui.Modifiers
+		key  ui.Key
+	}
+	keyed := func() []bound {
+		var out []bound
+		for _, cmd := range commands {
+			if len(a.menuCommands[cmd]) > 0 {
+				continue
+			}
+			if acc := effectiveAccel(cmd); acc != "" && (prefs.KeyboardPreset != "" || prefs.Shortcuts[cmd.Title] != "") {
+				if mods, key, ok := parsePresetShortcut(acc); ok {
+					out = append(out, bound{cmd, mods, key})
+				}
 			}
 		}
+		return out
 	}
-
+	ui.DynamicOn(pane.Live(rev, func() string { return fmt.Sprint(keyed()) }), func(string) {
+		for _, b := range keyed() {
+			ui.Shortcut(b.mods, b.key, func() {
+				a.later(func() { b.cmd.Run(a) })
+			})
+		}
+	})
 }
 
 // paletteItem is a row of the command palette: a command, or a pane to
@@ -737,123 +781,116 @@ func fuzzy(s, q string) bool {
 
 // palette draws the command palette, over the window.
 func (a *App) palette(k *colors) {
-	c := ui.Current()
-	if !a.paletteOpen {
-		return
-	}
-	items := a.paletteItems()
-	placeholder := "Type a command, or the name of a pane…"
-	empty := "No matches"
-	if a.paletteMode == paletteActivity {
-		items = a.activityItems(c.Now())
-		placeholder, empty = "Filter activity…", "Nothing running"
-		if a.paletteQuery != "" {
-			empty = "No matches"
-		}
-	}
-	a.paletteSel = min(max(a.paletteSel, 0), max(len(items)-1, 0))
-	was := a.paletteOpen
-	// reveal scrolls the selection into view in the frame the keys or the
-	// query move it, and only then, so that the wheel scrolls the list.
-	reveal := false
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.paletteOpen in a *ui.Signal and pass it
-	ui.DialogBase(&a.paletteOpen, func(backdrop, panel ui.Element) {
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		backdrop.Background(k.backdrop).Justify(style.Start).Padding(78, 0, 0, 0)
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(560).MaxHeight(440).Radius(16).Background(k.panel).Border(1, k.panelBorder).
-			Shadow(0, 24, 60, -8, style.RGBA(0, 0, 0, 0.28)).Shadow(0, 2, 6, 0, style.RGBA(0, 0, 0, 0.06)).Clip()
-		// TODO(mygo 1.0): .BorderColor(k.panelBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(style.Padding(12, 16), style.Gap(10), style.Align(style.Center), style.BorderColor(k.panelBorder), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Icon(icon("search")).Style(style.Width(17), style.Height(17), style.TextColor(k.textFaint))
-			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.paletteQuery in a *ui.Signal and pass it
-			in := ui.TextInputBase(&a.paletteQuery).Placeholder(placeholder).Style(style.Grow(1), style.FontSize(15)).AutoFocus()
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			if in.Changed() {
-				a.paletteSel, reveal = 0, true
-			}
-			// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-			if in.Shortcut(0, ui.KeyDown) {
-				a.paletteSel, reveal = min(a.paletteSel+1, len(items)-1), true
-			}
-			if in.Shortcut(0, ui.KeyUp) {
-				a.paletteSel, reveal = max(a.paletteSel-1, 0), true
-			}
-			// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-			if in.Submitted() && len(items) > 0 {
-				a.paletteOpen = false
-				items[a.paletteSel].run()
-			}
-		})
-		sections := 0
-		for _, it := range items {
-			if it.section != "" {
-				sections++
+	rev := a.revision()
+	open := pane.Field(rev, func() bool { return a.paletteOpen }, func(on bool) {
+		a.paletteOpen = on
+		if !on {
+			if t := a.tab(); t != nil && a.focusReq == nil {
+				a.focusReq = t.Focus
 			}
 		}
-		listH := float32(min(max(len(items), 1)*34+sections*26+12, 384))
-		// TODO(mygo 1.0): .Height(listH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.ScrollView().Style(style.Height(listH), style.Padding(6)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if len(items) == 0 {
-				// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(empty).Style(style.FontSize(13), style.TextColor(k.textFaint), style.Padding(14))
-			}
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			for i, it := range items {
-				if it.section != "" {
-					// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(it.section).Key("section-"+it.section).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(k.textFaint), style.Padding(8, 10, 4, 10), style.Height(26))
-				}
-				row := ui.Row().Key(i).Style(style.Height(34), style.Padding(0, 10), style.Gap(10), style.Radius(8), style.Align(style.Center), style.Cursor(style.CursorPointer))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if i == a.paletteSel {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					row.Background(k.panelSel)
-					if reveal {
-						// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
-						row.ScrollIntoView()
-					}
-				} else if row.Hovered() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					row.Background(k.hover)
-				}
-				// TODO(mygo 1.0): this handler changes a.paletteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				row.OnClick(func() {
-					a.paletteOpen = false
-					it.run()
-				})
-				row.Children(func() {
-					// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Icon(programIcon(it.glyph)).Style(style.Width(15), style.Height(15), style.TextColor(k.textMuted))
-					// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(it.title).Style(style.FontSize(13.5), style.FontWeight(500), style.TextColor(k.text), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(0.3), style.MinWidth(0))
-					if it.detail != "" {
-						// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(it.detail).Style(style.FontSize(13), style.TextColor(k.textFaint), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
-					}
-					ui.Spacer()
-					if it.keys != "" {
-						// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .Background(k.hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(it.keys).Style(style.FontSize(12), style.TextColor(k.textFaint), style.Padding(2, 7), style.Radius(6), style.Background(k.hover), style.NoShrink(true))
-					}
-				})
-			}
-		})
 	})
-	if was && !a.paletteOpen {
+	query := pane.Ptr(rev, &a.paletteQuery)
+	items := func() []paletteItem {
+		if a.paletteMode == paletteActivity {
+			return a.activityItems(time.Now())
+		}
+		return a.paletteItems()
+	}
+	choose := func(it paletteItem) {
+		a.paletteOpen = false
 		if t := a.tab(); t != nil && a.focusReq == nil {
 			a.focusReq = t.Focus
 		}
+		it.run()
+		a.bump()
 	}
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(k.backdrop), style.Justify(style.Start), style.Padding(78, 0, 0, 0))
+		panel.Style(style.Width(560), style.MaxHeight(440), style.Radius(16), style.Background(k.panel), style.BorderWidth(1), style.BorderColor(k.panelBorder),
+			style.Shadow(style.BoxShadow{Y: 24, Blur: 60, Spread: -8, Color: style.RGBA(0, 0, 0, 0.28)}, style.BoxShadow{Y: 2, Blur: 6, Color: style.RGBA(0, 0, 0, 0.06)}),
+			style.Overflow(style.Clip))
+		var rows []ui.Element
+		reveal := func() {
+			if a.paletteSel >= 0 && a.paletteSel < len(rows) {
+				rows[a.paletteSel].ScrollIntoView(ui.ScrollIntoViewOptions{})
+			}
+		}
+		move := func(d int) {
+			n := len(items())
+			a.paletteSel = min(max(a.paletteSel+d, 0), max(n-1, 0))
+			rev.Bump()
+			reveal()
+		}
+		ui.Row().Style(style.Padding(12, 16), style.Gap(10), style.Align(style.Center), style.BorderColor(k.panelBorder), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Icon(icon("search")).Style(style.Width(17), style.Height(17), style.TextColor(k.textFaint))
+			placeholder := pane.Live(rev, func() string {
+				if a.paletteMode == paletteActivity {
+					return "Filter activity…"
+				}
+				return "Type a command, or the name of a pane…"
+			})
+			in := ui.TextInputBase(query).Placeholder(placeholder)
+			in.Style(style.Grow(1), style.FontSize(15)).AutoFocus()
+			in.OnChange(func() {
+				a.paletteSel = 0
+				rev.Bump()
+			})
+			in.OnShortcut(0, ui.KeyDown, func() { move(1) })
+			in.OnShortcut(0, ui.KeyUp, func() { move(-1) })
+			in.OnSubmit(func() {
+				if list := items(); len(list) > 0 {
+					choose(list[min(max(a.paletteSel, 0), len(list)-1)])
+				}
+			})
+		})
+		// The rows, made anew as what matches changes.
+		ui.DynamicOn(pane.Live(rev, func() string {
+			var b strings.Builder
+			for _, it := range items() {
+				b.WriteString(it.section + "\x00" + it.title + "\x00" + it.detail + "\x00" + it.keys + "\x00" + it.glyph + "\x01")
+			}
+			return a.paletteMode + "\x02" + b.String()
+		}), func(string) {
+			list := items()
+			rows = rows[:0]
+			sections := 0
+			for _, it := range list {
+				if it.section != "" {
+					sections++
+				}
+			}
+			listH := float32(min(max(len(list), 1)*34+sections*26+12, 384))
+			ui.ScrollView().Style(style.Height(listH), style.Padding(6)).Children(func() {
+				if len(list) == 0 {
+					empty := "No matches"
+					if a.paletteMode == paletteActivity && a.paletteQuery == "" {
+						empty = "Nothing running"
+					}
+					ui.Text(empty).Style(style.FontSize(13), style.TextColor(k.textFaint), style.Padding(14))
+				}
+				for i, it := range list {
+					if it.section != "" {
+						ui.Text(it.section).Key("section-"+it.section).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(k.textFaint), style.Padding(8, 10, 4, 10), style.Height(26))
+					}
+					row := ui.Row().Key(i).Style(style.Height(34), style.Padding(0, 10), style.Gap(10), style.Radius(8), style.Align(style.Center), style.Cursor(style.CursorPointer),
+						style.Hover(style.Background(k.hover)),
+						pane.When(rev, func() bool { return i == min(max(a.paletteSel, 0), max(len(list)-1, 0)) }, style.Background(k.panelSel)))
+					rows = append(rows, row)
+					row.OnClick(func() { choose(it) })
+					row.Children(func() {
+						ui.Icon(programIcon(it.glyph)).Style(style.Width(15), style.Height(15), style.TextColor(k.textMuted))
+						ui.Text(it.title).Style(style.FontSize(13.5), style.FontWeight(500), style.TextColor(k.text), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(0.3), style.MinWidth(0))
+						if it.detail != "" {
+							ui.Text(it.detail).Style(style.FontSize(13), style.TextColor(k.textFaint), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+						}
+						ui.Spacer()
+						if it.keys != "" {
+							ui.Text(it.keys).Style(style.FontSize(12), style.TextColor(k.textFaint), style.Padding(2, 7), style.Radius(6), style.Background(k.hover), style.NoShrink(true))
+						}
+					})
+				}
+			})
+		})
+	})
 }

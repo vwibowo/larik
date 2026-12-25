@@ -195,14 +195,10 @@ type App struct {
 	// editsDiscardOK records that the user chose to discard staged
 	// Database or Files edits for the quit or window close under way.
 	editsDiscardOK bool
-	// composerInput and composerMention are the Task Board's task line and
-	// the mention typed in it, as built this frame.
-	composerInput   ui.Element
-	composerMention mentionState
-	cheatQuery      string
-	renaming        *Tab
-	renameText      string
-	renameFocus     bool
+	cheatQuery     string
+	renaming       *Tab
+	renameText     string
+	renameFocus    bool
 	// renamingWorkspace is the workspace whose name the sidebar edits.
 	renamingWorkspace    int
 	workspaceRenameText  string
@@ -244,8 +240,28 @@ type App struct {
 	// view without a window, as in tests.
 	postMu sync.Mutex
 	posted []func()
-	// services keeps redraw requests available to menu callbacks.
-	services ui.Services
+	// ctx is the main window's context while its view lives, rev the
+	// revision its bindings follow, and bumpDue tells that a bump is
+	// posted.
+	ctx     *ui.Context
+	rev     *pane.Rev
+	bumpDue bool
+}
+
+// writeClipboard puts text on the clipboard, through the main window.
+func (a *App) writeClipboard(text string) {
+	if a.ctx != nil {
+		a.ctx.WriteClipboard(text)
+	}
+}
+
+// bumped is fn followed by a bump, for work posted from a goroutine that
+// changes what the window shows.
+func (a *App) bumped(fn func()) func() {
+	return func() {
+		fn()
+		a.bump()
+	}
 }
 
 func (a *App) post(fn func()) {
@@ -257,10 +273,15 @@ func (a *App) post(fn func()) {
 // later changes the tree of tabs and panes once the frame building now
 // is built, as closing what it is building would pull it from under it.
 func (a *App) later(fn func()) {
-	c := ui.Current()
-	a.post(fn)
-	// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
-	c.Invalidate()
+	run := func() {
+		fn()
+		a.revision().Bump()
+	}
+	if a.ctx != nil {
+		a.ctx.Post(run)
+	} else {
+		a.post(run)
+	}
 }
 
 // runPosted makes the changes posted since the last frame.
@@ -391,7 +412,7 @@ func (a *App) attach(p *Pane, cols, rows int) {
 	win := a.win
 	update := func(fn func()) {
 		if win != nil {
-			win.Update(fn)
+			win.Update(a.bumped(fn))
 		} else {
 			a.post(fn)
 		}
@@ -1284,7 +1305,7 @@ func (a *App) poll(win *mygo.Window, client *rex.Client, stop <-chan struct{}, n
 		case <-stop:
 			return
 		case <-client.Closed():
-			win.Update(func() {
+			win.Update(a.bumped(func() {
 				if !a.quitting && a.client == client {
 					if a.isRemote() {
 						a.err = "Lost the connection to " + name + "."
@@ -1292,7 +1313,7 @@ func (a *App) poll(win *mygo.Window, client *rex.Client, stop <-chan struct{}, n
 						a.err = "Lost the connection to the session server."
 					}
 				}
-			})
+			}))
 			return
 		case <-tick.C:
 		}
@@ -1304,11 +1325,11 @@ func (a *App) poll(win *mygo.Window, client *rex.Client, stop <-chan struct{}, n
 		for _, in := range infos {
 			byID[in.ID] = in
 		}
-		win.Update(func() {
+		win.Update(a.bumped(func() {
 			if a.win == win && a.client == client {
 				a.apply(byID)
 			}
-		})
+		}))
 	}
 }
 
@@ -1364,7 +1385,5 @@ func (a *App) apply(byID map[string]rex.SessionInfo) {
 
 // laterService queues a menu action without keeping a build context.
 func (a *App) laterService(fn func()) {
-	a.post(fn)
-	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-	a.services.Invalidate()
+	a.later(fn)
 }

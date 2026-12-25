@@ -297,10 +297,10 @@ func (a *App) startControl(win *mygo.Window) func() {
 				err     error
 			}
 			done := make(chan resolved, 1)
-			win.Update(func() {
+			win.Update(a.bumped(func() {
 				resolvedRequest, token, err := a.resolvePaneControl(request)
 				done <- resolved{request: resolvedRequest, token: token, err: err}
-			})
+			}))
 			select {
 			case result := <-done:
 				if result.err != nil {
@@ -320,10 +320,10 @@ func (a *App) startControl(win *mygo.Window) func() {
 		if request.Op == "events" {
 			// The grant is checked on the window's thread; the wait is not.
 			done := make(chan controlResponse, 1)
-			win.Update(func() {
+			win.Update(a.bumped(func() {
 				token, err := a.authorizeControl(request)
 				done <- controlResponse{Token: token, Error: controlError(err).Error}
-			})
+			}))
 			var auth controlResponse
 			select {
 			case auth = <-done:
@@ -344,7 +344,7 @@ func (a *App) startControl(win *mygo.Window) func() {
 			return a.handleControlRead(request, win)
 		}
 		done := make(chan controlResponse, 1)
-		win.Update(func() { done <- a.handleControl(request) })
+		win.Update(a.bumped(func() { done <- a.handleControl(request) }))
 		select {
 		case response := <-done:
 			return response

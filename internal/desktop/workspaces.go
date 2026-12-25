@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"larik/internal/desktop/pane"
 	"larik/internal/desktop/team"
 )
 
@@ -298,7 +299,7 @@ func (a *App) workspacesSection(k *colors, query string, targets map[string]side
 	if n := a.teamNeedsYou(); n > 0 {
 		title = fmt.Sprintf("Workspaces · %d need you", n)
 	}
-	open := a.sidebarSection("workspaces")
+	open := pane.Ptr(a.revision(), a.sidebarSection("workspaces"))
 	ui.SidebarSection(title, open, func() {
 		for _, w := range shown {
 			a.workspaceItem(k, w, targets)
@@ -306,10 +307,8 @@ func (a *App) workspacesSection(k *colors, query string, targets map[string]side
 		if query == "" {
 			id := "ws:new"
 			targets[id] = sidebarTarget{jump: a.newWorkspace}
-			// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			item := ui.SidebarItem(id, nil, "New Workspace…").Style(style.Height(30), style.MinWidth(0), style.PaddingStart(36), style.TextColor(k.textMuted)).Tooltip("Make a Workspace for a project folder: a task board of its own for the AI team")
 			item.Children(func() {
-				// TODO(mygo 1.0): .TextColor(k.iconMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Icon(icon("plus")).Style(style.Position(style.Absolute), style.InsetStart(12), style.Top(8), style.Width(14), style.Height(14), style.TextColor(k.iconMuted))
 			})
 		}
@@ -362,8 +361,7 @@ func (a *App) workspaceItem(k *colors, w team.Workspace, targets map[string]side
 		}
 	})
 	if shown {
-		// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-		item.FontWeight(600)
+		item.Style(style.FontWeight(600))
 	}
 	item.ContextMenu(func(m *ui.Menu) {
 		m.Item("Open").OnClick(func() {
@@ -383,25 +381,25 @@ func (a *App) workspaceItem(k *colors, w team.Workspace, targets map[string]side
 // workspaceRenameField edits a workspace's name over its row, as the tab
 // strip renames a tab: Enter or moving away keeps it, Escape goes back.
 func (a *App) workspaceRenameField(w team.Workspace) {
-	// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.workspaceRenameText in a *ui.Signal and pass it
-	in := compactField(ui.TextInput(&a.workspaceRenameText).Placeholder(filepath.Base(w.Dir)).Key("ws-rename").
-		Style(style.Position(style.Absolute), style.InsetStart(32), style.Right(6), style.Top(8))).AutoFocus().Label("Workspace name")
 	done := func(keep bool) {
+		if a.renamingWorkspace != w.ID {
+			return
+		}
 		if keep {
 			a.renameWorkspace(w.ID, a.workspaceRenameText)
 		}
 		a.renamingWorkspace, a.workspaceRenameFocus = 0, false
+		a.bump()
 	}
-	// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-	switch {
-	case in.Shortcut(0, ui.KeyEscape):
-		done(false)
-	case in.Submitted():
-		done(true)
-	case in.Focused():
-		a.workspaceRenameFocus = true
-	case a.workspaceRenameFocus:
-		done(true)
-	}
+	in := ui.TextInput(pane.Ptr(a.revision(), &a.workspaceRenameText)).Placeholder(filepath.Base(w.Dir)).
+		OnSubmit(func() { done(true) }).
+		OnShortcut(0, ui.KeyEscape, func() { done(false) })
+	compactField(in.Key("ws-rename").Style(style.Position(style.Absolute), style.InsetStart(32), style.Right(6), style.Top(8))).AutoFocus().Label("Workspace name")
+	in.OnFocus(func(on bool) {
+		if on {
+			a.workspaceRenameFocus = true
+		} else if a.workspaceRenameFocus {
+			done(true)
+		}
+	})
 }

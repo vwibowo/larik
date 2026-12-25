@@ -35,7 +35,7 @@ func iconView(size float32) func() {
 
 // iconPNG renders the icon as a PNG of size×size pixels.
 func iconPNG(size int) ([]byte, error) {
-	tt := ui.NewTester(iconView(float32(size)), size, size)
+	tt := ui.NewTester(iconView(float32(size)), float32(size), float32(size))
 	tt.Frame()
 	var buf bytes.Buffer
 	err := png.Encode(&buf, tt.Image())

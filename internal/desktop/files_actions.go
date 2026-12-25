@@ -12,6 +12,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"larik/internal/desktop/pane"
 	filespane "larik/internal/desktop/plugins/files"
 )
 
@@ -53,12 +54,15 @@ type filesTrash struct {
 	open  bool
 }
 
+// filesDrag is entries dragged from a Files pane: the one pressed, which
+// with the selection it is in says what moves as it drops.
 type filesDrag struct {
-	source  *Pane
-	paths   []string
-	copying bool
+	source *Pane
+	entry  string
 }
 
+// filesDialogs makes the Files panes' dialogs once: each shows while the
+// host has its operation pending.
 func (a *App) filesDialogs() {
 	a.filesEditDialog()
 	a.filesPickerDialog()
@@ -78,23 +82,22 @@ func (a *App) beginFilesEdit(p *Pane, path, kind string) {
 }
 
 func (a *App) filesEditDialog() {
-	e := a.filesEdit
-	if e == nil {
-		return
-	}
-	if e.pane.closed || e.pane.filesState() == nil || !filespane.WithinRoot(e.pane.filesState().Root, e.path) {
-		a.filesEdit = nil
-		return
-	}
-	filespane.EditDialog(filespane.EditDialogOptions{
-		Open: &e.open, Path: e.path, Kind: e.kind, Name: &e.name,
-		Error: e.err, Busy: e.busy, Focus: &e.focus,
-		Commit: func() { a.commitFilesEdit(e) },
-		Cancel: func() { a.filesEdit = nil },
+	filespane.EditDialog(a.revision(), func() *filespane.EditDialogOptions {
+		e := a.filesEdit
+		if e == nil || e.pane.closed || e.pane.filesState() == nil || !filespane.WithinRoot(e.pane.filesState().Root, e.path) {
+			return nil
+		}
+		return &filespane.EditDialogOptions{
+			Key: e, Path: e.path, Kind: e.kind, Name: &e.name,
+			Error: e.err, Busy: e.busy,
+			Commit: func() { a.commitFilesEdit(e) },
+			Cancel: func() {
+				if a.filesEdit == e {
+					a.filesEdit = nil
+				}
+			},
+		}
 	})
-	if !e.open && a.filesEdit == e {
-		a.filesEdit = nil
-	}
 }
 
 func validFilesName(name string) bool {
@@ -261,30 +264,29 @@ func (a *App) beginFilesPicker(p *Pane, paths []string, copying bool) {
 }
 
 func (a *App) filesPickerDialog() {
-	q := a.filesPicker
-	if q == nil {
-		return
-	}
-	if q.source.closed || q.target.closed || q.source.filesState() == nil || q.target.filesState() == nil {
-		a.filesPicker = nil
-		return
-	}
-	action := "Move"
-	if q.copying {
-		action = "Copy"
-	}
-	filespane.MoveDialog(filespane.MoveDialogOptions{
-		Open: &q.open, Count: len(q.paths), Action: action, Dest: &q.dest, State: q.target.filesState(),
-		LoadDir: func(path string) { a.loadFilesDir(q.target, path) },
-		Cancel:  func() { a.filesPicker = nil },
-		Move: func() {
-			a.filesPicker = nil
-			a.startFilesTransfer(q.source, q.target, q.paths, q.dest, q.copying)
-		},
+	filespane.MoveDialog(a.revision(), func() *filespane.MoveDialogOptions {
+		q := a.filesPicker
+		if q == nil || q.source.closed || q.target.closed || q.source.filesState() == nil || q.target.filesState() == nil {
+			return nil
+		}
+		action := "Move"
+		if q.copying {
+			action = "Copy"
+		}
+		return &filespane.MoveDialogOptions{
+			Key: q, Count: len(q.paths), Action: action, Dest: &q.dest, State: q.target.filesState(),
+			LoadDir: func(path string) { a.loadFilesDir(q.target, path) },
+			Cancel: func() {
+				if a.filesPicker == q {
+					a.filesPicker = nil
+				}
+			},
+			Move: func() {
+				a.filesPicker = nil
+				a.startFilesTransfer(q.source, q.target, q.paths, q.dest, q.copying)
+			},
+		}
 	})
-	if !q.open && a.filesPicker == q {
-		a.filesPicker = nil
-	}
 }
 
 func (a *App) startFilesTransfer(source, target *Pane, paths []string, dest string, copying bool) {
@@ -338,16 +340,8 @@ func (a *App) nextFilesTransfer(b *filesTransfer) {
 	a.finishFilesTransfer(b)
 }
 
-func (a *App) filesConflictDialog() {
-	q := a.filesConflict
-	if q == nil {
-		return
-	}
-	if !a.transferAlive(q.transfer) {
-		a.filesConflict = nil
-		return
-	}
-	choose := func(choice string) {
+func (a *App) filesConflictChoice(q *filesConflict) func(string) {
+	return func(choice string) {
 		a.filesConflict = nil
 		b := q.transfer
 		switch choice {
@@ -372,10 +366,16 @@ func (a *App) filesConflictDialog() {
 			a.nextFilesTransfer(b)
 		}
 	}
-	filespane.ConflictDialog(filespane.ConflictDialogOptions{Open: &q.open, Dest: q.dest, Choose: choose})
-	if !q.open && a.filesConflict == q {
-		choose("skip")
-	}
+}
+
+func (a *App) filesConflictDialog() {
+	filespane.ConflictDialog(a.revision(), func() *filespane.ConflictDialogOptions {
+		q := a.filesConflict
+		if q == nil || !a.transferAlive(q.transfer) {
+			return nil
+		}
+		return &filespane.ConflictDialogOptions{Key: q, Dest: q.dest, Choose: a.filesConflictChoice(q)}
+	})
 }
 
 func (a *App) trashFilesItem(path string) error {
@@ -447,47 +447,60 @@ func (a *App) beginTrashFiles(p *Pane, paths []string) {
 }
 
 func (a *App) filesTrashDialog() {
-	q := a.filesTrash
-	if q == nil {
-		return
+	rev := a.revision()
+	current := func() *filesTrash {
+		q := a.filesTrash
+		if q == nil || q.pane.closed || q.pane.filesState() == nil || q.pane.filesState().Root != q.root {
+			return nil
+		}
+		return q
 	}
-	if q.pane.closed || q.pane.filesState() == nil || q.pane.filesState().Root != q.root {
-		a.filesTrash = nil
-		return
-	}
-	title := fmt.Sprintf("Move %d item(s) to Trash?", len(q.paths))
-	if len(q.paths) == 1 {
-		title = fmt.Sprintf("Move “%s” to Trash?", filepath.Base(q.paths[0]))
-	}
-	// TODO(mygo 1.0): ui.AlertDialog takes a signal in 1.0, not a pointer: keep q.open in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.AlertDialog returns nothing in 1.0: each button is a ui.AlertButton{Label, Destructive, OnClick} that runs what it does; Escape closes the alert, running none
-	// TODO(mygo 1.0): ui.AlertDismissed is gone: Escape closes an alert, running none of its buttons' OnClick
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch ui.AlertDialog(&q.open, title,
-		"You can restore the items from the system Trash until it is emptied.", "Cancel", "Move to Trash").Key("files-trash") {
-	case 1:
-		a.filesTrash = nil
-		a.filesWork(func() {
-			var failures []string
-			for _, path := range q.paths {
-				if err := filePathStaysInRoot(q.root, path); err != nil {
-					failures = append(failures, filepath.Base(path)+": "+err.Error())
-				} else if err := a.trashFilesItem(path); err != nil {
-					failures = append(failures, filepath.Base(path)+": "+err.Error())
-				}
+	open := ui.NewSignal(false)
+	ui.Watch(pane.Live(rev, func() bool { return current() != nil }), func(on, _ bool) { open.Set(on) })
+	ui.Watch(open.Get, func(on, was bool) {
+		if was && !on && a.filesTrash != nil {
+			a.filesTrash = nil // Escape
+			rev.Bump()
+		}
+	})
+	title := pane.Live(rev, func() string {
+		q := current()
+		switch {
+		case q == nil:
+			return ""
+		case len(q.paths) == 1:
+			return fmt.Sprintf("Move “%s” to Trash?", filepath.Base(q.paths[0]))
+		}
+		return fmt.Sprintf("Move %d item(s) to Trash?", len(q.paths))
+	})
+	ui.AlertDialog(open, title, "You can restore the items from the system Trash until it is emptied.",
+		ui.AlertButton{Label: "Cancel", OnClick: func() { a.filesTrash = nil; rev.Bump() }},
+		ui.AlertButton{Label: "Move to Trash", Destructive: true, OnClick: func() {
+			q := current()
+			a.filesTrash = nil
+			rev.Bump()
+			if q == nil {
+				return
 			}
-			a.filesResult(func() {
-				if !q.pane.closed && q.pane.filesState() != nil && q.pane.filesState().Root == q.root {
-					a.refreshFiles(q.pane)
+			a.filesWork(func() {
+				var failures []string
+				for _, path := range q.paths {
+					if err := filePathStaysInRoot(q.root, path); err != nil {
+						failures = append(failures, filepath.Base(path)+": "+err.Error())
+					} else if err := a.trashFilesItem(path); err != nil {
+						failures = append(failures, filepath.Base(path)+": "+err.Error())
+					}
 				}
-				if len(failures) > 0 {
-					a.err = fmt.Sprintf("%d item(s) could not be moved to Trash: %s", len(failures), failures[0])
-				}
+				a.filesResult(func() {
+					if !q.pane.closed && q.pane.filesState() != nil && q.pane.filesState().Root == q.root {
+						a.refreshFiles(q.pane)
+					}
+					if len(failures) > 0 {
+						a.err = fmt.Sprintf("%d item(s) could not be moved to Trash: %s", len(failures), failures[0])
+					}
+				})
 			})
-		})
-	case 0, ui.AlertDismissed:
-		a.filesTrash = nil
-	}
+		}})
 }
 
 func (a *App) clickFilesEntry(p *Pane, path string, dir bool, mods ui.Modifiers) {
@@ -515,18 +528,23 @@ func (a *App) rightClickFilesEntry(p *Pane, path string, dir bool) {
 }
 
 func (a *App) dragFilesEntry(item ui.Element, p *Pane, entry filespane.Entry) {
-	c := ui.Current()
-	item.Drag(filesDrag{source: p, paths: p.filesState().DragPaths(entry.Path), copying: c.Modifiers()&ui.Alt != 0})
+	item.Drag(filesDrag{source: p, entry: entry.Path})
 }
 
+// filesDropTarget takes the entries dragged onto item into dest: the
+// selection the drag started from, copied with Option held as they drop.
 func (a *App) filesDropTarget(item ui.Element, p *Pane, dest string, opacity float32, accent s.Color) {
-	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
-	if _, over := ui.DragOver[filesDrag](item); over {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		item.Background(accent.Alpha(opacity))
-	}
-	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-	if drag, ok := ui.Drop[filesDrag](item); ok {
-		a.startFilesTransfer(drag.source, p, drag.paths, dest, drag.copying)
-	}
+	c := ui.Current()
+	over := ui.NewSignal(false)
+	item.Style(s.When(over.Get, s.Background(accent.Alpha(opacity))))
+	item.OnDragOver(func(_ filesDrag, in bool) { over.Set(in) })
+	item.OnDrop(func(drag filesDrag, _ ui.Point) {
+		over.Set(false)
+		if drag.source.closed || drag.source.filesState() == nil {
+			return
+		}
+		paths := drag.source.filesState().DragPaths(drag.entry)
+		a.startFilesTransfer(drag.source, p, paths, dest, c.Modifiers()&ui.Alt != 0)
+		a.bump()
+	})
 }

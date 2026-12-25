@@ -204,7 +204,7 @@ func (a *App) handleControlWait(request controlRequest, win *mygo.Window) contro
 		err    error
 	}
 	done := make(chan target, 1)
-	win.Update(func() {
+	win.Update(a.bumped(func() {
 		p, err := a.controlPane(request.Pane)
 		switch {
 		case err != nil:
@@ -214,7 +214,7 @@ func (a *App) handleControlWait(request controlRequest, win *mygo.Window) contro
 		default:
 			done <- target{id: p.ID, sid: p.SID, client: a.client}
 		}
-	})
+	}))
 	var t target
 	select {
 	case t = <-done:

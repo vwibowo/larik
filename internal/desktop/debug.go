@@ -54,11 +54,11 @@ func (a *App) debug(dir, line string) {
 	case "type":
 		arg = strings.ReplaceAll(arg, `\r`, "\r")
 		arg = strings.ReplaceAll(arg, `\e`, "\x1b")
-		win.Update(func() {
+		win.Update(a.bumped(func() {
 			if t := a.tab(); t != nil && t.Focus != nil && t.Focus.terminal() != nil {
 				t.Focus.terminal().Send([]byte(arg))
 			}
-		})
+		}))
 	case "size":
 		var w, h int
 		if _, err := fmtSscan(arg, &w, &h); err == nil {
@@ -72,34 +72,34 @@ func (a *App) debug(dir, line string) {
 		}
 		switch verb {
 		case "tab":
-			win.Update(func() { a.selectTab(atoi(arg) - 1) })
+			win.Update(a.bumped(func() { a.selectTab(atoi(arg) - 1) }))
 		case "focus":
-			win.Update(func() {
+			win.Update(a.bumped(func() {
 				if t := a.tab(); t != nil {
 					if ps := t.panes(); atoi(arg)-1 < len(ps) {
 						t.setFocus(ps[atoi(arg)-1])
 						a.focusReq = t.Focus
 					}
 				}
-			})
+			}))
 		case "name":
-			win.Update(func() {
+			win.Update(a.bumped(func() {
 				if t := a.tab(); t != nil {
 					t.Name = arg
 				}
-			})
+			}))
 		case "close":
 			win.Close()
 		case "quit": // what ⌘Q does
-			win.Update(a.quitFromMenu)
+			win.Update(a.bumped(a.quitFromMenu))
 		case "zoom":
-			win.Update(func() {
+			win.Update(a.bumped(func() {
 				if win.IsMaximized() {
 					win.Unmaximize()
 				} else {
 					win.Maximize()
 				}
-			})
+			}))
 		}
 	}
 }

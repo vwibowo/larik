@@ -21,7 +21,7 @@ func (a *App) handleControlBrowser(request controlRequest, win *mygo.Window) con
 		err     error
 	}
 	done := make(chan target, 1)
-	win.Update(func() {
+	win.Update(a.bumped(func() {
 		item := target{proxied: a.browserProxied()}
 		item.token, item.err = a.authorizeControl(request)
 		if item.err == nil {
@@ -40,7 +40,7 @@ func (a *App) handleControlBrowser(request controlRequest, win *mygo.Window) con
 			}
 		}
 		done <- item
-	})
+	}))
 	var item target
 	select {
 	case item = <-done:
@@ -62,19 +62,19 @@ func (a *App) handleControlBrowser(request controlRequest, win *mygo.Window) con
 		localizeControlURL(response.Data)
 	}
 	if request.Op == "browser.snapshot" && response.Error == "" {
-		win.Update(func() {
+		win.Update(a.bumped(func() {
 			if !item.pane.closed && item.pane.browserState() != nil && item.pane.browserState().Current == item.tab && item.tab.View != nil && item.tab.View.Page() == item.page {
 				item.tab.ControlRefs = true
 			}
-		})
+		}))
 	}
 	if request.Op == "browser.navigate" && response.Error == "" {
-		win.Update(func() {
+		win.Update(a.bumped(func() {
 			if !item.pane.closed && item.pane.browserState() != nil && item.tab.View != nil {
 				item.tab.URL, item.tab.Address = browserURL(request.URL), browserURL(request.URL)
 				a.changed()
 			}
-		})
+		}))
 	}
 	response.Token = item.token
 	return response

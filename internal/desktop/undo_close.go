@@ -174,10 +174,10 @@ func (a *App) killSessions(sessions map[string]rex.SessionInfo) {
 func (a *App) onMain(fn func()) {
 	switch {
 	case a.win != nil:
-		a.win.Update(fn)
+		a.win.Update(a.bumped(fn))
 	case appRunning:
 		// No window draws frames: the tray's watcher runs on regardless.
-		mygo.RunOnMain(fn)
+		mygo.RunOnMain(a.bumped(fn))
 	default:
 		a.post(fn)
 	}

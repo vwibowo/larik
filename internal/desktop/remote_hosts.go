@@ -370,6 +370,6 @@ func (a *App) closeHosts() {
 
 func (a *App) invalidate() {
 	if a.win != nil {
-		a.win.Invalidate()
+		a.win.Update(a.bump)
 	}
 }

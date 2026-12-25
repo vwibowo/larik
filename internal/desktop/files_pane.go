@@ -73,7 +73,7 @@ func (a *App) filesResult(fn func()) {
 	if a.win == nil {
 		fn()
 	} else {
-		a.win.Update(fn)
+		a.win.Update(a.bumped(fn))
 	}
 }
 
@@ -310,7 +310,7 @@ func (a *App) openFilesRootDialog(p *Pane) {
 	win, old := a.win, p.filesState()
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: "Choose a folder", DefaultPath: old.Root, Directory: true})
-		win.Update(func() {
+		win.Update(a.bumped(func() {
 			if p.closed || p.filesState() != old || a.win != win {
 				return
 			}
@@ -327,7 +327,7 @@ func (a *App) openFilesRootDialog(p *Pane) {
 					a.changed()
 				}
 			}
-		})
+		}))
 	}()
 }
 
@@ -344,17 +344,16 @@ var (
 )
 
 func (a *App) filesButton(key string, graphic *ui.SVG, tip string, on bool, fn func()) {
-	b := ui.Box().Key(key).Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(6)).Focusable().Label(tip).Tooltip(tip)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if on || b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(s.Palette.SurfaceHover)
-	}
+	b := ui.Box().Key(key).Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(6),
+		s.When(on, s.Background(s.Palette.SurfaceHover)), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		Role(ui.RoleButton).Focusable().Label(tip).Tooltip(tip)
 	b.Children(func() { ui.Icon(graphic).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.Text)) })
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	if b.Clicked() && fn != nil {
-		fn()
-	}
+	b.OnClick(func() {
+		if fn != nil {
+			fn()
+			a.bump()
+		}
+	})
 }
 
 func (a *App) filesMenu(m *ui.Menu, p *Pane, path string, dir, root bool) {
@@ -371,7 +370,7 @@ func (a *App) filesMenu(m *ui.Menu, p *Pane, path string, dir, root bool) {
 		State: p.filesState(), Path: path, Dir: dir, Root: root, Bulk: true,
 		OpenPath:  func(path string) { _ = mygo.Shell.OpenExternal(path) },
 		ShowFile:  mygo.Shell.ShowItemInFolder,
-		CopyText:  a.services.WriteClipboard,
+		CopyText:  a.writeClipboard,
 		BeginEdit: func(path, kind string) { a.beginFilesEdit(p, path, kind) },
 		Duplicate: func(path string) { a.duplicateFilesEntry(p, path) },
 		Copy:      func(paths []string) { a.beginFilesPicker(p, paths, true) },
@@ -385,9 +384,9 @@ func (a *App) filesView(p *Pane, opacity float32) {
 	if f == nil {
 		return
 	}
-	wantFocus := a.focusReq == p && a.tab() == p.Tab
+	rev := a.revision()
 	filespane.PaneView(filespane.PaneViewOptions{
-		State: f, Focus: wantFocus, OnFocusHandled: func() { a.focusReq = nil },
+		State: f, Rev: rev, Focus: func() bool { return a.focusReq == p && a.tab() == p.Tab }, OnFocusHandled: func() { a.focusReq = nil },
 		Tree: filespane.TreeViewOptions{
 			MoreIcon: filesMoreIcon, OnTreeFocus: func() { a.focusReq = nil },
 			CanBrowse: a.win != nil, Bulk: true,
@@ -421,14 +420,16 @@ func (a *App) filesView(p *Pane, opacity float32) {
 }
 
 func (a *App) filesShortcuts() {
-	t := a.tab()
-	if t == nil || t.Focus == nil || t.Focus.filesState() == nil || a.paletteOpen || a.cheatOpen {
-		return
-	}
-	p := t.Focus
-	p.filesState().Shortcuts(filespane.ShortcutActions{
-		Refresh:    func() { a.refreshFiles(p) },
-		ToggleEdit: func() { a.toggleFilesEdit(p) },
-		Save:       func() { a.saveFilesEdits(p, false, nil, nil) },
+	filespane.Shortcuts(a.revision(), func() (*filespane.State, filespane.ShortcutActions) {
+		t := a.tab()
+		if t == nil || t.Focus == nil || t.Focus.filesState() == nil || a.paletteOpen || a.cheatOpen {
+			return nil, filespane.ShortcutActions{}
+		}
+		p := t.Focus
+		return p.filesState(), filespane.ShortcutActions{
+			Refresh:    func() { a.refreshFiles(p) },
+			ToggleEdit: func() { a.toggleFilesEdit(p) },
+			Save:       func() { a.saveFilesEdits(p, false, nil, nil) },
+		}
 	})
 }

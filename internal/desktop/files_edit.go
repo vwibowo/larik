@@ -37,7 +37,7 @@ var askFilesChoice = func(a *App, q filesQuestion, then func(int)) {
 		res, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: win, Type: mygo.MessageWarning, Title: q.message,
 			Message: q.message, Detail: q.detail, Buttons: q.buttons, DefaultButton: 0, CancelButton: q.cancel,
 			DestructiveButtons: q.destructive})
-		win.Update(func() {
+		win.Update(a.bumped(func() {
 			if a.win != win {
 				return
 			}
@@ -46,7 +46,7 @@ var askFilesChoice = func(a *App, q filesQuestion, then func(int)) {
 				choice = res.Button
 			}
 			then(choice)
-		})
+		}))
 	}()
 }
 
@@ -268,11 +268,11 @@ func (a *App) watchFilesPreview(p *Pane) {
 			case <-tick.C:
 			}
 			info, err := os.Stat(path)
-			win.Update(func() {
+			win.Update(a.bumped(func() {
 				if ctx.Err() == nil && !a.checkFilesDisk(p, code, info, err) {
 					cancel()
 				}
-			})
+			}))
 		}
 	}()
 }

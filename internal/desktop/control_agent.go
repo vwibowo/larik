@@ -326,7 +326,7 @@ func (a *App) handleControlRead(request controlRequest, win *mygo.Window) contro
 		err   error
 	}
 	done := make(chan readTarget, 1)
-	win.Update(func() {
+	win.Update(a.bumped(func() {
 		target := readTarget{}
 		target.token, target.err = a.authorizeControl(request)
 		if target.err == nil {
@@ -351,7 +351,7 @@ func (a *App) handleControlRead(request controlRequest, win *mygo.Window) contro
 			}
 		}
 		done <- target
-	})
+	}))
 	var target readTarget
 	select {
 	case target = <-done:

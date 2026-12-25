@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"larik/internal/desktop/pane"
 	databasepane "larik/internal/desktop/plugins/database"
 	database "larik/internal/desktop/plugins/database/data"
 )
@@ -94,11 +95,11 @@ func (a *App) ensureDatabaseStore() {
 				}
 			}
 			if win != nil {
-				win.Update(func() {
+				win.Update(a.bumped(func() {
 					if a.win == win {
 						update()
 					}
-				})
+				}))
 			} else {
 				a.post(update)
 			}
@@ -113,8 +114,8 @@ func (a *App) ensureDatabaseEditor(p *Pane) {
 	}
 	d.SQL = &editor.State{Buffer: editor.NewBuffer(""), Placeholder: "SELECT * FROM …", Label: "SQL query", NoFolding: true, NoScrollPastEnd: true}
 	d.SQL.Buffer.SetLanguage(editor.LanguageNamed("sql"))
-	d.SQL.OnInput = func(ev ui.InputEvent) bool {
-		if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEnter && ev.Mods == ui.Cmd {
+	d.SQL.OnInput = func(ev editor.InputEvent) bool {
+		if ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyEnter && ev.Mods == ui.Cmd {
 			a.databaseRunQuery(p)
 			return true
 		}
@@ -132,13 +133,13 @@ func (a *App) databaseRuntime(p *Pane) databasepane.Runtime {
 		Work: func(fn func()) { go fn() },
 		Update: func(fn func()) {
 			if a.win != nil {
-				a.win.Update(fn)
+				a.win.Update(a.bumped(fn))
 			} else {
 				a.post(fn)
 			}
 		},
 		Alive:    func() bool { return !p.closed && p.databaseState() == d },
-		CopyText: func(value string) { a.services.WriteClipboard(value) },
+		CopyText: a.writeClipboard,
 	}
 }
 
@@ -232,7 +233,7 @@ func (a *App) databaseChooseFile(p *Pane) {
 	d := p.databaseState()
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: "Choose SQLite database", DefaultPath: p.startDir})
-		win.Update(func() {
+		win.Update(a.bumped(func() {
 			if p.closed || p.databaseState() != d {
 				return
 			}
@@ -241,22 +242,26 @@ func (a *App) databaseChooseFile(p *Pane) {
 			} else if len(paths) > 0 {
 				d.DraftValue = paths[0]
 			}
-		})
+		}))
 	}()
 }
 
 func (a *App) databaseIconButton(id string, graphic *ui.SVG, tip string, disabled bool, action func()) {
-	b := ui.Box().Key(id).Style(s.Width(30), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Radius(6)).Focusable().Label(tip).Tooltip(tip).Disabled(disabled)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(s.Palette.SurfaceHover)
-	}
+	a.databaseIconButtonWhen(id, graphic, tip, func() bool { return disabled }, action)
+}
+
+// databaseIconButtonWhen is databaseIconButton disabled while disabled
+// returns true, as the revision follows.
+func (a *App) databaseIconButtonWhen(id string, graphic *ui.SVG, tip string, disabled func() bool, action func()) {
+	b := ui.Box().Key(id).Style(s.Width(30), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		Role(ui.RoleButton).Focusable().Label(tip).Tooltip(tip).Disabled(pane.Bool(a.revision(), disabled))
 	b.Children(func() { ui.Icon(graphic).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.Text)) })
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	if b.Clicked() && action != nil {
-		action()
-	}
+	b.OnClick(func() {
+		if action != nil && !disabled() {
+			action()
+			a.bump()
+		}
+	})
 }
 
 var (
@@ -269,80 +274,93 @@ func databaseSVG(body string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
 }
 
-func (a *App) databaseToolbar(p *Pane, focusConnection bool) {
+func (a *App) databaseToolbar(p *Pane, focusConnection func() bool) {
 	d := p.databaseState()
-
+	rev := a.revision()
 	ui.Row().Style(s.Height(44), s.Gap(7), s.Padding(5, 10), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Icon(icon("database")).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.Accent))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if d.Editing {
-			label := "Add connection"
-			if d.OldName != "" {
-				label = "Edit " + d.OldName
+		type bar struct {
+			editing, profile, readOnly, compact bool
+		}
+		ui.DynamicOn(pane.Live(rev, func() bar { return bar{d.Editing, d.Profile != "", d.ReadOnly, d.Compact} }), func(k bar) {
+			if k.editing {
+				ui.Text(pane.Live(rev, func() string {
+					if d.OldName != "" {
+						return "Edit " + d.OldName
+					}
+					return "Add connection"
+				})).Style(s.FontSize(13), s.FontWeight(s.Bold), s.Grow(1), s.SingleLine(true))
+				return
 			}
-			ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Bold), s.Grow(1), s.SingleLine(true))
-			return
-		}
-		names := append([]string{"Choose connection"}, a.dbStore.Names()...)
-		selection := d.Profile
-		if selection == "" {
-			selection = names[0]
-		}
-		// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep selection in a *ui.Signal and pass it
-		choice := ui.Select(&selection, names).Key("db-profile-choice").Style(s.Width(205), s.MinWidth(90)).Label("Database connection")
-		if focusConnection {
-			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-			choice.Focus()
-		}
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		if choice.Changed() {
-			if selection == names[0] {
-				selection = ""
+			const none = "Choose connection"
+			names := pane.Live(rev, func() []string { return append([]string{none}, a.dbStore.Names()...) })
+			selection := pane.Field(rev, func() string {
+				if d.Profile == "" {
+					return none
+				}
+				return d.Profile
+			}, func(name string) {
+				if name == none {
+					name = ""
+				}
+				a.databaseSelectProfile(p, name)
+			})
+			choice := ui.Select(selection, names).Key("db-profile-choice").Style(s.Width(205), s.MinWidth(90)).Label("Database connection")
+			ui.Watch(pane.Live(rev, focusConnection), func(want, _ bool) {
+				if want {
+					choice.Focus()
+				}
+			})
+			a.databaseIconButton("db-add-profile", icon("plus"), "Add connection", false, func() { a.databaseBeginProfile(p, "") })
+			a.databaseIconButtonWhen("db-edit-profile", icon("pencil"), "Edit connection", func() bool { return d.Profile == "" }, func() { a.databaseBeginProfile(p, d.Profile) })
+			if !k.profile {
+				ui.Spacer()
+				return
 			}
-			a.databaseSelectProfile(p, selection)
-		}
-		a.databaseIconButton("db-add-profile", icon("plus"), "Add connection", false, func() { a.databaseBeginProfile(p, "") })
-		a.databaseIconButton("db-edit-profile", icon("pencil"), "Edit connection", d.Profile == "", func() { a.databaseBeginProfile(p, d.Profile) })
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if d.Profile == "" {
+			a.databaseIconButtonWhen("db-refresh", icon("rotate-ccw"), "Refresh database objects", func() bool { return d.SchemaLoad.Busy }, func() { d.Guard(func() { a.databaseLoadSchema(p) }) })
+			if k.readOnly {
+				ui.Text("Read only").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).Tooltip("This connection is read only. Edit the connection to allow changes.")
+			}
 			ui.Spacer()
-			return
-		}
-		a.databaseIconButton("db-refresh", icon("rotate-ccw"), "Refresh database objects", d.SchemaLoad.Busy, func() { d.Guard(func() { a.databaseLoadSchema(p) }) })
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if d.ReadOnly {
-			ui.Text("Read only").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).Tooltip("This connection is read only. Edit the connection to allow changes.")
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if !d.Compact {
-			ui.Spacer()
-			a.databaseIconButton("db-objects-toggle", dbPanelIcon, "Show or hide objects", false, func() { d.ShowBrowser = !d.ShowBrowser; a.changed() })
-			a.databaseIconButton("db-details-toggle", dbPanelRightIcon, "Show or hide row details", !d.HasSelectedRow(), func() { d.ShowDetails = !d.ShowDetails; a.changed() })
-		} else {
-			ui.Spacer()
-		}
+			if !k.compact {
+				a.databaseIconButton("db-objects-toggle", dbPanelIcon, "Show or hide objects", false, func() { d.ShowBrowser = !d.ShowBrowser; a.changed() })
+				a.databaseIconButtonWhen("db-details-toggle", dbPanelRightIcon, "Show or hide row details", func() bool { return !d.HasSelectedRow() }, func() { d.ShowDetails = !d.ShowDetails; a.changed() })
+			}
+		})
 	})
 }
 
 func (a *App) databaseView(p *Pane, opacity float32) {
 	c := ui.Current()
 	d := p.databaseState()
+	rev := a.revision()
+	d.Rev = rev
 	theme := c.Theme()
-	wantFocus := a.focusReq == p && a.tab() == p.Tab
-	_, profileExists := a.dbStore.Get(d.Profile)
-	focus := d.PlanFocus(wantFocus, profileExists, a.dbStore.Err() == nil)
+	// A focus request for the pane goes to the input it shows: the SQL
+	// editor, the connection's name, or the connection picker.
+	focus := ui.NewSignal(databasepane.FocusPlan{})
+	ui.Watch(pane.Live(rev, func() bool { return a.focusReq == p && a.tab() == p.Tab }), func(want, _ bool) {
+		if !want {
+			return
+		}
+		_, profileExists := a.dbStore.Get(d.Profile)
+		focus.Set(d.PlanFocus(true, profileExists, a.dbStore.Err() == nil))
+		a.focusReq = nil
+		rev.Bump()
+		c.Post(func() { focus.Set(databasepane.FocusPlan{}) })
+	})
 	databasepane.View(theme, databasepane.DatabaseView{
 		ID: strconv.Itoa(p.ID), Narrow: &d.Narrow, Compact: &d.Compact,
 		LegacyEditorPercent: &d.LegacyEditorPercent, EditorHeight: &d.EditorHeight,
 		BrowserWidth: &d.BrowserWidth, InspectorWidth: &d.InspectorWidth, Region: &d.Region,
 		Editing: func() bool { return d.Editing }, ShowBrowser: func() bool { return d.ShowBrowser },
-		ShowDetails: func() bool { return d.ShowDetails }, HasSelectedRow: d.HasSelectedRow,
+		ShowDetails: func() bool { return d.ShowDetails }, Rev: rev,
 		Profile: func() string { return d.Profile }, ProfileExists: func(name string) bool { _, ok := a.dbStore.Get(name); return ok },
 		StoreError: a.dbStore.Err,
-		Header:     func() { a.databaseToolbar(p, focus.Connection) },
+		Header:     func() { a.databaseToolbar(p, func() bool { return focus.Get().Connection }) },
 		Form: func() {
 			databasepane.ProfileForm(theme, databasepane.FormOptions{
-				State: d, FocusName: focus.Name, PasswordField: func(label string) {
+				State: d, FocusName: func() bool { return focus.Get().Name }, PasswordField: func(label string) {
 					config, ok := a.dbStore.Get(d.OldName)
 					databasepane.PasswordField(d, label, ok && config.HasPassword)
 				},
@@ -350,7 +368,7 @@ func (a *App) databaseView(p *Pane, opacity float32) {
 				Test: func() {
 					databasepane.TestConnection(d, a.dbStore, func(fn func()) { go fn() }, func(fn func()) {
 						if a.win != nil {
-							a.win.Update(fn)
+							a.win.Update(a.bumped(fn))
 						} else {
 							a.post(fn)
 						}
@@ -360,7 +378,7 @@ func (a *App) databaseView(p *Pane, opacity float32) {
 			})
 		},
 		Empty: func() {
-			databasepane.Empty(theme, databasepane.EmptyOptions{State: d, Names: a.dbStore.Names(), DatabaseIcon: icon("database"),
+			databasepane.Empty(theme, databasepane.EmptyOptions{State: d, Names: a.dbStore.Names, DatabaseIcon: icon("database"),
 				Refresh: func() { a.databaseLoadSchema(p); a.changed() }, Add: func() { a.databaseBeginProfile(p, "") }})
 		},
 		Objects: func() {
@@ -376,7 +394,7 @@ func (a *App) databaseView(p *Pane, opacity float32) {
 			}
 			databasepane.Center(theme, databasepane.CenterOptions{
 				State: d, PaneOpacity: opacity, BackIcon: dbBackIcon, CopyIcon: icon("copy"),
-				RunShortcut: shortcut, FocusSQL: focus.SQL, IconButton: func(id string, graphic *ui.SVG, tip string, disabled bool, action func()) {
+				RunShortcut: shortcut, FocusSQL: func() bool { return focus.Get().SQL }, IconButton: func(id string, graphic *ui.SVG, tip string, disabled bool, action func()) {
 					a.databaseIconButton(id, graphic, tip, disabled, action)
 				},
 				OpenObject: func(object database.Table) { r.OpenObject(object) }, RunQuery: func() { r.RunQuery() },
@@ -394,9 +412,6 @@ func (a *App) databaseView(p *Pane, opacity float32) {
 				}})
 		},
 	})
-	if wantFocus {
-		a.focusReq = nil
-	}
 }
 
 func (a *App) databaseResults(theme *ui.Theme, p *Pane, opacity float32) {
@@ -420,7 +435,7 @@ func (a *App) databaseObjectMenu(p *Pane, m *ui.Menu, object database.Table) {
 		Open: func() { r.OpenObject(object) }, OpenStructure: func() { r.OpenStructure(object) },
 		CopyText: func(value string) {
 			// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-			c.Services().WriteClipboard(value)
+			c.WriteClipboard(value)
 		},
 		CopyFunction: func() { r.CopyFunctionDefinition(object) }, CopyCreation: func() { r.CopyCreationStatement(object) },
 		ExportCSV: func() { a.databaseExportObject(p, object) },
@@ -483,7 +498,7 @@ func (a *App) databaseExportObject(p *Pane, object database.Table) {
 			a.databaseSaveCSV(p, object.Name+".csv", data, databasepane.DataResult)
 		}
 		if a.win != nil {
-			a.win.Update(update)
+			a.win.Update(a.bumped(update))
 		} else {
 			a.post(update)
 		}
@@ -504,7 +519,7 @@ func (a *App) databaseSaveCSV(p *Pane, suggested string, data []byte, result int
 		if err == nil && path != "" {
 			err = os.WriteFile(path, data, 0o644)
 		}
-		win.Update(func() {
+		win.Update(a.bumped(func() {
 			if p.closed || p.databaseState() != d {
 				return
 			}
@@ -513,17 +528,22 @@ func (a *App) databaseSaveCSV(p *Pane, suggested string, data []byte, result int
 			} else if path != "" {
 				d.Results[result].Status = "Exported loaded results to CSV"
 			}
-		})
+		}))
 	}()
 }
 
 func (a *App) databaseRefreshShortcut() {
-	t := a.tab()
-	if t == nil || t.Focus == nil || t.Focus.databaseState() == nil || a.paletteOpen || a.cheatOpen {
-		return
-	}
-	p := t.Focus
-	p.databaseState().Shortcuts(func() { a.databaseLoadSchema(p) }, func() { a.databaseRuntime(p).Commit() })
+	databasepane.Shortcuts(a.revision(), func() (*databasepane.State, databasepane.ShortcutActions) {
+		t := a.tab()
+		if t == nil || t.Focus == nil || t.Focus.databaseState() == nil || a.paletteOpen || a.cheatOpen {
+			return nil, databasepane.ShortcutActions{}
+		}
+		p := t.Focus
+		return p.databaseState(), databasepane.ShortcutActions{
+			Refresh: func() { a.databaseLoadSchema(p) },
+			Commit:  func() { a.databaseRuntime(p).Commit() },
+		}
+	})
 }
 
 func (p *Pane) databaseLabel() (string, string) {

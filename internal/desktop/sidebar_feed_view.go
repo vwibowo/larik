@@ -7,6 +7,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"larik/internal/desktop/pane"
 	ps "larik/internal/status"
 )
 
@@ -15,16 +17,13 @@ var statusRed = s.Hex("#e5484d")
 // twoLineItem is a row of the sidebar's top sections: a title, a line under
 // it and, at the right, how long ago. glyph draws what sits at the left.
 func twoLineItem(k *colors, id, title, detail, age, tip string, inset float32, glyph func()) ui.Element {
-	// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	item := ui.SidebarItem(id, nil, title).Style(s.Height(42), s.MinWidth(0), s.Overflow(s.ClipX), s.Padding(6, 40, 0, inset), s.Align(s.Start), s.TextColor(k.text)).Tooltip(tip)
 	item.Children(func() {
 		glyph()
 		if detail != "" {
-			// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(detail).Style(s.Position(s.Absolute), s.InsetStart(inset), s.Right(8), s.Top(23), s.FontSize(11), s.TextColor(k.textMuted), s.SingleLine(true))
 		}
 		if age != "" {
-			// TODO(mygo 1.0): .TextColor(k.textFaint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(age).Style(s.Position(s.Absolute), s.Right(8), s.Top(8), s.FontSize(10), s.TextColor(k.textFaint), s.SingleLine(true))
 		}
 	})
@@ -37,7 +36,6 @@ func twoLineItem(k *colors, id, title, detail, age, tip string, inset float32, g
 func statusGlyph(k *colors, r sidebarRow) {
 	const size = 9
 	if r.state == ps.Done && !r.unread {
-		// TODO(mygo 1.0): .TextColor(k.iconMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Icon(icon("check")).Style(s.Position(s.Absolute), s.InsetStart(9), s.Top(8), s.Width(12), s.Height(12), s.TextColor(k.iconMuted))
 		return
 	}
@@ -75,7 +73,6 @@ func (a *App) machineItem(k *colors, m sidebarMachine, targets map[string]sideba
 	machineID := m.id
 	targets[id] = sidebarTarget{jump: func() { a.switchMachine(machineID) }}
 	twoLineItem(k, id, m.name, m.summary(), "", m.name+" — "+m.summary(), 28, func() {
-		// TODO(mygo 1.0): .TextColor(k.iconMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Icon(icon("server")).Style(s.Position(s.Absolute), s.InsetStart(8), s.Top(7), s.Width(14), s.Height(14), s.TextColor(k.iconMuted))
 		if m.needs > 0 {
 			attentionMark(k, m.needs, 10)
@@ -93,15 +90,13 @@ func (a *App) feedSections(k *colors, f sidebarFeed, query string, now time.Time
 			needs = append(needs, r)
 		}
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(needs) > 0 {
-		ui.SidebarSection(fmt.Sprintf("Needs you · %d", len(needs)), a.sidebarSection("needs"), func() {
+		ui.SidebarSection(fmt.Sprintf("Needs you · %d", len(needs)), pane.Ptr(a.revision(), a.sidebarSection("needs")), func() {
 			for _, r := range needs {
 				a.feedItem(k, r, now, targets)
 			}
 		})
 	} else if a.sidebarNeedsOnly {
-		// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text("Nothing needs you").Style(s.FontSize(12), s.TextColor(k.textMuted), s.Padding(10, 8))
 	}
 }
@@ -126,13 +121,12 @@ func (a *App) machineSection(k *colors, m sidebarMachine, query string, now time
 	if query != "" && !nameMatches && len(rows) == 0 {
 		return
 	}
-	ui.SidebarSection(title, a.sidebarSection("host:"+m.id), func() {
+	ui.SidebarSection(title, pane.Ptr(a.revision(), a.sidebarSection("host:"+m.id)), func() {
 		if m.state != connReady {
 			a.machineItem(k, m, targets)
 			return
 		}
 		if len(rows) == 0 {
-			// TODO(mygo 1.0): .TextColor(k.textMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text("No panes").Style(s.FontSize(12), s.TextColor(k.textMuted), s.Padding(4, 28))
 		}
 		for _, r := range rows {
@@ -169,30 +163,21 @@ func (a *App) sessionItem(k *colors, row sidebarRow, now time.Time, targets map[
 
 // needsOnlyChip is the switch under the search that leaves the sidebar
 // with what needs the user.
-func (a *App) needsOnlyChip(k *colors, n int) {
-	if n == 0 && !a.sidebarNeedsOnly {
-		return
-	}
-	chip := ui.ButtonBase().Key("sidebar-needs-only").Style(s.Height(22), s.Padding(0, 9), s.Radius(11), s.Align(s.Center)).
+func (a *App) needsOnlyChip(k *colors) {
+	rev := a.revision()
+	chip := ui.ButtonBase().Key("sidebar-needs-only").Style(s.Height(22), s.Padding(0, 9), s.Radius(11), s.Align(s.Center),
+		pane.Attr(rev, func() s.Attr {
+			if a.sidebarNeedsOnly {
+				return s.Background(k.attention.Alpha(0.28))
+			}
+			return s.Of(s.Background(k.hover.Alpha(0.5)), s.Hover(s.Background(k.hover)))
+		})).
 		Label("Needs you only").Tooltip("Show only what needs you")
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case a.sidebarNeedsOnly:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		chip.Background(k.attention.Alpha(0.28))
-	case chip.Hovered():
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		chip.Background(k.hover)
-	default:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		chip.Background(k.hover.Alpha(0.5))
-	}
 	chip.Children(func() {
-		// TODO(mygo 1.0): .TextColor(k.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text("Needs you only").Style(s.FontSize(11), s.TextColor(k.text))
 	})
-	// TODO(mygo 1.0): this handler changes a.sidebarNeedsOnly, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	chip.OnClick(func() {
 		a.sidebarNeedsOnly = !a.sidebarNeedsOnly
+		a.bump()
 	})
 }
