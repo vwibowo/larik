@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	mysql "github.com/go-sql-driver/mysql"
@@ -26,6 +28,19 @@ type dialectRecorder struct {
 	functions bool
 	result    *dialectRows
 }
+
+// testDrivers numbers the drivers tests register: sql.Register takes a
+// name once a process, and go test -count=2 runs each test twice in one.
+var testDrivers atomic.Int64
+
+// registerTestDriver registers d under a name made from name, new on each
+// call, and returns it for sql.Open.
+func registerTestDriver(name string, d driver.Driver) string {
+	name += "-" + strconv.FormatInt(testDrivers.Add(1), 10)
+	sql.Register(name, d)
+	return name
+}
+
 type dialectDriver struct{ r *dialectRecorder }
 
 func (d dialectDriver) Open(dsn string) (driver.Conn, error) {
@@ -75,13 +90,13 @@ func (c *dialectConn) QueryContext(_ context.Context, q string, args []driver.Na
 
 func TestFunctionDefinitionReturnsText(t *testing.T) {
 	r := &dialectRecorder{functions: true}
-	sql.Register("larik-test-postgres-function-definition", dialectDriver{r})
+	driverName := registerTestDriver("larik-test-postgres-function-definition", dialectDriver{r})
 	t.Setenv("LARIK_TEST_POSTGRES_URL", "postgres://reader:secret@localhost:5432/app")
 	m, err := New(map[string]ConnectionConfig{"pg": {Driver: "postgres", URLEnv: "LARIK_TEST_POSTGRES_URL"}}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.openPostgres = func(dsn string) (*sql.DB, error) { return sql.Open("larik-test-postgres-function-definition", dsn) }
+	m.openPostgres = func(dsn string) (*sql.DB, error) { return sql.Open(driverName, dsn) }
 	got, err := m.FunctionDefinition(context.Background(), "pg", "app", "calculate", false)
 	if err != nil || got != "CREATE FUNCTION app.calculate() RETURNS integer" {
 		t.Fatalf("FunctionDefinition() = %q, %v", got, err)
@@ -90,13 +105,13 @@ func TestFunctionDefinitionReturnsText(t *testing.T) {
 
 func TestPostgresRowSortAndFilterUseBoundValue(t *testing.T) {
 	r := &dialectRecorder{}
-	sql.Register("larik-test-postgres-rows-options", dialectDriver{r})
+	driverName := registerTestDriver("larik-test-postgres-rows-options", dialectDriver{r})
 	t.Setenv("LARIK_TEST_POSTGRES_ROWS_URL", "postgres://reader:secret@localhost:5432/app")
 	m, err := New(map[string]ConnectionConfig{"pg": {Driver: "postgres", URLEnv: "LARIK_TEST_POSTGRES_ROWS_URL"}}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.openPostgres = func(dsn string) (*sql.DB, error) { return sql.Open("larik-test-postgres-rows-options", dsn) }
+	m.openPostgres = func(dsn string) (*sql.DB, error) { return sql.Open(driverName, dsn) }
 	_, err = m.RowsWithOptions(context.Background(), "pg", "app", "order]items", 2, 1, false, RowOptions{SortColumn: "id", Descending: true, FilterColumn: "id", FilterValue: "2"})
 	if err != nil {
 		t.Fatal(err)
@@ -133,13 +148,13 @@ func (r *dialectRows) Next(dest []driver.Value) error {
 
 func TestMySQLDialectAndReadOnly(t *testing.T) {
 	r := &dialectRecorder{}
-	sql.Register("larik-test-mysql-dialect", dialectDriver{r})
+	driverName := registerTestDriver("larik-test-mysql-dialect", dialectDriver{r})
 	t.Setenv("LARIK_TEST_MYSQL_DSN", "reader:very_secret@tcp(localhost:3306)/app")
 	m, err := New(map[string]ConnectionConfig{"my": {Driver: "mysql", DSNEnv: "LARIK_TEST_MYSQL_DSN", AgentAccess: true}}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.openMySQL = func(dsn string) (*sql.DB, error) { return sql.Open("larik-test-mysql-dialect", dsn) }
+	m.openMySQL = func(dsn string) (*sql.DB, error) { return sql.Open(driverName, dsn) }
 	tables, err := m.Schema(context.Background(), "my", true)
 	if err != nil || len(tables) != 1 || tables[0].Columns[0].Name != "id" || !tables[0].Columns[0].PrimaryKey {
 		t.Fatalf("schema: %+v %v", tables, err)
@@ -181,7 +196,7 @@ func TestMySQLDialectAndReadOnly(t *testing.T) {
 
 func TestPostgresDirectPasswordAndSSLMode(t *testing.T) {
 	r := &dialectRecorder{}
-	sql.Register("larik-test-postgres-direct-password", dialectDriver{r})
+	driverName := registerTestDriver("larik-test-postgres-direct-password", dialectDriver{r})
 	m, err := New(map[string]ConnectionConfig{"pg": {
 		Driver: "postgres", Host: "localhost", Port: 5432, Database: "app", User: "reader",
 		Password: "p@ss word", SSLMode: "verify-full",
@@ -189,7 +204,7 @@ func TestPostgresDirectPasswordAndSSLMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.openPostgres = func(dsn string) (*sql.DB, error) { return sql.Open("larik-test-postgres-direct-password", dsn) }
+	m.openPostgres = func(dsn string) (*sql.DB, error) { return sql.Open(driverName, dsn) }
 	if _, err := m.Schema(context.Background(), "pg", false); err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +220,7 @@ func TestPostgresDirectPasswordAndSSLMode(t *testing.T) {
 
 func TestMySQLDirectPasswordAndTLSMode(t *testing.T) {
 	r := &dialectRecorder{}
-	sql.Register("larik-test-mysql-direct-password", dialectDriver{r})
+	driverName := registerTestDriver("larik-test-mysql-direct-password", dialectDriver{r})
 	m, err := New(map[string]ConnectionConfig{"my": {
 		Driver: "mysql", Host: "localhost", Port: 3306, Database: "app", User: "reader",
 		Password: "very_secret", SSLMode: "required",
@@ -213,7 +228,7 @@ func TestMySQLDirectPasswordAndTLSMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.openMySQL = func(dsn string) (*sql.DB, error) { return sql.Open("larik-test-mysql-direct-password", dsn) }
+	m.openMySQL = func(dsn string) (*sql.DB, error) { return sql.Open(driverName, dsn) }
 	if _, err := m.Schema(context.Background(), "my", false); err != nil {
 		t.Fatal(err)
 	}
@@ -225,14 +240,14 @@ func TestMySQLDirectPasswordAndTLSMode(t *testing.T) {
 
 func TestSQLServerDialectAndCredentials(t *testing.T) {
 	r := &dialectRecorder{}
-	sql.Register("larik-test-sqlserver-dialect", dialectDriver{r})
+	driverName := registerTestDriver("larik-test-sqlserver-dialect", dialectDriver{r})
 	t.Setenv("LARIK_TEST_MSSQL_PASSWORD", "very_secret")
 	p := ConnectionConfig{Driver: "sqlserver", Host: "localhost", Port: 1433, Database: "app", User: "reader", PasswordEnv: "LARIK_TEST_MSSQL_PASSWORD", AgentAccess: true}
 	m, err := New(map[string]ConnectionConfig{"ms": p}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.openSQLServer = func(dsn string) (*sql.DB, error) { return sql.Open("larik-test-sqlserver-dialect", dsn) }
+	m.openSQLServer = func(dsn string) (*sql.DB, error) { return sql.Open(driverName, dsn) }
 	result, err := m.Rows(context.Background(), "ms", "app", "order]items", 3, 1, true)
 	if err != nil || result.NextOffset != 4 {
 		t.Fatalf("rows: %+v %v", result, err)

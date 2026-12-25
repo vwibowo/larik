@@ -123,8 +123,8 @@ func TestBoundedShowsByteTypesAsText(t *testing.T) {
 			[]byte{1, 2}, []byte(strings.Repeat("x", maxTextValue+10)),
 		}},
 	}}
-	sql.Register("larik-test-byte-types", dialectDriver{r})
-	db, err := sql.Open("larik-test-byte-types", "")
+	driverName := registerTestDriver("larik-test-byte-types", dialectDriver{r})
+	db, err := sql.Open(driverName, "")
 	if err != nil {
 		t.Fatal(err)
 	}

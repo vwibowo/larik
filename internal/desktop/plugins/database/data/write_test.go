@@ -156,13 +156,13 @@ func TestChangeStatementsPerDialect(t *testing.T) {
 
 func TestRowsUseCachedSchema(t *testing.T) {
 	r := &dialectRecorder{}
-	sql.Register("larik-test-schema-cache", dialectDriver{r})
+	driverName := registerTestDriver("larik-test-schema-cache", dialectDriver{r})
 	t.Setenv("LARIK_TEST_CACHE_URL", "postgres://reader:secret@localhost:5432/app")
 	m, err := New(map[string]ConnectionConfig{"pg": {Driver: "postgres", URLEnv: "LARIK_TEST_CACHE_URL"}}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.openPostgres = func(dsn string) (*sql.DB, error) { return sql.Open("larik-test-schema-cache", dsn) }
+	m.openPostgres = func(dsn string) (*sql.DB, error) { return sql.Open(driverName, dsn) }
 	if _, err := m.Schema(context.Background(), "pg", false); err != nil {
 		t.Fatal(err)
 	}
@@ -183,12 +183,12 @@ func TestRowsUseCachedSchema(t *testing.T) {
 
 func TestMySQLWriteConnectionCountsMatchedRows(t *testing.T) {
 	r := &dialectRecorder{}
-	sql.Register("larik-test-mysql-found-rows", dialectDriver{r})
+	driverName := registerTestDriver("larik-test-mysql-found-rows", dialectDriver{r})
 	m, err := New(map[string]ConnectionConfig{"my": {Driver: "mysql", Host: "localhost", Port: 3306, Database: "app", User: "u", Password: "p"}}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.openMySQL = func(dsn string) (*sql.DB, error) { return sql.Open("larik-test-mysql-found-rows", dsn) }
+	m.openMySQL = func(dsn string) (*sql.DB, error) { return sql.Open(driverName, dsn) }
 	conn, finish, err := m.writeConnection(context.Background(), m.profiles["my"])
 	if err != nil {
 		t.Fatal(err)

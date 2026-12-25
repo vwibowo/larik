@@ -275,12 +275,12 @@ func (r *fakePGRows) Next(dest []driver.Value) error {
 
 func TestPostgresUsesReadOnlyTransaction(t *testing.T) {
 	readOnly := false
-	sql.Register("larik-test-pg-readonly", fakePGDriver{readOnly: &readOnly})
+	driverName := registerTestDriver("larik-test-pg-readonly", fakePGDriver{readOnly: &readOnly})
 	m, err := New(map[string]ConnectionConfig{"remote": {Driver: "postgres", URLEnv: "LARIK_DB_TEST_URL", AgentAccess: true}}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.openPostgres = func(string) (*sql.DB, error) { return sql.Open("larik-test-pg-readonly", "") }
+	m.openPostgres = func(string) (*sql.DB, error) { return sql.Open(driverName, "") }
 	t.Setenv("LARIK_DB_TEST_URL", "postgres://test@localhost/example")
 	r, err := m.Query(context.Background(), "remote", "SELECT 42", 1, true)
 	if err != nil || !readOnly || len(r.Rows) != 1 || r.Rows[0][0] != int64(42) {
