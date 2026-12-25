@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -624,6 +625,28 @@ func (a *App) paneCard(k *colors, t *Tab, p *Pane) ui.Element {
 					}
 				}
 			})
+		})
+		// The zone a dragged pane would land in is a pane of glass over
+		// the card, gliding from zone to zone; drawPaneDropTargets
+		// outlines the others.
+		ui.Show(func() bool { return dropAt.Get() != paneDropNone }, func() {
+			size := card.Size()
+			zone := func() ui.Rect {
+				sz := size.Get()
+				return paneDropZone(ui.Rect{W: sz.Width, H: sz.Height}, dropAt.Get())
+			}
+			_, border := paneDropColors(c.Theme().Dark, k)
+			ui.Box().Style(s.Position(s.Absolute), s.Radius(10), s.BorderWidth(1.5), s.BorderColor(border.Alpha(0.7)),
+				s.Dynamic(func() s.Attr {
+					z := zone()
+					return s.Of(s.Left(z.X), s.Top(z.Y), s.Width(z.W), s.Height(z.H))
+				}),
+				ui.Animate(&ui.Transition{Position: true, Size: true, Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}})).
+				Role(ui.RoleNone).
+				MaterialFunc(func() ui.Material {
+					fill, _ := paneDropColors(c.Theme().Dark, k)
+					return glass.Glass{Tint: fill.Alpha(0.3)}
+				})
 		})
 	})
 	return card

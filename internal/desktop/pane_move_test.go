@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	"image/png"
 	"net"
 	"os"
 	"path/filepath"
@@ -342,5 +343,69 @@ func TestMovePaneKeys(t *testing.T) {
 	a.swapFocused(-1, 0)
 	if got := order(); got[2] != ps[0] {
 		t.Fatalf("pane moved with no neighbor or while zoomed: %v", got)
+	}
+}
+
+// TestDragPaneShowsTheZoneAsGlass holds a pane over another: the zone it
+// would land in is a pane of glass, which follows the pointer to another
+// zone and goes once the pane leaves.
+func TestDragPaneShowsTheZoneAsGlass(t *testing.T) {
+	sidebarTestPrefs(t)
+	a := &App{}
+	a.newTab(t.TempDir())
+	a.split(false)
+	ps := a.tab().panes()
+	a.tab().setFocus(ps[0])
+	a.focusReq = nil
+	tt := ui.NewTester(a.view, 1000, 600)
+	tt.SetVibrancy(false)
+	tt.Frame()
+	handle, ok := tt.Find("Move pane")
+	if !ok {
+		t.Fatal("pane drag handle is missing")
+	}
+	b := ps[1].bounds
+	from := ui.Point{X: handle.X + handle.W/2, Y: handle.Y + handle.H/2}
+	pixel := func(x, y float32) [4]uint8 {
+		c := tt.Image().RGBAAt(int(x), int(y))
+		return [4]uint8{c.R, c.G, c.B, c.A}
+	}
+	// A point inside the right zone, away from its outline, and one in
+	// the middle.
+	right := ui.Point{X: b.X + b.W*0.875, Y: b.Y + b.H/2}
+	middle := ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	before := pixel(right.X, right.Y)
+
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 12, Y: from.Y + 10})
+	tt.MoveTo(right)
+	for range 12 {
+		tt.Frame()
+	}
+	over := pixel(right.X, right.Y)
+	if dir := os.Getenv("LARIK_DROP_SHOT"); dir != "" {
+		f, _ := os.Create(filepath.Join(dir, "drop-right.png"))
+		png.Encode(f, tt.Image())
+		f.Close()
+	}
+	if over == before {
+		t.Fatalf("the right zone shows nothing over it: %v", over)
+	}
+	tt.MoveTo(middle)
+	for range 12 {
+		tt.Frame()
+	}
+	if dir := os.Getenv("LARIK_DROP_SHOT"); dir != "" {
+		f, _ := os.Create(filepath.Join(dir, "drop-center.png"))
+		png.Encode(f, tt.Image())
+		f.Close()
+	}
+	if pixel(right.X, right.Y) == over {
+		t.Fatal("the glass stayed on the right zone")
+	}
+	tt.Release(middle)
+	tt.Frame()
+	if got := a.tab().panes(); got[0] != ps[1] || got[1] != ps[0] {
+		t.Fatal("drop on the middle did not swap the panes")
 	}
 }
