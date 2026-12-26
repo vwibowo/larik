@@ -229,6 +229,39 @@ func (m *Manager) profile(name string, agent bool) (ConnectionConfig, error) {
 	return p, nil
 }
 
+// AgentAllowed reports whether name is a profile the user enabled for
+// agent access.
+func (m *Manager) AgentAllowed(name string) bool {
+	_, err := m.profile(name, true)
+	return err == nil
+}
+
+// Bound cuts a result already loaded to limit rows (DefaultRows when out of
+// range) and to MaxBytes of JSON-encoded values, as bounded does as it reads.
+// The rows are copied, so the result handed back shares nothing with r.
+func Bound(r Result, limit int) Result {
+	if limit <= 0 || limit > MaxRows {
+		limit = DefaultRows
+	}
+	out := Result{Columns: append([]string(nil), r.Columns...), Rows: make([][]any, 0, min(limit, len(r.Rows))), Truncated: r.Truncated}
+	header, _ := json.Marshal(r.Columns)
+	size := len(header) + 128
+	for i, row := range r.Rows {
+		if i == limit {
+			out.Truncated = true
+			break
+		}
+		encoded, err := json.Marshal(row)
+		if err != nil || size+len(encoded)+1 > MaxBytes {
+			out.Truncated = true
+			break
+		}
+		size += len(encoded) + 1
+		out.Rows = append(out.Rows, append([]any(nil), row...))
+	}
+	return out
+}
+
 // Replace publishes validated profile edits without changing the current
 // model context's tool definitions.
 func (m *Manager) Replace(profiles map[string]ConnectionConfig) error {

@@ -393,7 +393,7 @@ func (r Runtime) RunSQL(query, source string, run func(context.Context, string, 
 			v.Result, v.SelectedRow, v.Status = result, -1, ""
 			d.RememberQuery(profile, query)
 			v.ClearSelection()
-			v.Source = source
+			v.Source, v.SQL = source, query
 			if after != nil {
 				after()
 			}

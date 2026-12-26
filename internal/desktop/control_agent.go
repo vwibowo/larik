@@ -216,6 +216,15 @@ func (a *App) controlOpen(request controlRequest) controlResponse {
 	if !a.paneOffered(request.Kind) {
 		return controlResponse{Error: "the window is showing " + a.currentMachine().Name + ", where " + request.Kind + " panes are not available; switch it to " + thisMachine()}
 	}
+	if request.Profile != "" {
+		if request.Kind != "database" {
+			return controlResponse{Error: "--profile only works with: pane open database"}
+		}
+		a.ensureDatabaseStore()
+		if !a.dbStore.Manager().AgentAllowed(request.Profile) {
+			return controlResponse{Error: "database profile not available"}
+		}
+	}
 	if request.Run != "" {
 		if request.Kind != "terminal" {
 			return controlResponse{Error: "--run is only for terminal panes"}
@@ -278,6 +287,9 @@ func (a *App) controlOpen(request controlRequest) controlResponse {
 	if paneKind(p) != request.Kind {
 		return controlResponse{Error: "could not open pane"}
 	}
+	if request.Profile != "" {
+		a.databaseSwitchProfile(p, request.Profile)
+	}
 	return controlResponse{Data: paneInfo(p)}
 }
 
@@ -319,6 +331,9 @@ func (a *App) controlTerminal(request controlRequest) controlResponse {
 }
 
 func (a *App) handleControlRead(request controlRequest, win *mygo.Window) controlResponse {
+	if request.Op == "database.draft" || request.Op == "database.results" {
+		return a.controlDatabasePane(request, win.Update)
+	}
 	type readTarget struct {
 		token string
 		root  string

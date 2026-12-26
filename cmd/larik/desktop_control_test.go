@@ -39,6 +39,9 @@ func TestDesktopControlRunAndWaitFlagsAreCheckedBeforeConnecting(t *testing.T) {
 		{[]string{"pane", "7", "read", "--until", "done"}, "only work with: pane <id> wait"},
 		{[]string{"pane", "open", "terminal", "--timeout", "5"}, "only work with: pane <id> wait"},
 		{[]string{"pane", "7", "status", "--new"}, "only work with: pane <id> wait"},
+		{[]string{"pane", "7", "query", "--sql", "SELECT 1", "--execute"}, "--execute only works with: pane <id> draft"},
+		{[]string{"pane", "7", "query", "--result", "data"}, "--result only works with: pane <id> results"},
+		{[]string{"pane", "7", "draft", "--sql", "SELECT 1", "--timeout", "5"}, "only work with: pane <id> wait"},
 	} {
 		err := runDesktopControl(c.args)
 		if err == nil || !strings.Contains(err.Error(), c.want) {

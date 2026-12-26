@@ -139,6 +139,9 @@ type ResultView struct {
 	// Notice is a neutral message, such as rows affected by a statement.
 	Notice string
 	Source string
+	// SQL is the statement that made a Query result, whether or not it
+	// read only; empty for table data.
+	SQL string
 	// Query and Limit repeat a read-only query with more rows.
 	Query string
 	Limit int

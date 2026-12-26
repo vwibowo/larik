@@ -238,13 +238,15 @@ func runDesktopControl(args []string) error {
 	fs.StringVar(&req.Profile, "profile", "", "agent-enabled database profile")
 	fs.StringVar(&req.Schema, "schema", "", "database schema")
 	fs.StringVar(&req.Table, "table", "", "database table")
-	fs.StringVar(&req.SQL, "sql", "", "read-only SQL query")
+	fs.StringVar(&req.SQL, "sql", "", "read-only SQL query; draft: SQL for the pane's editor")
+	fs.BoolVar(&req.Execute, "execute", false, "draft: also run it in the pane, if it is one read-only query")
+	fs.StringVar(&req.Result, "result", "", "results: active, query or data (default active)")
 	fs.IntVar(&req.Limit, "limit", 0, "row or terminal line limit")
 	fs.StringVar(&req.Path, "path", "", "path within the Files pane root")
 	fs.StringVar(&req.Run, "run", "", "terminal: command line to run in a new pane (open terminal --run)")
 	fs.StringVar(&req.ReportTo, "report-to", "", "terminal: pane ID, or self, whose agent is told when the new pane's program needs it or ends (open terminal --run)")
 	fs.StringVar(&req.Until, "until", "", "wait: comma-separated blocked, done, exit (default blocked,done,exit)")
-	fs.IntVar(&req.Timeout, "timeout", 0, "wait: seconds to wait, at most 240 (default 60)")
+	fs.IntVar(&req.Timeout, "timeout", 0, "wait: seconds to wait, at most 240 (default 60); results: seconds to wait for a running query")
 	fs.BoolVar(&req.New, "new", false, "wait: only count a done or error result reported after the wait began")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -268,8 +270,14 @@ func runDesktopControl(args []string) error {
 			return fmt.Errorf("--report-to needs a pane ID or self")
 		}
 	}
-	if op != "pane.wait" && (req.Until != "" || req.New) || op != "pane.wait" && op != "events" && req.Timeout != 0 {
-		return fmt.Errorf("--until, --timeout and --new only work with: pane <id> wait")
+	if op != "pane.wait" && (req.Until != "" || req.New) || op != "pane.wait" && op != "events" && op != "pane.results" && req.Timeout != 0 {
+		return fmt.Errorf("--until, --timeout and --new only work with: pane <id> wait (--timeout also with results and events)")
+	}
+	if req.Execute && op != "pane.draft" {
+		return fmt.Errorf("--execute only works with: pane <id> draft")
+	}
+	if req.Result != "" && op != "pane.results" {
+		return fmt.Errorf("--result only works with: pane <id> results")
 	}
 	if op == "task.add" && req.Workspace == 0 {
 		// An agent's tasks go on the board of its own task.

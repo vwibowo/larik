@@ -39,6 +39,10 @@ type controlRequest struct {
 	Table   string `json:"table,omitempty"`
 	SQL     string `json:"sql,omitempty"`
 	Limit   int    `json:"limit,omitempty"`
+	// Execute runs a database draft in the pane when it reads only;
+	// Result picks the result a database results request reads.
+	Execute bool   `json:"execute,omitempty"`
+	Result  string `json:"result,omitempty"`
 	Path    string `json:"path,omitempty"`
 	// Run is the program a new terminal pane starts; Until, Timeout (in
 	// seconds) and New say what `pane N wait` waits for.
