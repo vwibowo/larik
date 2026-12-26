@@ -497,6 +497,10 @@ func (a *App) tabContent(k *colors, t *Tab) {
 		})
 		ui.For(pane.Live(rev, func() []*Pane { return tabPanes(t) }), func(p *Pane) *Pane { return p }, func(p *Pane) {
 			at := func() placed {
+				// Tracked before the zoomed case returns, so that unzooming
+				// places the pane again: that path reads no other state
+				// the revision follows.
+				rev.Track()
 				if t.Zoom == p {
 					sz := size()
 					return placed{0, 0, sz.Width, sz.Height}
