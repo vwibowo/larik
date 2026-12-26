@@ -123,6 +123,10 @@ type State struct {
 	ConfirmSQL, ConfirmReason string
 	// TrustDestructive skips that confirmation for a connection in this pane.
 	TrustDestructive map[string]bool
+	// DraftBy names the agent that wrote the editor's text, until the
+	// text changes from DraftVersion, the buffer version its draft made.
+	DraftBy      string
+	DraftVersion uint64
 	// InspectorField is the Details field being edited, or -1.
 	InspectorField int
 	InspectorDraft string

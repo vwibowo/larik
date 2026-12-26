@@ -114,6 +114,7 @@ func (a *App) ensureDatabaseEditor(p *Pane) {
 	}
 	d.SQL = &editor.State{Buffer: editor.NewBuffer(""), Placeholder: "SELECT * FROM …", Label: "SQL query", NoFolding: true, NoScrollPastEnd: true}
 	d.SQL.Buffer.SetLanguage(editor.LanguageNamed("sql"))
+	databasepane.TrackDraft(d)
 	d.SQL.OnInput = func(ev editor.InputEvent) bool {
 		if ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyEnter && ev.Mods == ui.Cmd {
 			a.databaseRunQuery(p)

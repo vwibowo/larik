@@ -190,6 +190,11 @@ func queryView(theme *ui.Theme, d *State, k centerShape, opts CenterOptions) {
 				d.EditorCollapsed = !d.EditorCollapsed
 				rev.Bump()
 			})
+			ui.Show(pane.Bool(rev, func() bool { return d.DraftBy != "" }), func() {
+				ui.Text(pane.Live(rev, func() string { return "Drafted by " + d.DraftBy })).Key("db-drafted-by").
+					Style(s.FontSize(11), s.TextColor(theme.TextMuted), s.SingleLine(true), s.MinWidth(0)).
+					Tooltip("An agent wrote this SQL. Read it before you run it; editing it removes this note.")
+			})
 			ui.Box().Style(s.Grow(1))
 			quietDatabaseButton(theme, "db-query-actions", "More", "SQL actions and recent queries", false, false).PopoverMenuButton(func(m *ui.Menu) {
 				busy := d.QueryLoad.Busy

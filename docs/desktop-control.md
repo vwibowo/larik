@@ -181,7 +181,8 @@ pane on the agent's read-only path, and its rows appear there and in recent quer
 the response says `"executed": false, "needsUser": true`, and the draft waits in the editor for the user to run it,
 with the usual confirmation for destructive statements. `draft` fails without changing anything while the pane's
 connection form is open, a query is running, a statement waits for confirmation, or, when switching connections, the
-grid has uncommitted edits. It does not move the keyboard focus.
+grid has uncommitted edits. It does not move the keyboard focus. Until the text changes, the editor's header shows **Drafted by `<agent>`**, the
+`--agent` name, so the user knows whose SQL they are about to run.
 
 `results` returns what the pane shows, whoever ran it: `result` (`query` or `data`), `draft` (the editor's text),
 `sql` (the statement behind a query result), `columns`, `rows`, `truncated`, `notice`, `status` (an error or other

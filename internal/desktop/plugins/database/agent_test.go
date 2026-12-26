@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	database "larik/internal/desktop/plugins/database/data"
 )
@@ -17,6 +19,7 @@ func draftState(t *testing.T) (*State, *database.Manager, *queue, Runtime) {
 	}
 	d := editableState()
 	d.SQL = &editor.State{Buffer: editor.NewBuffer("SELECT 'mine'")}
+	TrackDraft(d)
 	q := &queue{}
 	return d, m, q, q.runtime(d, m)
 }
@@ -141,5 +144,38 @@ func TestSnapshotCopiesAndBounds(t *testing.T) {
 	}
 	if _, err := Snapshot(d, "nope", 0); err == nil {
 		t.Fatal("unknown result accepted")
+	}
+}
+
+// The editor names the agent that drafted its text until the text changes.
+func TestDraftNoteLastsUntilTheTextChanges(t *testing.T) {
+	d, _, _, r := draftState(t)
+	defer d.Close()
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		Center(c.Theme(), CenterOptions{State: d, RunShortcut: "⌘↩", DrawResults: func() { ui.Text("Results").Style(style.Grow(1)) }})
+	}, 1100, 550)
+	if tt.HasText("Drafted by") {
+		t.Fatal("note before any draft")
+	}
+	if _, err := Draft(r, DraftRequest{SQL: "SELECT body FROM notes", Agent: "claude-code"}); err != nil {
+		t.Fatal(err)
+	}
+	d.Rev.Bump()
+	tt.Frame()
+	if d.DraftBy != "claude-code" || !tt.HasText("Drafted by claude-code") {
+		t.Fatalf("note missing; DraftBy %q", d.DraftBy)
+	}
+	d.SQL.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "-- checked\n"})
+	tt.Frame()
+	if d.DraftBy != "" || tt.HasText("Drafted by") {
+		t.Fatal("note outlived an edit")
+	}
+	if _, err := Draft(r, DraftRequest{SQL: "SELECT 2", Agent: "codex"}); err != nil || d.DraftBy != "codex" {
+		t.Fatalf("second draft: %q %v", d.DraftBy, err)
+	}
+	d.SQL.Buffer.Undo()
+	if d.DraftBy != "" {
+		t.Fatal("note outlived Undo")
 	}
 }

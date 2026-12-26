@@ -111,7 +111,7 @@ func (a *App) controlDatabaseStep(request controlRequest, first bool) controlRes
 		a.databaseSwitchProfile(p, profile)
 	}
 	a.ensureDatabaseEditor(p)
-	out, err := databasepane.Draft(a.databaseRuntime(p), databasepane.DraftRequest{SQL: request.SQL, Execute: request.Execute})
+	out, err := databasepane.Draft(a.databaseRuntime(p), databasepane.DraftRequest{SQL: request.SQL, Execute: request.Execute, Agent: request.Agent})
 	if err != nil {
 		return controlError(err)
 	}

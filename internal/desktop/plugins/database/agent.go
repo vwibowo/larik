@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/ui/editor"
+
 	database "larik/internal/desktop/plugins/database/data"
 )
 
@@ -18,6 +20,8 @@ const MaxDraftBytes = 64 << 10
 type DraftRequest struct {
 	SQL     string
 	Execute bool
+	// Agent names who drafted it, for the note the editor shows.
+	Agent string
 }
 
 type DraftResult struct {
@@ -49,6 +53,7 @@ func Draft(r Runtime, req DraftRequest) (DraftResult, error) {
 		return DraftResult{}, err
 	}
 	d.SQL.Buffer.Set(req.SQL)
+	d.DraftBy, d.DraftVersion = req.Agent, d.SQL.Buffer.Version()
 	d.SelectResult(QueryResult) // shows the editor too
 	out := DraftResult{Profile: d.Profile}
 	if !req.Execute {
@@ -63,6 +68,20 @@ func Draft(r Runtime, req DraftRequest) (DraftResult, error) {
 	r.RunAgentQuery(req.SQL)
 	out.Executed = true
 	return out, nil
+}
+
+// TrackDraft forgets who drafted the editor's text once the text changes:
+// the user typed, undid the draft, or loaded a recent query. The host calls
+// it once for the editor it makes.
+func TrackDraft(d *State) {
+	d.SQL.Buffer.OnEdit(func(_, _ editor.Snapshot, _ []editor.Change) {
+		if d.DraftBy != "" && d.SQL.Buffer.Version() != d.DraftVersion {
+			d.DraftBy = ""
+			if d.Rev != nil {
+				d.Rev.Bump()
+			}
+		}
+	})
 }
 
 // DraftBlocked tells why an agent may not change the pane's editor or

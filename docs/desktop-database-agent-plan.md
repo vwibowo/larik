@@ -132,7 +132,7 @@ This follows *complete for the human*: the work is visible in the pane, and ther
 - ~~Should `draft` without `--profile` on a pane with no connection pick the only agent-access profile, or fail?~~
   Decided: it connects the pane to the only agent-access connection, and names them when there are several.
   `pane open database --profile P` opens a new pane already connected.
-- Should a draft placed by an agent be marked in the pane (for example "Drafted by `<agent>`" in the editor footer
-  until the user edits it)? Proposed: yes, as a small follow-up. It makes clear where the text came from.
+- ~~Should a draft placed by an agent be marked in the pane?~~ Decided and built: the SQL editor's header shows
+  "Drafted by `<agent>`" until the text changes (typing, Undo, or loading a recent query).
 - Should `events` emit `pane.database.result` when a query finishes, so an agent can be told instead of calling
   `results --timeout`? Proposed: later, if agents end up polling.
