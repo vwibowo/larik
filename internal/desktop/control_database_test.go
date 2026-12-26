@@ -207,9 +207,46 @@ func TestControlOpenDatabaseWithProfile(t *testing.T) {
 	if r.Error != "" {
 		t.Fatal(r.Error)
 	}
+	if got := r.Data.(controlledPane).Profile; got != "shared" {
+		t.Fatalf("open names %q", got)
+	}
 	p, err := a.controlPane(r.Data.(controlledPane).ID)
 	if err != nil || p.databaseState() == nil || p.databaseState().Profile != "shared" {
 		t.Fatalf("opened pane: %v", err)
 	}
 	p.databaseState().Close()
+}
+
+// workspace list names a Database pane's connection only when agents may
+// use it.
+func TestControlListNamesAgentConnections(t *testing.T) {
+	a, id, _ := databaseControlApp(t)
+	p, _ := a.controlPane(id)
+	profileOf := func() string {
+		b, _ := json.Marshal(a.controlList())
+		var tabs []struct{ Panes []controlledPane }
+		if err := json.Unmarshal(b, &tabs); err != nil {
+			t.Fatal(err)
+		}
+		for _, tab := range tabs {
+			for _, info := range tab.Panes {
+				if info.ID == id {
+					return info.Profile
+				}
+			}
+		}
+		t.Fatal("pane missing from the list")
+		return ""
+	}
+	if got := profileOf(); got != "" {
+		t.Fatalf("unconnected pane names %q", got)
+	}
+	a.databaseSwitchProfile(p, "shared")
+	if got := profileOf(); got != "shared" {
+		t.Fatalf("shared pane names %q", got)
+	}
+	a.databaseSwitchProfile(p, "private")
+	if got := profileOf(); got != "" {
+		t.Fatalf("private connection named: %q", got)
+	}
 }

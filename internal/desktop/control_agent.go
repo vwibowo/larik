@@ -23,6 +23,9 @@ type controlledPane struct {
 	Dir  string `json:"dir,omitempty"`
 	URL  string `json:"url,omitempty"`
 	SID  string `json:"session,omitempty"`
+	// Profile is a Database pane's connection, named only when it allows
+	// agent access.
+	Profile string `json:"profile,omitempty"`
 	// Status is what programs in a terminal pane report as OSC 7501;
 	// Attention tells that the pane has something for the user that they
 	// have not looked at, or a program waits for them.
@@ -60,6 +63,16 @@ func paneInfo(p *Pane) controlledPane {
 		info.Status = controlStatusOf(r)
 	}
 	info.Attention = p.attention || p.blocked()
+	return info
+}
+
+// controlPaneInfo is paneInfo with what only the App knows: a Database
+// pane's connection, when agents may use it.
+func (a *App) controlPaneInfo(p *Pane) controlledPane {
+	info := paneInfo(p)
+	if d := p.databaseState(); d != nil && d.Profile != "" && a.dbStore != nil && a.dbStore.Manager().AgentAllowed(d.Profile) {
+		info.Profile = d.Profile
+	}
 	return info
 }
 
@@ -107,7 +120,7 @@ func (a *App) controlList() any {
 			item.Focus = t.Focus.ID
 		}
 		for _, p := range t.panes() {
-			item.Panes = append(item.Panes, paneInfo(p))
+			item.Panes = append(item.Panes, a.controlPaneInfo(p))
 		}
 		out = append(out, item)
 	}
@@ -184,7 +197,7 @@ func (a *App) runControl(request controlRequest) controlResponse {
 			a.win.Focus()
 		}
 		a.changed()
-		return controlResponse{Data: paneInfo(p)}
+		return controlResponse{Data: a.controlPaneInfo(p)}
 	case "close":
 		p, err := a.controlPane(request.Pane)
 		if err != nil {
@@ -290,7 +303,7 @@ func (a *App) controlOpen(request controlRequest) controlResponse {
 	if request.Profile != "" {
 		a.databaseSwitchProfile(p, request.Profile)
 	}
-	return controlResponse{Data: paneInfo(p)}
+	return controlResponse{Data: a.controlPaneInfo(p)}
 }
 
 // controlDirectory checks the folder of a pane an agent opens. A relative
