@@ -1,5 +1,23 @@
 # Changelog
 
+## v4.3.0
+
+Released December 28, 2026.
+
+### Added
+
+- **Session traces and the trace inspector.** Run with `--trace` (or `--trace=meta`), set `"debug_trace": {"level": "full"}` in `config.json`, or use `/trace full` in the TUI, and larik records what each task did in `sessions/<id>/trace.jsonl`: every model call (what was new in the request, the reply, tool calls, usage, latency), failed attempts with the API's status and error body, retries, tool calls with their command, output and state, permissions, compaction, transcript recoveries, notices and timings. Subagent workers are recorded inside their `subagents` call, and `larik mcp call` adds its calls inside the command that ran them. API keys, header values and secret-looking environment values are redacted before anything is written; a `meta` trace keeps only structure, sizes and timings, so it can be shared. `larik trace [ID]` serves the traces to your browser on this machine only, through an address that carries a private token: a waterfall of steps and calls with failures and recovered retries marked, details with Raw JSON and full command output, search and filters, live following of a running task, and a Summary view (totals, prompt size against the context window, where the time went, slowest calls, failures). `/trace` in the TUI opens it at the running session. See the README's "Session traces".
+- **Trace pane in Larik Desktop.** **View › Open Session Trace** opens the inspector beside the focused pane, at the newest traced session started in its folder. It comes back after a restart.
+- **Per-model reasoning effort.** A custom provider's model can set `reasoning_effort`, sent instead of the global one; `"off"` sends no reasoning setting, for local servers that reject the field.
+
+```json
+"debug_trace": {"level": "full"},
+"custom_providers": {
+  "local": {"api_base": "http://127.0.0.1:8080/v1",
+            "models": [{"id": "qwen3-coder", "context_window": 131072, "reasoning_effort": "off"}]}
+}
+```
+
 ## v4.2.0
 
 Released December 28, 2026.

@@ -1,4 +1,4 @@
 package main
 
 // version is set at release time with -ldflags "-X main.version=…".
-var version = "4.2.0"
+var version = "4.3.0"
