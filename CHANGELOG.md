@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (v4.0.0)
+## v4.0.0
+
+Released December 28, 2026.
 
 Larik 4 replaces the earlier Larik agent with larik-rook's and keeps Larik Desktop. See [Upgrading](README.md#upgrading).
 
