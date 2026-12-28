@@ -347,7 +347,7 @@ func Changed(a, b Document) []string {
 		}
 	}
 
-	for _, group := range []string{"compaction", "sandbox", "bash_env", "acp", "claude", "subagents"} {
+	for _, group := range []string{"compaction", "sandbox", "bash_env", "acp", "claude", "subagents", "debug_trace"} {
 		x, xok := a[group]
 		y, yok := b[group]
 		if xok == yok && Equal(x, y) {

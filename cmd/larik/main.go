@@ -56,6 +56,7 @@ func main() {
 	initialPrompt := flag.String("prompt", "", "open the TUI and send this as the first message")
 	cont := flag.Bool("c", false, "continue the last session in this directory")
 	resumeID := flag.String("r", "", "continue the session with this id (see 'larik sessions')")
+	flag.Var(&traceFlag, "trace", "record a session trace to inspect with larik trace: --trace (full content) or --trace=meta|full|off")
 	flag.Usage = func() {
 		w := flag.CommandLine.Output()
 		fmt.Fprintf(w, "Usage of %s:\n", os.Args[0])
@@ -76,6 +77,7 @@ func main() {
 		fmt.Fprintln(w, "  skills                          list the skills you can run")
 		fmt.Fprintln(w, "  trust | untrust                 let this folder's AGENTS.md and skills load, or stop")
 		fmt.Fprintln(w, "  undo                            take back the last turn's file changes")
+		fmt.Fprintln(w, "  trace [ID] [--port N] [--no-open]  inspect session traces in your browser (local only)")
 		fmt.Fprintln(w, "  desktop                         open Larik Desktop (see larik desktop -h)")
 		fmt.Fprintln(w, "  version                         print larik's version")
 	}
@@ -107,6 +109,8 @@ func main() {
 		err = undoCmd()
 	case "providers":
 		err = providersCmd()
+	case "trace":
+		err = traceCmd(flag.Args()[1:])
 	case "models":
 		err = models(flag.Arg(1))
 	case "logout":
@@ -150,6 +154,9 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt, mode st
 		}
 		cfg.Mode = mode
 		sources["mode"] = "CLI --mode"
+	}
+	if traceFlag != "" {
+		cfg.Trace.Level = string(traceFlag)
 	}
 	if cfg.Workdir != "" {
 		cfg.Workdir = config.ExpandPath(cfg.Workdir)
@@ -449,6 +456,9 @@ func run(prompt string, cont bool, resumeID, prov, model, initialPrompt, mode st
 	status.report(termproto.Working, prompt)
 	reply, err := a.Submit(ctx, prompt)
 	status.done(err)
+	if cfg.Trace.Level != "" && cfg.Trace.Level != "off" {
+		fmt.Fprintf(os.Stderr, "trace: %s (open with: larik trace %s)\n", filepath.Join(a.Sess.Dir, "trace.jsonl"), filepath.Base(a.Sess.Dir))
+	}
 	if err != nil {
 		return err
 	}
@@ -645,6 +655,7 @@ func runTUI(a *agent.Agent, current func() *setup.Result, cfg config.Config, sto
 		},
 		ModelChanged: func(next *setup.Result) { *current() = *next },
 		NewSession:   h.newSession,
+		OpenTrace:    openTraceInspector,
 		Undo:         h.undo, Sessions: h.sessions, Resume: h.resume, ShowHistory: h.history,
 		Cwd: cfg.Workdir, History: loadHistory(), SaveHistory: saveHistory, Startup: h.startup, Trust: h.trust, Fork: h.fork, Models: h.models, Skills: h.skills, Safety: h.safety, Untrusted: h.untrusted, Rename: h.rename, Delete: h.delete,
 		Term: h.term,

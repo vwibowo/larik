@@ -46,6 +46,8 @@ type Config struct {
 	TaskTimeoutS         int            `json:"task_timeout_s"`
 	SnapshotTimeoutS     int            `json:"snapshot_timeout_s"`
 	DebugTimings         bool           `json:"debug_timings"`
+	// Trace records a session's debug trace (trace.jsonl) for `larik trace`.
+	Trace TraceSettings `json:"debug_trace"`
 	// MCPServers are the person's own: they come from config.json only, never from a repository.
 	Subagents  SubagentSettings    `json:"subagents"`
 	Compaction compaction.Settings `json:"compaction"`
@@ -59,6 +61,12 @@ type Config struct {
 	MCPServers map[string]mcp.Server `json:"mcp_servers"`
 	// Providers are custom endpoints (OpenAI-compatible gateways, local servers) keyed by provider id.
 	Providers map[string]CustomProvider `json:"custom_providers"`
+}
+
+// TraceSettings is the "debug_trace" key of config.json.
+type TraceSettings struct {
+	Level string `json:"level"`  // off (default) | meta (no content) | full
+	MaxMB int    `json:"max_mb"` // rotation size; 0 means 64
 }
 
 // ACPSettings is the "acp" key of config.json: the agent larik hands its turns to.

@@ -128,6 +128,13 @@ func refusedHere(err error) bool {
 func (a *Agent) call(ctx context.Context, req provider.Request, onText func(string)) (*provider.Response, error) {
 	a.callSeq++
 	ctx = telemetry.Call(ctx, a.callSeq)
+	span, started := a.traceModelStart(ctx, req), time.Now()
+	resp, err := a.callAttempts(ctx, span, req, onText)
+	a.traceModelEnd(ctx, span, started, resp, err)
+	return resp, err
+}
+
+func (a *Agent) callAttempts(ctx context.Context, span string, req provider.Request, onText func(string)) (*provider.Response, error) {
 	statusTries, connTries := 0, 0
 	var retryDeadline time.Time
 	for attempt := 0; ; attempt++ {
@@ -168,6 +175,7 @@ func (a *Agent) call(ctx context.Context, req provider.Request, onText func(stri
 		if err == nil {
 			return resp, nil
 		}
+		a.traceAttemptError(attemptCtx, span, err)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -202,6 +210,7 @@ func (a *Agent) call(ctx context.Context, req provider.Request, onText func(stri
 		if !retryDeadline.IsZero() && time.Now().Add(wait).After(retryDeadline) {
 			return nil, ErrRetryBudget
 		}
+		a.traceEvent(attemptCtx, "retry", map[string]any{"wait_ms": ms(wait), "reason": a.FailureText(err)})
 		a.callStage(ctx, "retrying", attempt+1)
 		if a.Ev.Retry != nil {
 			a.Ev.Retry(attempt+1, wait, a.FailureText(err))

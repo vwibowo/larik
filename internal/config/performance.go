@@ -1,6 +1,10 @@
 package config
 
-import "fmt"
+import (
+	"fmt"
+
+	"larik/internal/trace"
+)
 
 // Performance controls apply between tasks. Zero disables optional deadlines;
 // snapshot cleanup always has a finite budget (zero uses its 30-second default).
@@ -13,6 +17,8 @@ func init() {
 		Field{Path: "task_timeout_s", Section: "Performance & diagnostics", Label: "Whole task deadline (seconds)", Help: "0 permits long tasks. Applies to model calls, tools and delegated turns, including permission waits. Bounded undo finalization may continue after cancellation.", Example: "1800", Kind: "deadline", Effect: NextTask},
 		Field{Path: "snapshot_timeout_s", Section: "Performance & diagnostics", Label: "Undo lifecycle budget (seconds)", Help: "Aggregate budget for each checkpoint/finalization, including Git and lock waits. 0 uses 30 seconds. Failure leaves undo unavailable, never a falsely completed record.", Example: "30", Kind: "default-int", Effect: NextTask},
 		Field{Path: "debug_timings", Section: "Performance & diagnostics", Label: "Record task timings", Help: "On writes the last task's bounded, content-free timings.json and shows a summary. Includes overlapping spans, not a sum of wall times. No prompts, commands, keys or reasoning are logged.", Kind: "bool", Effect: NextTask},
+		Field{Path: "debug_trace.level", Section: "Performance & diagnostics", Label: "Session trace", Help: "Writes trace.jsonl in the session for `larik trace`, which shows it in your browser. Metadata records sizes, ids, outcomes and timings only. Full also records prompts, commands, outputs and replies (known keys and secret-looking variables are redacted). Not sent anywhere.", Kind: "choice", Choices: options("off:Off|meta:Metadata only|full:Full content"), Effect: NextTask},
+		Field{Path: "debug_trace.max_mb", Section: "Performance & diagnostics", Label: "Trace size limit (MB)", Help: "At this size trace.jsonl is renamed trace.1.jsonl (one earlier part kept) and a new one starts. 0 uses 64.", Example: "64", Kind: "default-int", Effect: NextTask},
 	)
 }
 
@@ -26,6 +32,12 @@ func ValidatePerformance(c Config) error {
 		if item.value < 0 || item.value > 604800 {
 			return fmt.Errorf("%s must be 0–604800 seconds", item.name)
 		}
+	}
+	if !trace.ValidLevel(c.Trace.Level) {
+		return fmt.Errorf("debug_trace.level must be off, meta or full")
+	}
+	if c.Trace.MaxMB < 0 || c.Trace.MaxMB > 4096 {
+		return fmt.Errorf("debug_trace.max_mb must be between 0 and 4096")
 	}
 	if c.ConnectionMaxRetries < 0 || c.ConnectionMaxRetries > 1000 {
 		return fmt.Errorf("connection_max_retries must be between 0 and 1000")

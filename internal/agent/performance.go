@@ -43,7 +43,7 @@ func (a *Agent) checkEdits(ctx context.Context) (bool, string) {
 	done(nil)
 	return ok, note
 }
-func (a *Agent) beginTask(ctx context.Context) (context.Context, func(error)) {
+func (a *Agent) beginTask(ctx context.Context, text string) (context.Context, func(error)) {
 	a.mu.Lock()
 	a.taskStarted = time.Now()
 	a.callSeq = 0
@@ -53,15 +53,20 @@ func (a *Agent) beginTask(ctx context.Context) (context.Context, func(error)) {
 	if a.Cfg.TaskTimeoutS > 0 {
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(a.Cfg.TaskTimeoutS)*time.Second)
 	}
+	taskID := fmt.Sprintf("%d-%d", time.Now().UnixMilli(), a.Sess.Meta.Turn+1)
 	var rec *telemetry.Recorder
 	if a.Cfg.DebugTimings {
-		rec = telemetry.New(fmt.Sprintf("%d-%d", time.Now().UnixMilli(), a.Sess.Meta.Turn+1))
+		rec = telemetry.New(taskID)
 		ctx = telemetry.With(ctx, rec)
 	}
+	ctx = a.openTrace(ctx, taskID, text)
+	started := time.Now()
 	taskDone := telemetry.Start(ctx, "task")
 	return ctx, func(err error) {
 		cancel()
 		taskDone(err)
+		a.closeTrace(started, a.traceReply, err)
+		a.traceReply = ""
 		if rec != nil {
 			report := rec.Report()
 			if e := telemetry.Save(a.Sess.Dir, report); e != nil {

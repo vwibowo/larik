@@ -50,6 +50,8 @@ larik providers             # every provider: the agents agy and claude-code, th
 larik --provider claude-code   # or: --provider agy, --provider anthropic [--model sonnet]
 larik models [provider]     # catwalk's catalog (models agy / models claude-code say how theirs are listed)
 larik undo                  # take back the last turn's file changes
+larik --trace -p "fix it"   # record a session trace (also: --trace=meta, or debug_trace in config)
+larik trace [ID]            # inspect session traces in your browser (this machine only)
 larik trust | untrust       # let this folder's AGENTS.md load (or stop)
 larik mcp list|tools|call   # MCP servers, reached by the model through bash
 larik desktop               # open Larik Desktop (see below)
@@ -353,6 +355,43 @@ request preparation/dispatch/auth, first byte/event/text, retries, tool/approval
 observed UI work. Phase times are **inclusive and may overlap**; do not sum them as task wall time or equate client/provider
 attempt time with pure server computation. UI spans cover work observed before report capture, not terminal-emulator latency.
 No timing report is written when diagnostics are Off; an earlier report remains the last recorded task.
+
+### Session traces (`larik trace`)
+
+When a task goes wrong (a command loops, retries pile up, a compaction drops the wrong thing) a **session trace**
+shows what happened, in order, with the real content. Turn it on for one run with `--trace` (full content) or
+`--trace=meta`, or for every run in `config.json`:
+
+```json
+"debug_trace": {"level": "full", "max_mb": 64}
+```
+
+`level` is `off` (default), `meta` or `full`. It is also in `/config` → Performance & diagnostics and applies to the
+next task; in the TUI, `/trace full`, `/trace meta` and `/trace off` change it for this session only. larik appends to `sessions/<id>/trace.jsonl` (mode 0600): every task (the message, provider, model, mode,
+sandbox, context window; at the end the reply, tokens, cost and any error), every model call (the items new since
+the previous call, the instructions when they change, the reply, tool calls, usage and latency), every failed attempt
+(HTTP status and the API's error body) and retry, every tool call (command, description, result as the model saw it,
+state, duration, the full output file), permission answers, compaction, transcript edits and recoveries, notices,
+delegated agents' tool events, and the same timing spans as `debug_timings`. A `meta` trace keeps the structure,
+ids, outcomes, sizes and timings and replaces every prompt, command, output and reply by its length, so it can be
+shared. At either level, the API key and header values larik was started with and the values of secret-looking
+environment variables (`*KEY*`, `*TOKEN*`, `*SECRET*`, …) are replaced by `[redacted]` before anything is written. At
+`max_mb` (0 means 64) the file becomes `trace.1.jsonl` and a new one starts. The trace is never sent anywhere. With
+the sandbox off, the model can read it like `transcript.json`; larik never puts it in the model's context.
+
+`larik trace [ID] [--port N] [--no-open]` opens the traces in your browser: the newest traced session in this folder,
+or session `ID` (see `larik sessions`). Each task is a waterfall of steps, model calls, tool calls and events on one
+time axis, failures in red and recovered retries in amber. Select a row to see what was sent and what came back; it
+has a Raw JSON tab, and **Load full output** shows a command's whole output. Filter by kind, search commands,
+prompts and outputs, show the timing spans, press `e` for the next failure, and keep **Live** on to follow a running
+task (the server streams new events as they are written). **Summary** shows the whole session: totals, the prompt
+size of every model call against the context window, where each task's time went (model calls, tool calls, the
+rest), the slowest calls, and every failure and failed attempt; each chart has a table view and every bar or row opens
+its call in the waterfall. The address of the selected row (`#/s/<id>/e/<span>`, or `#/s/<id>/summary`) links back to
+it. In the TUI, `/trace` starts the same inspector inside larik and opens it at the running session. The server is read-only and listens on
+127.0.0.1 only; the address it prints carries a one-time token that the browser trades for a cookie, and requests
+for any other host name are refused. On another machine, forward the port (`ssh -L 8080:127.0.0.1:8080`, with
+`--port 8080`). Ctrl+C stops it.
 
 Large histories still take time to send/process. The implementation avoids redundant recovery-file readback and unchanged
 UI reflows, uses incremental string builders and bounded output tails, and pauses repeated failed early compaction briefly.
@@ -714,12 +753,17 @@ go test -race ./...
 go vet ./...
 go build -o larik ./cmd/larik
 python3 scripts/test-diagnostics.py --binary ./larik
+node scripts/test-trace-web.mjs --binary ./larik   # the trace inspector in headless Chrome
 ```
 
 The last command runs headless CLI diagnostic scenarios against loopback mock providers in isolated temporary workspaces.
 It requires Python 3, Git and bash, but no API key; it does not read personal credentials or change saved configuration.
 It prints the artifact directory containing synthetic timing reports. See [diagnostic test results](docs/testing/diagnostics-test-results.md)
 for coverage and limitations. These tests validate behavior, not real-provider latency.
+
+`scripts/test-trace-web.mjs` runs traced tasks against a loopback mock model and checks the `larik trace` inspector in
+headless Chrome over the DevTools protocol: the waterfall, a tool call's details, the Summary view, live following,
+and no page errors. It needs Node 22+ and Chrome (`--chrome PATH` elsewhere than macOS), but no API key.
 
 The compact transcript also has a credential-free PTY smoke test (optional `pyte` dependency):
 

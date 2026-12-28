@@ -52,6 +52,8 @@ type Options struct {
 	Runtime provider.RuntimeInfo // resolved, credential-free adapter settings
 	Title   string
 	Cwd     string
+	// OpenTrace serves the session's trace to the browser and opens it, returning the address; nil disables /trace.
+	OpenTrace func(sessionDir string) (string, error)
 	// Undo takes back the last turn's file changes; nil when undo is unavailable.
 	Undo func() (*snapshots.Result, error)
 	// Sessions lists resumable sessions for this folder, newest first; Resume switches to one.
@@ -1013,6 +1015,8 @@ func (m *model) command(text string) tea.Cmd {
 	case "/status":
 		m.openStatus()
 		return nil
+	case "/trace":
+		return m.traceCommand(f[1:], say, fail)
 	case "/reload":
 		if m.running {
 			return say("Wait for the current task to finish, or press Ctrl+C to stop it.")
@@ -1695,4 +1699,40 @@ func sessionDetail(l session.Listed) string {
 // checkTrust asks whether project files are waiting for trust, for the footer.
 func (m *model) checkTrust() {
 	m.untrusted = m.opt.Untrusted != nil && m.opt.Untrusted() != ""
+}
+
+// traceCommand is /trace: with no argument it opens the session's trace in the browser; with a level it sets what
+// the next task records, for this session only (debug_trace in config.json is the saved default).
+func (m *model) traceCommand(args []string, say, fail func(string) tea.Cmd) tea.Cmd {
+	if len(args) > 1 {
+		return fail("usage: /trace [full|meta|off]")
+	}
+	if len(args) == 1 {
+		level := args[0]
+		if level == "on" {
+			level = "full"
+		}
+		if err := m.ag.SetTraceLevel(level); err != nil {
+			return fail("/trace " + args[0] + ": " + err.Error())
+		}
+		switch level {
+		case "off":
+			return say("Tracing off from the next task. The trace recorded so far stays in the session.")
+		case "meta":
+			return say("Tracing on from the next task: ids, outcomes, sizes and timings, no content. /trace opens it.")
+		}
+		return say("Tracing on from the next task, with prompts, commands, outputs and replies (known secrets redacted). /trace opens it.")
+	}
+	if m.opt.OpenTrace == nil {
+		return say("the trace inspector is not available here; run `larik trace` in a terminal")
+	}
+	u, err := m.opt.OpenTrace(m.ag.Sess.Dir)
+	if err != nil {
+		return fail("could not start the trace inspector: " + err.Error())
+	}
+	msg := "Trace inspector (this machine only): " + u
+	if lvl := m.ag.TraceLevel(); lvl == "off" {
+		msg += "\nThis session is not being traced; /trace full (or meta) records from the next task."
+	}
+	return say(msg)
 }

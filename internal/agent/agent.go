@@ -21,6 +21,7 @@ import (
 	"larik/internal/session"
 	"larik/internal/subagents"
 	"larik/internal/telemetry"
+	"larik/internal/trace"
 )
 
 // Prices are USD per million tokens.
@@ -86,6 +87,15 @@ type Agent struct {
 	windowLearned bool
 	gate          chan struct{} // closed once the turn's checkpoint is taken; commands wait for it
 	gateWaited    atomic.Bool   // a command waited on gate this turn
+
+	// The session trace (trace.go): the task's writer, what it has recorded, and the last bash state.
+	traceW        atomic.Pointer[trace.Writer]
+	traceStart    session.Meta
+	traceTask     string
+	traceSent     int
+	traceInstr    string
+	traceReply    string
+	lastToolState string
 }
 
 // New builds an agent with the bash tool.
@@ -152,6 +162,8 @@ func (a *Agent) wire() {
 			} else {
 				emit("waiting_provider")
 			}
+			a.traceEvent(nil, "delegated_tool", map[string]any{"id": e.ID, "parent": e.ParentID, "name": e.Name,
+				"command": e.Command, "description": e.Description, "state": e.State, "result": e.Result})
 			if a.Ev.ToolEvent != nil {
 				a.Ev.ToolEvent(e)
 			}
@@ -177,6 +189,13 @@ func (a *Agent) wire() {
 			done := telemetry.Start(ctx, "permission")
 			allowed := a.Ev.Permission != nil && a.Ev.Permission(ctx, desc)
 			done(ctx.Err())
+			answer := "denied"
+			if allowed {
+				answer = "allowed"
+			} else if a.Ev.Permission == nil {
+				answer = "denied (no one to ask)"
+			}
+			a.traceEvent(nil, "permission", map[string]any{"description": desc, "answer": answer})
 			emit("waiting_provider")
 			return allowed
 		},
@@ -248,11 +267,11 @@ func (a *Agent) Submit(ctx context.Context, text string) (reply string, err erro
 		a.planWorkspace = w
 		defer func() { w.Close(); a.planWorkspace = nil }()
 	}
-	ctx, taskDone := a.beginTask(ctx)
+	ctx, taskDone := a.beginTask(ctx, text)
 	a.mu.Lock()
 	a.taskContext = ctx
 	a.mu.Unlock()
-	defer func() { taskDone(err) }()
+	defer func() { a.traceReply = reply; taskDone(err) }()
 	a.stage("starting", 0)
 	a.wire()
 	if a.Sess.Info.Title == "" {
@@ -318,6 +337,7 @@ func (a *Agent) Note(text string) {
 func (a *Agent) Rebind(s *session.Session, prompt string, snap Snapshotter) {
 	a.mu.Lock()
 	a.Sess, a.Prompt, a.Snap, a.pending, a.pendingNotes, a.notes = s, prompt, snap, nil, nil, nil
+	a.traceSent, a.traceInstr = 0, ""
 	a.failedCompactSize, a.failedCompactTurn = 0, 0
 	if a.windowLearned { // the previous session's agent-reported window is not this session's
 		a.Cfg.ContextWindow, a.windowLearned = nil, false
@@ -347,7 +367,7 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 		if !a.delegating() { // a delegated agent keeps its own history: an edited transcript.json would not reach it
 			if ok, note := a.checkEdits(ctx); note != "" {
 				a.notes = append(a.notes, note)
-				_ = ok
+				a.traceEvent(ctx, "transcript", map[string]any{"adopted": ok, "note": note})
 			}
 		}
 		a.mu.Lock()
@@ -391,6 +411,8 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 				a.Sess.RestoreGood() == nil {
 				a.Sess.Meta.LastContext = compaction.Estimate(a.Sess.Items)
 				a.Sess.Meta.ContextSource, a.Sess.Meta.ContextTurn = "estimated", a.Sess.Meta.Turn
+				a.traceSent = 0
+				a.traceEvent(ctx, "transcript", map[string]any{"restored": true, "note": "the API rejected the edited transcript (HTTP 400); restored transcript.last_good.json", "body": clip(pe.Body, 4000)})
 				a.notes = append(a.notes, "[harness] the API rejected your edited transcript; the last accepted one "+
 					"was restored. Error: "+clip(pe.Body, 1500))
 				continue
@@ -434,10 +456,13 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 			// Every call needs a result even when interrupted, or the API rejects the next request.
 			result := "[not run: the turn was interrupted]"
 			if ctx.Err() == nil {
+				span, started := a.traceToolStart(ctx, k+1, c), time.Now()
 				result = a.runCall(ctx, k+1, c)
 				if ctx.Err() != nil {
 					result = "[interrupted]"
+					a.lastToolState = "interrupted"
 				}
+				a.traceToolEnd(ctx, span, k+1, c, started, result)
 			}
 			a.Sess.Items = append(a.Sess.Items, a.Prov.ToolResult(c.ID, result))
 		}
@@ -448,6 +473,7 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 		if !a.delegating() {
 			if ok, note := a.checkEdits(ctx); ok { // edited through bash during this turn
 				a.notes = append(a.notes, note)
+				a.traceEvent(ctx, "transcript", map[string]any{"adopted": true, "note": note})
 			}
 		}
 		a.flushNotes()
@@ -534,6 +560,7 @@ func (a *Agent) runCall(ctx context.Context, k int, c provider.Call) string {
 		out = fmt.Sprintf("bash: the tool call failed (%v)", err)
 	}
 	a.toolEvent(provider.ToolEvent{ID: toolID, State: state, Result: out})
+	a.lastToolState = state
 	toolDone(err)
 	a.stage("waiting_provider", 0)
 	if a.Ev.ToolEnd != nil {
@@ -630,6 +657,7 @@ func comma(n int) string {
 }
 
 func (a *Agent) notice(text string) {
+	a.traceEvent(nil, "notice", map[string]any{"text": text})
 	if a.Ev.Notice != nil {
 		a.Ev.Notice(text)
 	}
@@ -654,7 +682,22 @@ func (a *Agent) compact(ctx context.Context, reason string) (changed bool, err e
 	}
 	a.stage("compacting", 0)
 	done := telemetry.Start(ctx, "compaction")
+	span, started := "", time.Now()
+	if w := a.tr(); w != nil {
+		span = w.NewSpan()
+		w.Emit(scoped(ctx, trace.Event{Type: "compaction_start", Span: span, Data: map[string]any{"reason": reason, "tokens_before": size, "items_before": len(a.Sess.Items)}}))
+	}
 	defer func() {
+		if w := a.tr(); w != nil {
+			d := map[string]any{"reason": reason, "changed": changed, "tokens_after": compaction.Estimate(a.Sess.Items), "items_after": len(a.Sess.Items)}
+			if err != nil {
+				d["error"] = a.failureOf(err)
+			}
+			w.Emit(scoped(ctx, trace.Event{Type: "compaction_end", Span: span, DurMS: ms(time.Since(started)), Outcome: outcomeOf(err), Data: d}))
+		}
+		if changed {
+			a.traceSent = 0 // the next request is all new
+		}
 		done(err)
 		if err != nil && reason == "threshold" {
 			a.failedCompactSize = size

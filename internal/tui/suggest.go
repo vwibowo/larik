@@ -37,6 +37,7 @@ var commands = []command{
 	{"/messages", "", "select messages for review, copy and actions (ctrl+g / F6)"},
 	{"/tools", "", "inspect tool chains and retained command output (ctrl+o)"},
 	{"/status", "", "inspect active settings, authority, usage and pending changes"},
+	{"/trace", "[full|meta|off]", "open this session's trace in your browser, or set what the next task records"},
 	{"/plan", "", "switch to read-only planning (native providers only)"},
 	{"/build", "", "switch to implementation and command execution"},
 }

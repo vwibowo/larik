@@ -23,6 +23,7 @@ import (
 	"larik/internal/config"
 	"larik/internal/provider"
 	"larik/internal/sandbox"
+	"larik/internal/trace"
 )
 
 // Result is a provider plus what the agent needs to meter it.
@@ -103,6 +104,10 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	}
 	if cfg.Auth == "chatgpt" && !plan {
 		return nil, fmt.Errorf("ChatGPT sign-in requires OpenAI Responses at its official endpoint; choose Automatic or API key for this provider")
+	}
+	trace.AddSecret(key) // never written to a session trace, even when a command prints it
+	for _, v := range t.Headers {
+		trace.AddSecret(v)
 	}
 	r := &Result{Target: t, Plan: plan, Vision: t.Model.Capabilities.Vision, Auth: "API key"}
 	if plan {

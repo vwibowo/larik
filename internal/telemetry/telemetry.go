@@ -49,6 +49,7 @@ type Recorder struct {
 type key struct{}
 type scope struct {
 	rec           *Recorder
+	sink          func(Event, time.Time)
 	step, attempt int
 	call          int
 	worker        int
@@ -61,17 +62,36 @@ func With(ctx context.Context, r *Recorder) context.Context {
 	if r == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, key{}, scope{rec: r})
+	s, _ := ctx.Value(key{}).(scope)
+	s.rec = r
+	return context.WithValue(ctx, key{}, s)
+}
+
+// WithSink also hands every span to fn with its absolute start (the session trace). Spans stay content-free.
+func WithSink(ctx context.Context, fn func(Event, time.Time)) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	s, _ := ctx.Value(key{}).(scope)
+	s.sink = fn
+	return context.WithValue(ctx, key{}, s)
+}
+
+// IDs are the step, call, attempt and worker the context is scoped to (zeros when nothing records).
+func IDs(ctx context.Context) (step, call, attempt, worker int) {
+	s, _ := ctx.Value(key{}).(scope)
+	return s.step, s.call, s.attempt, s.worker
 }
 func Scope(ctx context.Context, step, attempt int) context.Context {
 	s, _ := ctx.Value(key{}).(scope)
-	if s.rec == nil {
+	if !s.on() {
 		return ctx
 	}
 	s.step, s.attempt = step, attempt
 	return context.WithValue(ctx, key{}, s)
 }
-func Enabled(ctx context.Context) bool { s, _ := ctx.Value(key{}).(scope); return s.rec != nil }
+func (s scope) on() bool               { return s.rec != nil || s.sink != nil }
+func Enabled(ctx context.Context) bool { s, _ := ctx.Value(key{}).(scope); return s.on() }
 func outcome(err error) string {
 	switch {
 	case err == nil:
@@ -96,13 +116,20 @@ func Start(ctx context.Context, name string) func(error) {
 }
 func Record(ctx context.Context, name string, start time.Time, d time.Duration, bytes int, err error) {
 	s, _ := ctx.Value(key{}).(scope)
-	if s.rec == nil || !phases[name] {
+	if !s.on() || !phases[name] {
 		return
 	}
+	event := Event{Phase: name, Step: s.step, Worker: s.worker, Call: s.call, Attempt: s.attempt, DurationMS: float64(d) / float64(time.Millisecond), Outcome: outcome(err), Bytes: bytes}
+	if s.sink != nil {
+		s.sink(event, start)
+	}
 	r := s.rec
+	if r == nil {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	event := Event{Phase: name, Step: s.step, Worker: s.worker, Call: s.call, Attempt: s.attempt, StartMS: float64(start.Sub(r.start)) / float64(time.Millisecond), DurationMS: float64(d) / float64(time.Millisecond), Outcome: outcome(err), Bytes: bytes}
+	event.StartMS = float64(start.Sub(r.start)) / float64(time.Millisecond)
 	total := r.report.Totals[name]
 	total.Count++
 	total.DurationMS += event.DurationMS
@@ -165,7 +192,7 @@ func Summary(r Report) string {
 // Call separates compaction and main requests that share a model-step number.
 func Call(ctx context.Context, id int) context.Context {
 	s, _ := ctx.Value(key{}).(scope)
-	if s.rec == nil {
+	if !s.on() {
 		return ctx
 	}
 	s.call = id
@@ -174,7 +201,7 @@ func Call(ctx context.Context, id int) context.Context {
 
 func Worker(ctx context.Context, id int) context.Context {
 	s, _ := ctx.Value(key{}).(scope)
-	if s.rec == nil {
+	if !s.on() {
 		return ctx
 	}
 	s.worker = id

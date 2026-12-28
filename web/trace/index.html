@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Larik trace</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+<script src="charts.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><img src="icon.svg" alt="" width="18" height="18"> Larik trace</div>
+  <div class="crumb" id="crumb"></div>
+  <div class="spacer"></div>
+  <input id="search" type="search" placeholder="Search commands, prompts, outputs" autocomplete="off" spellcheck="false">
+  <div class="chips" id="filters" role="group" aria-label="Show">
+    <button type="button" data-filter="model" class="chip on">Model</button>
+    <button type="button" data-filter="tool" class="chip on">Tools</button>
+    <button type="button" data-filter="event" class="chip on">Events</button>
+    <button type="button" data-filter="phase" class="chip">Timings</button>
+    <button type="button" data-filter="errors" class="chip">Errors only</button>
+  </div>
+  <label class="live" title="Follow new events as they are written"><input type="checkbox" id="live" checked> Live</label>
+</header>
+<main class="layout">
+  <aside class="sessions" aria-label="Sessions">
+    <input id="sessionFilter" type="search" placeholder="Filter sessions" autocomplete="off" spellcheck="false">
+    <ol id="sessionList"></ol>
+  </aside>
+  <section class="center" aria-label="Trace">
+    <div class="views" role="tablist" aria-label="View">
+      <button type="button" class="on" data-view="waterfall" role="tab">Waterfall</button>
+      <button type="button" data-view="summary" role="tab">Summary</button>
+    </div>
+    <div class="summary" id="summary"></div>
+    <div class="wfview" id="wfView">
+      <div class="wf-head"><div class="wf-label">Event</div><div class="wf-time" id="axis"></div></div>
+      <div class="waterfall" id="waterfall" tabindex="0" role="tree" aria-label="Tasks, steps, calls"></div>
+    </div>
+    <div class="sumview" id="sumView" hidden></div>
+    <div class="empty" id="empty" hidden></div>
+  </section>
+  <aside class="details" id="details" aria-label="Details">
+    <div class="placeholder">Select a row to see what was sent, what came back, and how long it took.</div>
+  </aside>
+</main>
+</body>
+</html>

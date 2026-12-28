@@ -41,6 +41,8 @@ internal/claudecli     Claude Code CLI over stream-json
 internal/attach        images a message refers to
 internal/termproto     OSC 7501 status and OSC 7577 resume reports
 internal/telemetry     local timing spans
+internal/trace         session trace writer and reader (trace.jsonl)
+internal/traceweb      the larik trace web server
 internal/theme, tui    the Bubble Tea interface
 
 desktop
@@ -52,6 +54,7 @@ internal/desktop/locales the catalog of Desktop's messages (en.json) and its gen
 internal/desktop/plugins, pane, integration
 internal/status        OSC 7501 states Desktop reads
 web/mobile             the phone UI
+web/trace              the trace inspector UI
 ```
 
 ## Desktop's messages
