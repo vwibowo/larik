@@ -112,7 +112,7 @@ func Run() error {
 		a.quitting = true
 		a.closeHosts()
 		a.stopTray()
-		traceSrv.stop()
+		stopTraceServers()
 	})
 	appRunning = true
 	return mygo.App.Run()

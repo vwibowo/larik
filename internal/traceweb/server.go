@@ -31,7 +31,23 @@ type Server struct {
 	Home  string
 	token string
 	port  int
+	alias string // another IP address the browser may name this server by (AllowHost)
 }
+
+// AllowHost lets requests name the server by ip as well as by 127.0.0.1 or localhost: Larik Desktop shows another
+// machine's loopback through a proxy at a reserved address (192.0.2.4). Only an IP address is accepted, never a
+// name, so a page on a name that resolves here still cannot reach the server (DNS rebinding).
+func (s *Server) AllowHost(ip string) error {
+	if net.ParseIP(ip) == nil {
+		return fmt.Errorf("--allow-host takes an IP address, not %q", ip)
+	}
+	s.alias = ip
+	return nil
+}
+
+// cookie is the session cookie's name. It names the port: cookies are shared by every port of a host, and two
+// inspectors open in one browser must not replace each other's.
+func (s *Server) cookie() string { return cookieName + "_" + strconv.Itoa(s.port) }
 
 // New makes a server with a fresh token.
 func New(home string) (*Server, error) {
@@ -104,14 +120,14 @@ func (s *Server) guard(next http.Handler) http.Handler {
 				http.Error(w, "wrong token", http.StatusForbidden)
 				return
 			}
-			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.token, Path: "/", HttpOnly: true,
+			http.SetCookie(w, &http.Cookie{Name: s.cookie(), Value: s.token, Path: "/", HttpOnly: true,
 				SameSite: http.SameSiteStrictMode})
 			http.Redirect(w, r, "/", http.StatusSeeOther) // the token leaves the address bar and history
 			return
 		}
-		c, err := r.Cookie(cookieName)
+		c, err := r.Cookie(s.cookie())
 		if err != nil || !s.tokenOK(c.Value) {
-			http.Error(w, "open the address larik trace printed (it carries a one-time token)", http.StatusUnauthorized)
+			http.Error(w, "open the address larik trace printed (it carries the access token)", http.StatusUnauthorized)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -120,7 +136,10 @@ func (s *Server) guard(next http.Handler) http.Handler {
 
 func (s *Server) hostOK(host string) bool {
 	p := strconv.Itoa(s.port)
-	return host == "127.0.0.1:"+p || host == "localhost:"+p
+	if host == "127.0.0.1:"+p || host == "localhost:"+p {
+		return true
+	}
+	return s.alias != "" && host == net.JoinHostPort(s.alias, p)
 }
 
 func (s *Server) tokenOK(t string) bool {

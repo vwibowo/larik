@@ -394,10 +394,14 @@ its call in the waterfall. The address of the selected row (`#/s/<id>/e/<span>`,
 it. In the TUI, `/trace` starts the same inspector inside larik and opens it at the running session. In Larik
 Desktop, **View › Open Session Trace** (also in the command palette) opens it in a Browser pane beside the focused
 pane, at the newest traced session started in that pane's folder or a folder above it; the inspector runs while
-Desktop does, and a restored Trace pane starts it again. It shows this computer's sessions only. The time axis
-above the waterfall follows the task under the pointer (each task is drawn on its own time scale) and says which. The server is read-only and listens on
-127.0.0.1 only; the address it prints carries a one-time token that the browser trades for a cookie, and requests
-for any other host name are refused. On another machine, forward the port (`ssh -L 8080:127.0.0.1:8080`, with
+Desktop does, and a restored Trace pane starts it again. When the window shows another machine (macOS), the pane
+shows that machine's sessions: Desktop starts `larik trace` there over ssh (larik 4.4 or later on that machine) and
+loads it through the Browser pane's proxy; elsewhere, run `larik trace` on that machine. The time axis above the
+waterfall follows the task under the pointer (each task is drawn on its own time scale) and says which. The server is
+read-only and listens on 127.0.0.1 only; the address it prints carries an access token that the browser trades for a
+cookie (named after the port, so two inspectors open in one browser keep their own), and requests for any other host
+name are refused. `--allow-host IP` also accepts one IP address as the host, which is how Larik Desktop's proxy reaches
+another machine's inspector; it takes an address, never a name. On another machine, forward the port (`ssh -L 8080:127.0.0.1:8080`, with
 `--port 8080`). Ctrl+C stops it.
 
 Large histories still take time to send/process. The implementation avoids redundant recovery-file readback and unchanged

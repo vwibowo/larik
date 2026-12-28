@@ -185,8 +185,10 @@ Agents use the board with `larik desktop control --agent team task …`; see [th
 **View › Open Session Trace** (or **Open Session Trace** in the command palette) opens the session trace inspector
 (`larik trace`) in a Browser pane beside the focused pane, at the newest traced session started in that pane's folder
 or the nearest folder above it. Desktop runs one inspector as a child process, which ends with Desktop, and a Trace pane
-saves its folder rather than its address, so after a restart it opens on the new inspector. Trace panes show this
-computer's sessions; for another machine, run `larik trace` there. See the README's "Session traces".
+saves its folder rather than its address, so after a restart it opens on the new inspector. When the window shows
+another machine, the pane shows that machine's sessions: on macOS Desktop runs `larik trace` there over ssh (the
+machine needs larik 4.4 or later) and loads it through the Browser pane's proxy; on Linux, run `larik trace` on that
+machine instead. See the README's "Session traces".
 
 `larik desktop open --database [dir]` fills the focused empty pane when one is available; otherwise it splits beside the focused pane and activates the window. It returns an error asking you to start `larik desktop` when the window is closed. The control socket belongs to the current user.
 

@@ -255,6 +255,32 @@ func TestEnsureCommandRunsInLoginShells(t *testing.T) {
 	}
 }
 
+func TestRemoteLarikRunsInLoginShells(t *testing.T) {
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "larik"), []byte("#!/bin/sh\necho \"ARGS:$*\"\n"), 0o700)
+	cmd, err := RemoteLarik("box", filepath.Join(bin, "larik"), "trace", "--no-open", "--allow-host", "192.0.2.4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := cmd.Args[1:]
+	if args[0] != "-T" || !slices.Contains(args, "BatchMode=yes") || args[len(args)-2] != "box" || args[len(args)-3] != "--" {
+		t.Fatalf("ssh args = %q", args)
+	}
+	sh := exec.Command("/bin/sh", "-c", args[len(args)-1])
+	sh.Env = []string{"HOME=" + t.TempDir(), "SHELL=/bin/sh", "PATH=/usr/bin:/bin"}
+	if out, err := sh.CombinedOutput(); err != nil || !strings.Contains(string(out), "ARGS:trace --no-open --allow-host 192.0.2.4") {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, bad := range [][]string{{"trace;id"}, {"$(id)"}, {"a b"}} {
+		if _, err := RemoteLarik("box", "larik", bad...); err == nil {
+			t.Errorf("shell code accepted as an argument: %q", bad)
+		}
+	}
+	if _, err := RemoteLarik("-oProxyCommand=evil", "larik"); err == nil {
+		t.Error("an ssh option was taken for a destination")
+	}
+}
+
 func TestParseEnsure(t *testing.T) {
 	info, ok := parseEnsure([]byte("motd {not json\n{\"protocol\":1,\"socket\":\"/s\"}\n"))
 	if !ok || info.Socket != "/s" || info.Protocol != 1 {

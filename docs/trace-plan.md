@@ -181,8 +181,13 @@ Not part of this plan; each could be proposed separately later:
    one `larik trace --no-open --exit-with-stdin` child per Desktop (it ends when Desktop does, even after a crash, as
    its standard input closes) and opens `#/w/<folder>`, which the page resolves to the newest traced session of the
    pane's folder or the nearest one above it, so Desktop needs no session ids. A Trace tab saves its folder, not its
-   address (port and token change each start), and loads a fresh address when restored. Remote machines are not
-   served: the pane says to run `larik trace` there.
+   address (port and token change each start), and loads a fresh address when restored. Another machine's
+   sessions come from an inspector Desktop starts there over ssh (`rex.RemoteLarik`, the login-shell command line
+   of `remote-ensure`), ended by closing ssh's input. The Browser pane reaches it through its proxy, which names the
+   other machine's loopback 192.0.2.4, so that inspector runs with `--allow-host 192.0.2.4`: an IP address only, so
+   DNS rebinding stays shut out. The session cookie is named after the port, so inspectors on two machines (or two on
+   one) do not replace each other's. Linux Desktop has no such proxy, so there the pane says to run `larik trace` on
+   that machine.
 
 Phases 1–2 answer "what did the tool call actually run and what came back"; 3 makes it live; 4–5 are reach.
 

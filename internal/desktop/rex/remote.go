@@ -48,15 +48,40 @@ func ValidLarikPath(p string) bool { return larikPathRE.MatchString(p) }
 // larik put in ~/.local/bin is found. The command is written to mean the
 // same to sh, bash, zsh and fish, whichever logs the user in.
 func ensureArgs(target, larik string) ([]string, error) {
+	return larikArgs(target, larik, "desktop", "remote-ensure")
+}
+
+// larikArgs is the ssh command line that runs larik with args on target, in the user's login shell (see
+// ensureArgs). The arguments go into the remote command line unquoted, so each may hold only what a larik path may.
+func larikArgs(target, larik string, args ...string) ([]string, error) {
 	if larik == "" {
 		larik = "larik"
 	}
 	if !larikPathRE.MatchString(larik) {
 		return nil, fmt.Errorf("larik path %q may hold only letters, digits and ./~+@_-", larik)
 	}
-	inner := `PATH=\$PATH:\$HOME/.local/bin:\$HOME/go/bin:/usr/local/bin:/opt/homebrew/bin; exec ` + larik + ` desktop remote-ensure`
+	for _, a := range args {
+		if !larikPathRE.MatchString(a) {
+			return nil, fmt.Errorf("argument %q may hold only letters, digits and ./~+@_-", a)
+		}
+	}
+	inner := `PATH=\$PATH:\$HOME/.local/bin:\$HOME/go/bin:/usr/local/bin:/opt/homebrew/bin; exec ` + larik + " " + strings.Join(args, " ")
 	cmd := `sh -c 'exec "${SHELL:-/bin/sh}" -lc "` + inner + `"'`
 	return []string{"-o", "ControlPath=none", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", target, cmd}, nil
+}
+
+// RemoteLarik is the command that runs larik with args on target over ssh, with no terminal, for as long as its
+// standard input stays open: closing it reaches the remote program as the end of its input. larik is the path of
+// larik there, "larik" when empty.
+func RemoteLarik(target, larik string, args ...string) (*exec.Cmd, error) {
+	if strings.HasPrefix(target, "-") || strings.ContainsAny(target, " \t\n") {
+		return nil, fmt.Errorf("%q is not an ssh destination", target)
+	}
+	a, err := larikArgs(target, larik, args...)
+	if err != nil {
+		return nil, err
+	}
+	return exec.Command(sshCommand, append([]string{"-T"}, a...)...), nil
 }
 
 // tunnelArgs is the ssh command line that forwards local to the socket

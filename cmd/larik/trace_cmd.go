@@ -78,6 +78,7 @@ func traceCmd(args []string) error {
 	port := fs.Int("port", 0, "port on 127.0.0.1 (default: any free port)")
 	noOpen := fs.Bool("no-open", false, "print the address instead of opening the browser")
 	withStdin := fs.Bool("exit-with-stdin", false, "stop when standard input closes (Larik Desktop's Trace pane)")
+	allowHost := fs.String("allow-host", "", "also accept requests naming this IP address (Larik Desktop's proxy to another machine)")
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "Usage: larik trace [SESSION_ID] [--port N] [--no-open]")
 		fmt.Fprintln(fs.Output(), "Serves session traces (recorded with --trace or debug_trace) to your browser, on this machine only.")
@@ -121,6 +122,11 @@ func traceCmd(args []string) error {
 	srv, err := traceweb.New(home)
 	if err != nil {
 		return err
+	}
+	if *allowHost != "" {
+		if err := srv.AllowHost(*allowHost); err != nil {
+			return err
+		}
 	}
 	ln, err := srv.Listen(*port)
 	if err != nil {

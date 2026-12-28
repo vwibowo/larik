@@ -40,11 +40,43 @@ func get(s *Server, path, host, cookie string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest("GET", path, nil)
 	r.Host = host
 	if cookie != "" {
-		r.AddCookie(&http.Cookie{Name: cookieName, Value: cookie})
+		r.AddCookie(&http.Cookie{Name: s.cookie(), Value: cookie})
 	}
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
 	return w
+}
+
+func TestAllowedHostIsAnAddressOnly(t *testing.T) {
+	s, _ := fixture(t)
+	if s.AllowHost("desktop.example") == nil || s.AllowHost("") == nil {
+		t.Fatal("a host name was accepted: it would reopen DNS rebinding")
+	}
+	if w := get(s, "/api/sessions", "192.0.2.4:4567", s.token); w.Code != http.StatusForbidden {
+		t.Fatalf("alias before it is allowed: %d", w.Code)
+	}
+	if err := s.AllowHost("192.0.2.4"); err != nil {
+		t.Fatal(err)
+	}
+	if w := get(s, "/api/sessions", "192.0.2.4:4567", s.token); w.Code != http.StatusOK {
+		t.Fatalf("allowed alias: %d", w.Code)
+	}
+	if w := get(s, "/api/sessions", "192.0.2.4:9999", s.token); w.Code != http.StatusForbidden {
+		t.Fatalf("alias on another port: %d", w.Code)
+	}
+}
+
+func TestCookieNamesThePort(t *testing.T) {
+	s, _ := fixture(t)
+	other, _ := fixture(t)
+	other.port = 4568
+	if s.cookie() == other.cookie() {
+		t.Fatal("two inspectors in one browser would replace each other's cookie")
+	}
+	c := get(s, "/?token="+s.token, "127.0.0.1:4567", "").Result().Cookies()
+	if len(c) != 1 || c[0].Name != "larik_trace_4567" {
+		t.Fatalf("cookie = %+v", c)
+	}
 }
 
 func TestTokenCookieAndHost(t *testing.T) {
@@ -74,7 +106,7 @@ func TestTokenCookieAndHost(t *testing.T) {
 	}
 	r := httptest.NewRequest("POST", "/api/sessions", nil)
 	r.Host = host
-	r.AddCookie(&http.Cookie{Name: cookieName, Value: s.token})
+	r.AddCookie(&http.Cookie{Name: s.cookie(), Value: s.token})
 	pw := httptest.NewRecorder()
 	s.Handler().ServeHTTP(pw, r)
 	if pw.Code != http.StatusMethodNotAllowed {
@@ -114,7 +146,7 @@ func TestStreamFollowsAppendsAndRotation(t *testing.T) {
 	defer ts.Close()
 	s.port = ts.Listener.Addr().(*net.TCPAddr).Port
 	req, _ := http.NewRequest("GET", ts.URL+"/api/sessions/"+id+"/stream?offset=0", nil)
-	req.AddCookie(&http.Cookie{Name: cookieName, Value: s.token})
+	req.AddCookie(&http.Cookie{Name: s.cookie(), Value: s.token})
 	res, err := http.DefaultClient.Do(req)
 	if err != nil || res.StatusCode != 200 || res.Header.Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("%v %v", res, err)
