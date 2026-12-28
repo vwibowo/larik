@@ -248,13 +248,16 @@ func Validate(d Document, home string) error {
 			}
 		}
 	}
+	if err := ValidateProviders(c.Providers); err != nil {
+		return err
+	}
 	if c.BashTimeoutS > 86400 {
 		return errors.New("Command timeout must be between 1 and 86400 seconds")
 	}
 	// Catalog validation is offline; missing credentials never prevent saving.
 	delegated := c.Provider == "agy" || c.Provider == "claude-code" || c.APIType == "acp"
 	if !delegated {
-		known := false
+		_, known := c.Providers[c.Provider] // the draft's own, not yet registered
 		for _, p := range catalog.Providers() {
 			if string(p.ID) == c.Provider {
 				known = true
@@ -262,7 +265,7 @@ func Validate(d Document, home string) error {
 			}
 		}
 		if !known {
-			return errors.New("Choose a catalog provider, agy, claude-code, or a custom ACP agent")
+			return errors.New("Choose a catalog provider, one under custom_providers, agy, claude-code, or a custom ACP agent")
 		}
 	}
 	if c.APIType == "acp" && c.Provider != "agy" && c.ACP.Command == "" {
@@ -316,6 +319,8 @@ func Risks(before, after Document) []string {
 			}
 		case "mcp_servers":
 			out = append(out, "MCP server changes can start programs or contact servers on their next invocation.")
+		case "custom_providers":
+			out = append(out, "Custom provider changes decide which server receives your conversations and API key.")
 		}
 	}
 	return out

@@ -1,5 +1,21 @@
 # Changelog
 
+## v4.2.0
+
+Released December 28, 2026.
+
+### Added
+
+- **Custom providers.** The `custom_providers` key of `config.json` adds OpenAI-compatible gateways and local servers
+  (llama.cpp, Ollama, vLLM), or Responses and Anthropic Messages endpoints, with their own models. Each model can set
+  its `context_window`, `max_output_tokens`, `vision` and prices, which follow it across `/model`. Custom providers are
+  listed by `--provider`, `/provider`, `/model`, `larik models` and `larik providers`. A provider without `api_key_env`
+  sends no key; header values may use `${NAME}` references. See [Custom providers](README.md#configjson).
+
+### Fixed
+
+- `larik models` reads `config.json`, so it lists custom providers and reports an invalid config.
+
 ## v4.0.0
 
 Released December 28, 2026.

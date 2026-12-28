@@ -339,10 +339,12 @@ func Changed(a, b Document) []string {
 			out = append(out, f.Path)
 		}
 	}
-	x, xok := a["mcp_servers"]
-	y, yok := b["mcp_servers"]
-	if xok != yok || !Equal(x, y) {
-		out = append(out, "mcp_servers")
+	for _, key := range []string{"mcp_servers", "custom_providers"} {
+		x, xok := a[key]
+		y, yok := b[key]
+		if xok != yok || !Equal(x, y) {
+			out = append(out, key)
+		}
 	}
 
 	for _, group := range []string{"compaction", "sandbox", "bash_env", "acp", "claude", "subagents"} {

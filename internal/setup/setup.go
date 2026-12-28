@@ -61,6 +61,9 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if t.Custom && t.Model.ID == "" {
+		return nil, fmt.Errorf("provider %q has no model: list its models under custom_providers in config.json, or set model", cfg.Provider)
+	}
 	if cfg.APIBase != "" && (cfg.HasOverride("api_base") || cfg.APIBase != config.Default().APIBase) {
 		t.BaseURL = cfg.APIBase // an explicit endpoint (gateway, proxy) wins over the catalog
 	}
@@ -75,17 +78,27 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	if cfg.APIKeyEnv != "" && (cfg.HasOverride("api_key_env") || cfg.APIKeyEnv != config.Default().APIKeyEnv) {
 		keyEnv = cfg.APIKeyEnv
 	}
-	key := os.Getenv(keyEnv)
-	if key == "" {
-		key = store.APIKey(keyEnv)
+	key := ""
+	if keyEnv != "" {
+		key = os.Getenv(keyEnv)
+		if key == "" {
+			key = store.APIKey(keyEnv)
+		}
+	}
+	// A custom provider without api_key_env is a server that takes no key (a local llama.cpp, Ollama, vLLM).
+	noKey := cfg.Auth == "none" || (t.Custom && keyEnv == "" && cfg.Auth == "auto")
+	maxOut := cfg.MaxOutputTokens // not written back: after /model the next model's own limit applies
+	if t.Custom && t.Model.DefaultMaxTokens > 0 && maxOut == nil {
+		n := int(t.Model.DefaultMaxTokens)
+		maxOut = &n
 	}
 	plan := t.APIType == catwalk.TypeResponses && t.BaseURL == auth.Resource &&
 		(cfg.Auth == "chatgpt" || (cfg.Auth == "auto" && store.HasLogin() && key == ""))
-	if cfg.Auth == "none" {
+	if noKey {
 		key = ""
 		plan = false
 	}
-	if !plan && key == "" && cfg.Auth != "none" {
+	if !plan && key == "" && !noKey {
 		return nil, fmt.Errorf("no credentials for %s: run `larik login`%s", t.ProviderName, keyHint(keyEnv))
 	}
 	if cfg.Auth == "chatgpt" && !plan {
@@ -95,7 +108,7 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	if plan {
 		r.Auth = "ChatGPT"
 	}
-	if cfg.Auth == "none" {
+	if noKey {
 		r.Auth = "no auth"
 	}
 	if cfg.Vision != nil {
@@ -111,7 +124,7 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	for k, v := range t.Headers {
 		extra = append(extra, oaopt.WithHeader(k, v))
 	}
-	if cfg.Auth == "none" {
+	if noKey {
 		extra = append(extra, oaopt.WithHeaderDel("Authorization"), oaopt.WithHeaderDel("X-Api-Key"))
 	}
 	// The OpenAI SDK only permits authenticated HTTP on loopback. For an
@@ -128,7 +141,7 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	switch t.APIType {
 	case catwalk.TypeResponses:
 		p := provider.NewResponses(t.BaseURL, key, t.Model.ID, extra...)
-		p.ReasoningEffort, p.MaxOutputTokens, p.Extra = cfg.ReasoningEffort, cfg.MaxOutputTokens, cfg.RequestExtra
+		p.ReasoningEffort, p.MaxOutputTokens, p.Extra = cfg.ReasoningEffort, maxOut, cfg.RequestExtra
 		if plan {
 			p.Plan, p.Token = true, func(ctx context.Context, force bool) (string, error) {
 				return store.AccessToken(ctx, force)
@@ -137,19 +150,19 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 		r.Provider = p
 	case catwalk.TypeCompletions:
 		p := provider.NewCompletions(t.BaseURL, key, t.Model.ID, extra...)
-		p.ReasoningEffort, p.MaxOutputTokens, p.Extra = cfg.ReasoningEffort, cfg.MaxOutputTokens, cfg.RequestExtra
+		p.ReasoningEffort, p.MaxOutputTokens, p.Extra = cfg.ReasoningEffort, maxOut, cfg.RequestExtra
 		r.Provider = p
 	case catwalk.TypeMessages:
 		var ao []option.RequestOption
 		for k, v := range t.Headers {
 			ao = append(ao, option.WithHeader(k, v))
 		}
-		if cfg.Auth == "none" {
+		if noKey {
 			ao = append(ao, option.WithAuthToken(""), option.WithHeaderDel("Authorization"), option.WithHeaderDel("X-Api-Key"))
 		}
 		p := provider.NewAnthropic(t.BaseURL, key, t.Model.ID, ao...)
-		if cfg.MaxOutputTokens != nil {
-			p.MaxTokens = *cfg.MaxOutputTokens
+		if maxOut != nil {
+			p.MaxTokens = *maxOut
 		} else if t.Model.DefaultMaxTokens > 0 {
 			p.MaxTokens = int(min(t.Model.DefaultMaxTokens, 32000))
 		}

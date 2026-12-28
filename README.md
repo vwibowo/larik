@@ -23,7 +23,7 @@ On macOS or Linux, download a release, verify its checksum and install `larik` i
 curl -fsSL https://raw.githubusercontent.com/vwibowo/larik/main/scripts/get-larik.sh | sh
 ```
 
-Set `LARIK_VERSION` (for example `v4.1.0`) to pin a release, or `LARIK_INSTALL_DIR` to install elsewhere.
+Set `LARIK_VERSION` (for example `v4.2.0`) to pin a release, or `LARIK_INSTALL_DIR` to install elsewhere.
 
 To build from a checkout and install `larik` into `/usr/local/bin` (it uses `sudo` when needed; set `PREFIX` or
 `BINDIR` to install elsewhere, for example `PREFIX="$HOME/.local"`):
@@ -441,9 +441,38 @@ as `"sandbx"`, which would otherwise leave the protection you meant to turn on s
   folder], `bash_timeout_s` [120], `tool_output_max_chars` [40000], `status_line` [true], `max_turns` [1000, per message],
   `max_cost_usd` [unset], `context_window` [from the catalog], `vision` [from the catalog], `request_extra` [none; extra
   fields added to every API request], `request_max_retries` [4], `compaction`, `sandbox`, `bash_env`, `mcp_servers`,
-  `acp` (see the agy section), `claude` (see the Claude Code section).
+  `acp` (see the agy section), `claude` (see the Claude Code section), `custom_providers` (below).
+- **Custom providers.** `custom_providers` adds endpoints the catalog does not know: an OpenAI-compatible gateway, or a
+  local llama.cpp, Ollama or vLLM server. Each one is used like a catalog provider: `--provider`, `/provider`, `/model`,
+  `larik models <id>` and `larik providers` list it and its models.
+
+  ```json
+  {
+    "provider": "my-gateway",
+    "custom_providers": {
+      "my-gateway": {
+        "name": "My Gateway", "api_type": "completions", "api_base": "https://gateway.example.com/v1",
+        "api_key_env": "MY_GATEWAY_KEY", "headers": {"X-Team": "${TEAM}"},
+        "models": [
+          {"id": "qwen3-coder", "context_window": 262144, "max_output_tokens": 32768, "vision": false,
+           "price_in": 0.4, "price_out": 1.6}
+        ]
+      },
+      "local": {"api_base": "http://127.0.0.1:8080/v1", "models": [{"id": "qwen3-coder", "context_window": 131072}]}
+    }
+  }
+  ```
+
+  `api_base` is required. `api_type` is `completions` (the default), `responses` or `messages`. `api_key_env` names an
+  environment variable or a key saved with `larik login`; without it, no key is sent. `headers` values may use `${NAME}`
+  references to the environment. `default_model` picks the model used when `model` is empty (default: the first one).
+  Each model's `context_window`, `max_output_tokens` (used when the top-level `max_output_tokens` is unset), `vision`
+  and prices (`price_in`, `price_cached`, `price_out`, USD per million tokens, for `max_cost_usd`) belong to that
+  model, so `/model` between them switches the window too. Zero means unknown. A model id that is not listed is still
+  accepted, with an unknown window and prices. Ids use lowercase letters, digits, `.`, `_` and `-`, and cannot be a
+  catalog provider's (`openai`, `anthropic`, …), `agy` or `claude-code`.
 - **`/model` and these settings.** `context_window` in config applies only to the model you started with: after `/model`,
-  the new model's catalog window is used. `vision` in config is not reset, so a forced `true` or `false` stays in force for
+  the new model's catalog window is used (a custom provider's model has its own, above). `vision` in config is not reset, so a forced `true` or `false` stays in force for
   the model you switch to; after switching to a model with different image support, check `vision`.
 - **Compaction** is a last resort: it summarizes older context once when a request would overflow the window. When there is
   nothing to cut at (one message and one huge result), or what is kept is itself bigger than the window, oversized texts are

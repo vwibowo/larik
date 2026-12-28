@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"larik/internal/catalog"
 	"larik/internal/compaction"
 	"larik/internal/larikdir"
 	"larik/internal/mcp"
@@ -56,6 +57,8 @@ type Config struct {
 	Claude     ClaudeSettings        `json:"claude"`
 	BashEnv    sandbox.Env           `json:"bash_env"`
 	MCPServers map[string]mcp.Server `json:"mcp_servers"`
+	// Providers are custom endpoints (OpenAI-compatible gateways, local servers) keyed by provider id.
+	Providers map[string]CustomProvider `json:"custom_providers"`
 }
 
 // ACPSettings is the "acp" key of config.json: the agent larik hands its turns to.
@@ -136,6 +139,10 @@ func Load(home string) (Config, error) {
 	if err = ValidatePerformance(cfg); err != nil {
 		return cfg, err
 	}
+	if err = ValidateProviders(cfg.Providers); err != nil {
+		return cfg, err
+	}
+	catalog.SetCustom(cfg.CatalogProviders())
 	return cfg, cfg.Subagents.Validate()
 }
 

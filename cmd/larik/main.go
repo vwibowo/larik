@@ -556,6 +556,9 @@ func providersCmd() error {
 }
 
 func models(provID string) error {
+	if _, err := config.Load(config.Home()); err != nil { // registers custom_providers
+		return err
+	}
 	switch provID {
 	case "claude-code":
 		fmt.Println("Claude Code takes an alias or a full model id:")

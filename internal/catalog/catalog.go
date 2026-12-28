@@ -7,6 +7,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 
 	"charm.land/catwalk/v3/pkg/catwalk"
 	"charm.land/catwalk/v3/pkg/embedded"
@@ -20,6 +21,7 @@ type Target struct {
 	KeyEnv                   string
 	Headers                  map[string]string
 	Model                    catwalk.Model
+	Custom                   bool // from config.json "custom_providers", not the embedded catalog
 }
 
 // Prices are USD per million tokens.
@@ -35,14 +37,63 @@ func (t Target) Prices() (in, cached, out float64) {
 // Known default endpoints for providers whose catwalk endpoint is an unset $VAR.
 var defaultBase = map[string]string{"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com"}
 
-// Providers lists catalog providers by id. Only the three API types we can speak are included.
-func Providers() []catwalk.Provider {
+var (
+	mu     sync.RWMutex
+	custom []catwalk.Provider
+)
+
+// SetCustom replaces the providers defined in config.json. A custom id that names a built-in provider is ignored
+// (config validation refuses it), so a config file cannot silently redirect a known provider.
+func SetCustom(ps []catwalk.Provider) {
+	var keep []catwalk.Provider
+	for _, p := range ps {
+		if !Builtin(string(p.ID)) {
+			keep = append(keep, p)
+		}
+	}
+	mu.Lock()
+	custom = keep
+	mu.Unlock()
+}
+
+// Builtin reports whether id is a provider of the embedded catalog.
+func Builtin(id string) bool {
+	for _, p := range builtins() {
+		if string(p.ID) == id {
+			return true
+		}
+	}
+	return false
+}
+
+func builtins() []catwalk.Provider {
 	var out []catwalk.Provider
 	for _, p := range embedded.GetAll() {
 		if supported(p.Type) {
 			out = append(out, p)
 		}
 	}
+	return out
+}
+
+func isCustom(id string) bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	for _, p := range custom {
+		if string(p.ID) == id {
+			return true
+		}
+	}
+	return false
+}
+
+// Providers lists catalog providers by id: the embedded ones we can speak (three API types) and the custom ones
+// from config.json.
+func Providers() []catwalk.Provider {
+	out := builtins()
+	mu.RLock()
+	out = append(out, custom...)
+	mu.RUnlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
@@ -58,7 +109,10 @@ func Resolve(providerID, modelID string) (Target, error) {
 			continue
 		}
 		t := Target{ProviderID: providerID, ProviderName: p.Name, APIType: p.Type, Headers: p.DefaultHeaders,
-			KeyEnv: strings.TrimPrefix(p.APIKey, "$"), BaseURL: expand(p.APIEndpoint)}
+			KeyEnv: strings.TrimPrefix(p.APIKey, "$"), BaseURL: expand(p.APIEndpoint), Custom: isCustom(providerID)}
+		if t.Custom {
+			t.BaseURL = p.APIEndpoint // a URL from config.json, never a $VAR reference
+		}
 		if t.BaseURL == "" {
 			t.BaseURL = defaultBase[providerID]
 		}

@@ -42,7 +42,7 @@ func TestSchemaCoversEveryLeaf(t *testing.T) {
 				walk(f.Type, path+".")
 				continue
 			}
-			if path == "mcp_servers" {
+			if path == "mcp_servers" || path == "custom_providers" {
 				continue
 			}
 			if _, ok := fields[path]; !ok {
