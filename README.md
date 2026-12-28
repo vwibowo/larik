@@ -23,7 +23,7 @@ On macOS or Linux, download a release, verify its checksum and install `larik` i
 curl -fsSL https://raw.githubusercontent.com/vwibowo/larik/main/scripts/get-larik.sh | sh
 ```
 
-Set `LARIK_VERSION` (for example `v4.0.0`) to pin a release, or `LARIK_INSTALL_DIR` to install elsewhere.
+Set `LARIK_VERSION` (for example `v4.1.0`) to pin a release, or `LARIK_INSTALL_DIR` to install elsewhere.
 
 To build from a checkout and install `larik` into `/usr/local/bin` (it uses `sudo` when needed; set `PREFIX` or
 `BINDIR` to install elsewhere, for example `PREFIX="$HOME/.local"`):
@@ -416,6 +416,9 @@ Delegated agents (**agy/ACP and Claude Code**) manage their own tools, so Plan i
 pretending to enforce read-only behavior. Use Build with those integrations or choose a native model provider.
 
 ## config.json
+
+API endpoints may use HTTP, including on remote hosts. **HTTP is unencrypted:** API keys, prompts, and responses can be read or modified in transit. Prefer HTTPS or a secure tunnel, especially outside your machine.
+
 
 All keys are optional, but an unknown key is an error: larik will not start, and names the key. This catches typos such
 as `"sandbx"`, which would otherwise leave the protection you meant to turn on silently off.

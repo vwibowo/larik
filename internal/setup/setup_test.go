@@ -61,11 +61,11 @@ func TestBuildUsesSavedKey(t *testing.T) {
 	}
 }
 
-func TestLoopbackHTTPOnly(t *testing.T) {
+func TestPlainHTTP(t *testing.T) {
 	for u, want := range map[string]bool{"http://127.0.0.1:4000/v1": true, "http://localhost:4000": true,
-		"http://[::1]:1/v1": true, "http://example.com/v1": false, "http://127.0.0.1.evil.com/v1": false,
-		"https://127.0.0.1/v1": false, "http://10.0.0.5/v1": false} {
-		if got := loopbackHTTP(u); got != want {
+		"http://[::1]:1/v1": true, "http://example.com/v1": true, "http://127.0.0.1.evil.com/v1": true,
+		"https://127.0.0.1/v1": false, "http://10.0.0.5/v1": true} {
+		if got := plainHTTP(u); got != want {
 			t.Errorf("%s: got %v want %v", u, got, want)
 		}
 	}

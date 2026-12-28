@@ -68,7 +68,7 @@ func ParseInput(f Field, text string) (any, error) {
 			return nil, errors.New("Use a variable name such as OPENAI_API_KEY")
 		}
 	case "url":
-		if err := validURL(text); err != nil {
+		if err := validURL(text, f.Path == "api_base"); err != nil {
 			return nil, err
 		}
 	}
@@ -80,10 +80,10 @@ func ParseInput(f Field, text string) (any, error) {
 	}
 	return text, nil
 }
-func validURL(s string) error {
+func validURL(s string, allowRemoteHTTP bool) error {
 	u, e := url.Parse(s)
 	if e != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
-		return errors.New("Use a complete https:// URL (or http:// for a local gateway)")
+		return errors.New("Use a complete http:// or https:// URL")
 	}
 	if u.User != nil {
 		return errors.New("Do not put credentials in a URL; use a saved key or header")
@@ -91,7 +91,7 @@ func validURL(s string) error {
 	if u.Fragment != "" {
 		return errors.New("URLs must not contain a fragment")
 	}
-	if u.Scheme == "http" {
+	if u.Scheme == "http" && !allowRemoteHTTP {
 		h := u.Hostname()
 		ip := net.ParseIP(h)
 		if !strings.EqualFold(h, "localhost") && (ip == nil || !ip.IsLoopback()) {

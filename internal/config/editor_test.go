@@ -196,7 +196,14 @@ func TestStrictDocumentLoading(t *testing.T) {
 	}
 }
 func TestValidationAndParse(t *testing.T) {
-	for _, tc := range []struct{ path, text string }{{"bash_timeout_s", "-1"}, {"request_max_retries", "1.5"}, {"max_cost_usd", "NaN"}, {"max_cost_usd", "Inf"}, {"api_key_env", "MY KEY"}, {"api_base", "https://user:secret@example.com"}, {"api_base", "http://example.com"}, {"request_extra", "[]"}, {"request_extra", `{} {}`}} {
+	fURL, _ := Find("api_base")
+	for _, endpoint := range []string{"http://example.com/v1", "http://10.0.0.5:8080/v1"} {
+		if _, err := ParseInput(fURL, endpoint); err != nil {
+			t.Errorf("rejected HTTP endpoint %s: %v", endpoint, err)
+		}
+	}
+
+	for _, tc := range []struct{ path, text string }{{"bash_timeout_s", "-1"}, {"request_max_retries", "1.5"}, {"max_cost_usd", "NaN"}, {"max_cost_usd", "Inf"}, {"api_key_env", "MY KEY"}, {"api_base", "https://user:secret@example.com"}, {"request_extra", "[]"}, {"request_extra", `{} {}`}} {
 		f, _ := Find(tc.path)
 		if _, e := ParseInput(f, tc.text); e == nil {
 			t.Errorf("accepted %s", tc.path)

@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
+	"strings"
 
 	"charm.land/catwalk/v3/pkg/catwalk"
 	"github.com/anthropics/anthropic-sdk-go/option"
@@ -103,7 +105,7 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 		r.Prices = &agent.Prices{In: in, Cached: cached, Out: out}
 	}
 	extra := []oaopt.RequestOption{}
-	if loopbackHTTP(t.BaseURL) { // a gateway on this machine: the SDK refuses a key over plain HTTP otherwise
+	if plainHTTP(t.BaseURL) { // The configured HTTP endpoint explicitly opts out of TLS.
 		extra = append(extra, oaopt.WithUnsafeAllowHTTP())
 	}
 	for k, v := range t.Headers {
@@ -111,6 +113,17 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	}
 	if cfg.Auth == "none" {
 		extra = append(extra, oaopt.WithHeaderDel("Authorization"), oaopt.WithHeaderDel("X-Api-Key"))
+	}
+	// The OpenAI SDK only permits authenticated HTTP on loopback. For an
+	// explicitly configured remote HTTP endpoint, add the key at the transport
+	// boundary instead, and never follow redirects with that credential.
+	if plainHTTP(t.BaseURL) && !loopbackHTTP(t.BaseURL) && key != "" && (t.APIType == catwalk.TypeResponses || t.APIType == catwalk.TypeCompletions) {
+		base, _ := url.Parse(t.BaseURL)
+		extra = append(extra, oaopt.WithHeaderDel("Authorization"), oaopt.WithHTTPClient(&http.Client{
+			Transport:     &httpKeyTransport{base: base, key: key, next: http.DefaultTransport},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}))
+		key = ""
 	}
 	switch t.APIType {
 	case catwalk.TypeResponses:
@@ -350,18 +363,36 @@ func keyHint(env string) string {
 	return " or set " + env
 }
 
-// loopbackHTTP reports whether u is a plain-HTTP address on this machine. Only those may skip TLS.
-func loopbackHTTP(u string) bool {
+// plainHTTP reports whether the configured endpoint uses unencrypted HTTP.
+func plainHTTP(u string) bool {
 	pu, err := url.Parse(u)
-	if err != nil || pu.Scheme != "http" {
+	return err == nil && pu.Scheme == "http" && pu.Hostname() != ""
+}
+
+// httpKeyTransport adds the credential only to the configured HTTP origin.
+type httpKeyTransport struct {
+	base *url.URL
+	key  string
+	next http.RoundTripper
+}
+
+func (t *httpKeyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme != "http" || !strings.EqualFold(req.URL.Host, t.base.Host) {
+		return nil, errors.New("refusing to send HTTP API key to a different origin")
+	}
+	req = req.Clone(req.Context())
+	req.Header.Set("Authorization", "Bearer "+t.key)
+	return t.next.RoundTrip(req)
+}
+
+func loopbackHTTP(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" {
 		return false
 	}
-	h := pu.Hostname()
-	if h == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(h)
-	return ip != nil && ip.IsLoopback()
+	host := u.Hostname()
+	ip := net.ParseIP(host)
+	return strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback())
 }
 
 // Runtime captures the effective adapter settings without exposing credentials.
