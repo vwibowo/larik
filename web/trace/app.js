@@ -8,7 +8,7 @@ const state = {
   sessions: [], sid: "", events: [], offset: 0, loading: false,
   tasks: [], rows: [], open: new Set(), sel: null, tab: "details",
   filters: { model: true, tool: true, event: true, phase: false, errors: false }, query: "", timer: 0,
-  es: null, view: "waterfall", pending: 0,
+  es: null, view: "waterfall", pending: 0, wdir: "",
 };
 
 // ---------- helpers ----------
@@ -63,8 +63,31 @@ async function loadSessions() {
   if (ev) state.want = decodeURIComponent(ev);
   if (sum) setView("summary");
   const first = state.sessions.find((s) => s.trace_bytes > 0);
+  // #/w/<folder> (Larik Desktop's Trace pane): the newest traced session of that folder, or of the nearest folder
+  // above it, since the terminal may have moved into a subfolder.
+  const [, wdir] = location.hash.match(/^#\/w\/(.+)$/) || [];
+  if (wdir) {
+    state.wdir = decodeURIComponent(wdir).replace(/(.)\/+$/, "$1");
+    if (!pickFolder()) {
+      $("crumb").textContent = state.wdir;
+      showEmpty("No session started in " + state.wdir + " has a trace yet.", true);
+    }
+    return;
+  }
   const pick = want && state.sessions.some((s) => s.id === want) ? want : first ? first.id : "";
   if (pick) selectSession(pick); else showEmpty("No session has a trace yet.");
+}
+
+// pickFolder opens the newest traced session started in state.wdir or the nearest folder above it.
+function pickFolder() {
+  const dir = state.wdir;
+  const under = (w) => w && (dir === w || dir.startsWith(w.endsWith("/") ? w : w + "/"));
+  const best = state.sessions.filter((s) => s.trace_bytes > 0 && under(s.workdir))
+    .sort((a, b) => b.workdir.length - a.workdir.length)[0]; // nearest folder; the list is newest first and the sort is stable
+  if (!best) return false;
+  state.wdir = "";
+  selectSession(best.id);
+  return true;
 }
 
 function renderSessions() {
@@ -161,7 +184,7 @@ function showEmpty(msg, hint) {
 // ---------- model: events → tasks → rows ----------
 
 function build(first) {
-  const tasks = new Map(), spans = new Map(), delegated = new Map();
+  const tasks = new Map(), spans = new Map(), delegated = new Map(), workers = new Map();
   const task = (id, t) => {
     if (!tasks.has(id)) tasks.set(id, { id, kind: "task", t0: t, t1: t, children: [], steps: new Map(), evs: [], data: {} });
     return tasks.get(id);
@@ -179,11 +202,14 @@ function build(first) {
     tk.t1 = Math.max(tk.t1, t + (e.type === "phase" ? e.dur_ms || 0 : 0));
     if (e.type === "task_start") { tk.t0 = t; tk.start = e; tk.data = e.data || {}; tk.evs.push(e); continue; }
     if (e.type === "task_end") { tk.end = e; tk.t1 = t; tk.outcome = e.outcome; tk.evs.push(e); continue; }
-    const parent = stepOf(tk, e.step, t);
+    // Nested work hangs under what started it: a worker under its subagents call, a worker's calls and timings under
+    // the worker, an `mcp call` under the bash command that ran it.
+    const parent = (e.parent && spans.get(e.parent)) || (e.worker && workers.get(e.task + "/" + e.worker)) || stepOf(tk, e.step, t);
     if (e.type.endsWith("_start")) {
       const kind = e.type.slice(0, -6);
       const n = { id: e.span, kind, step: e.step, call: e.call, t0: t, t1: null, start: e, evs: [e], data: e.data || {}, children: [] };
       spans.set(e.span, n); parent.children.push(n);
+      if (kind === "worker" && e.worker) workers.set(e.task + "/" + e.worker, n);
       continue;
     }
     if (e.type.endsWith("_end") && spans.has(e.span)) {
@@ -217,6 +243,12 @@ function build(first) {
       t1: kind === "phase" ? t + (e.dur_ms || 0) : t, point: kind !== "phase", evs: [e], data: e.data || {}, children: [], outcome: e.outcome });
   }
   for (const n of spans.values()) if (n.kind === "model" && n.outcome === "ok") for (const c of n.children) if (c.kind === "error") c.recovered = true;
+  // A span still open when its task ended never finished (an `mcp call` killed by the command's timeout, a crash):
+  // it ends with the task, marked, instead of growing as "running" forever.
+  for (const n of [...spans.values(), ...delegated.values()]) {
+    const tk = n.t1 == null && tasks.get(n.evs[0].task);
+    if (tk && tk.end) { n.t1 = Math.max(n.t0, tk.t1); n.outcome = "unfinished"; n.unfinished = true; }
+  }
   const now = Date.now();
   for (const tk of tasks.values()) {
     for (const s of tk.steps.values()) {
@@ -244,7 +276,7 @@ function kindOf(n) { return n.kind === "error" ? "error" : n.kind; }
 function visible(n) {
   const f = state.filters;
   if (n.kind === "model" && !f.model) return false;
-  if (n.kind === "tool" && !f.tool) return false;
+  if ((n.kind === "tool" || n.kind === "mcp") && !f.tool) return false;
   if ((n.kind === "event" || n.kind === "error") && !f.event) return false;
   if (n.kind === "phase" && !f.phase) return false;
   return true;
@@ -286,12 +318,16 @@ function title(n) {
       const calls = Array.isArray(end.calls) ? end.calls.length : 0;
       const what = d.purpose && d.purpose !== "main" ? d.purpose + " call" : "model call";
       const res = n.end ? (calls ? `→ ${calls} tool call${calls > 1 ? "s" : ""}` : end.reply && !isMeta(end.reply) ? "→ " + oneLine(end.reply, 80) : "→ reply") : "…";
-      return `${what} #${n.call || ""} ${res}`;
+      return `${what}${n.call ? " #" + n.call : ""} ${res}`;
     }
     case "tool": {
       const c = text(d.command) || text(n.start && n.start.data && n.start.data.command);
-      return c ? oneLine(c) : (d.name || "tool") + (isMeta(d.command) ? " (command not recorded)" : "");
+      if (c) return oneLine(c);
+      const arg = firstArg(d.arguments);
+      return (d.name || "tool") + (arg ? " " + oneLine(arg, 100) : "") + (isMeta(d.command) ? " (command not recorded)" : "");
     }
+    case "worker": return `worker ${d.id || ""}: ${oneLine(text(d.name), 80) || "task"}`;
+    case "mcp": return `${d.server || "mcp"} · ${d.tool || "call"}`;
     case "compaction": return `compaction (${d.reason || ""})`;
     case "phase": return d.phase || "phase";
     case "error": return oneLine(text(d.error)) || "error";
@@ -302,15 +338,23 @@ function title(n) {
   if (n.label === "retry") return `retry in ${dur(d.wait_ms)}: ${oneLine(text(d.reason), 80)}`;
   return n.label || n.kind;
 }
+// The first string argument of a call (a worker's read_file path), for its row.
+function firstArg(a) {
+  if (typeof a !== "string" || !a) return "";
+  try { const v = JSON.parse(a); for (const x of Object.values(v || {})) if (typeof x === "string") return x; } catch (e) { /* not JSON */ }
+  return "";
+}
 function metaText(n) {
   const d = n.data || {}, end = n.end && n.end.data || {};
   const parts = [];
   if (n.kind === "task" && n.end) { const x = n.end.data || {}; parts.push(num(x.input_tokens) + " in", num(x.output_tokens) + " out"); }
   if (n.kind === "model" && end.usage) parts.push(num(end.usage.input) + "→" + num(end.usage.output));
+  if (n.kind === "worker" && n.end) { if (end.status && end.status !== "ok") parts.push(end.status); if (end.requests) parts.push(end.requests + " call" + (end.requests > 1 ? "s" : "")); }
   if (n.kind === "tool" && n.data && n.data.state && n.data.state !== "completed") parts.push(n.data.state);
   if (n.kind === "tool" && n.end && n.end.data && n.end.data.state && n.end.data.state !== "completed") parts.push(n.end.data.state);
   const t = n.t1 != null ? n.t1 - n.t0 : null;
-  if (n.kind === "phase") parts.push(dur(n.evs[0].dur_ms));
+  if (n.unfinished) parts.push("no end recorded");
+  else if (n.kind === "phase") parts.push(dur(n.evs[0].dur_ms));
   else if (!n.point && n.kind !== "event") parts.push(t != null ? dur(n.end ? n.end.dur_ms ?? t : t) : "running");
   return parts.filter(Boolean).join(" · ");
 }
@@ -349,6 +393,7 @@ function render() {
   wf.append(frag);
   const tk = selectedTask();
   renderAxis(tk);
+  wf.onmouseleave = () => { const s = selectedTask(); if (state.axisTask !== s) renderAxis(s); };
   wf.scrollTop = $("live").checked && atBottom && tk && tk.running ? wf.scrollHeight : scrollTop;
   if (state.sel) { const s = findNode(state.sel); if (s) renderDetails(s); }
 }
@@ -372,18 +417,19 @@ function rowEl(r) {
   const n = r.n, row = el("div", `row level${Math.min(r.level, 3)}` + (n.id === state.sel ? " sel" : "") + (failed(n) ? " failed" : warned(n) ? " warned" : ""));
   row.setAttribute("role", "treeitem");
   const lab = el("div", "label");
-  lab.style.paddingLeft = 8 + r.level * 16 + "px";
+  lab.style.paddingLeft = 8 + r.level * 12 + "px";
   const kids = n.children.length > 0;
   const tw = el("span", "twist", kids ? (state.open.has(n.id) || state.query ? "▾" : "▸") : "");
   if (kids) tw.addEventListener("click", (ev) => { ev.stopPropagation(); toggle(n.id); });
   lab.append(tw);
   const k = kindOf(n);
   lab.append(el("span", "kind k-" + k, n.delegated ? "agent tool" : n.kind === "event" ? n.label : k));
-  lab.append(el("span", "name" + (n.kind === "tool" ? " code" : ""), title(n)));
+  lab.append(el("span", "name" + (n.kind === "tool" || n.kind === "mcp" ? " code" : ""), title(n)));
   lab.append(el("span", "meta", metaText(n)));
   row.append(lab);
   row.append(lane(n, r.tk));
   row.addEventListener("click", () => select(n.id));
+  row.addEventListener("mouseenter", () => { if (state.axisTask !== r.tk) renderAxis(r.tk); });
   row.addEventListener("dblclick", () => kids && toggle(n.id));
   return row;
 }
@@ -404,11 +450,20 @@ function lane(n, tk) {
   return l;
 }
 
+// Each task's bars are drawn on that task's own time scale, so the axis follows the task under the pointer, else
+// the selected one, and says which it is.
 function renderAxis(tk) {
   const a = $("axis"); a.replaceChildren();
+  state.axisTask = tk;
+  $("axisOf").textContent = tk && state.tasks.length > 1 ? "· times of task " + (state.tasks.indexOf(tk) + 1) : "";
   if (!tk) return;
-  const span = tk.t1 - tk.t0;
-  for (let i = 0; i <= 4; i++) { const s = el("span", "", i === 0 ? "0" : dur((span * i) / 4)); s.style.left = Math.min(i * 25, 96) + "%"; if (i === 0) s.style.transform = "none"; a.append(s); }
+  const span = tk.t1 - tk.t0, narrow = a.clientWidth < 240;
+  for (let i = 0; i <= 4; i++) {
+    if (narrow && i % 4) continue; // only 0 and the end fit
+    const s = el("span", "", i === 0 ? "0" : dur((span * i) / 4)); s.style.left = i * 25 + "%";
+    if (i === 0) s.style.transform = "none"; else if (i === 4) s.style.transform = "translateX(-100%)";
+    a.append(s);
+  }
 }
 
 function renderSummary() {
@@ -588,7 +643,27 @@ function detailsFor(n, body) {
       if (n.end) {
         body.append(sec("Result (as the model saw it)", block(end.result, failedOutcome(n.outcome) ? "err" : "", true)));
         if (end.output_file) body.append(sec("Full output", outputLoader(end.output_file, end.output_bytes)));
-      } else body.append(el("div", "muted", "running…"));
+      } else body.append(notDone(n));
+      return;
+    }
+    case "worker": {
+      const u = end.usage || {};
+      body.append(sec("Worker", kv([["Worker", d.id], ["Name", text(d.name)], ["Status", end.status], ["Model calls", end.requests],
+        ["Tokens", end.usage ? num(u.input) + " in · " + num(u.output) + " out" : ""], ["Cost", u.cost_usd ? "$" + u.cost_usd.toFixed(4) : ""]])));
+      if (d.prompt !== undefined) body.append(sec("Assigned task", block(d.prompt)));
+      if (n.end) {
+        body.append(sec("Findings (returned to the coordinator)", block(end.output, failedOutcome(n.outcome) ? "err" : "", true)));
+        if (end.partial_output) body.append(sec("Partial output", block(end.partial_output, "", true)));
+      } else body.append(notDone(n));
+      return;
+    }
+    case "mcp": {
+      body.append(sec("MCP call", kv([["Server", d.server], ["Tool", d.tool], ["Transport", text(d.transport)],
+        ["Tool error", n.end ? (end.is_error ? "yes" : "no") : ""], ["Output", end.result_chars !== undefined ? num(end.result_chars) + " characters" : ""]])));
+      if (d.arguments !== undefined) body.append(sec("Arguments", block(d.arguments)));
+      if (end.error) body.append(sec("Error", block(end.error, "err")));
+      if (n.end && !end.error) body.append(sec("Result (printed to the command)", block(end.result, failedOutcome(n.outcome) ? "err" : "", true)));
+      else if (!n.end) body.append(notDone(n));
       return;
     }
     case "compaction": {
@@ -612,6 +687,10 @@ function detailsFor(n, body) {
   if (d.text) body.append(sec("Text", block(d.text)));
   if (d.description) body.append(sec("Description", block(d.description)));
   if (d.body) body.append(sec("Response body", block(d.body)));
+}
+
+function notDone(n) {
+  return el("div", "muted", n.unfinished ? "No end was recorded: it stopped before finishing (killed by a timeout, interrupted, or the process exited)." : "running…");
 }
 
 function outputLoader(path, size) {
@@ -693,7 +772,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const [, id, ev] = location.hash.match(/^#\/s\/([^/]+)(?:\/e\/(.+))?$/) || [];
     if (ev) state.want = decodeURIComponent(ev);
     if (id && id !== state.sid) selectSession(id); else if (ev) build(false);
+    else if (location.hash.startsWith("#/w/")) loadSessions();
   });
   loadSessions();
-  setInterval(() => { if ($("live").checked) api("/api/sessions").then((s) => { state.sessions = s; renderSessions(); }).catch(() => {}); }, 10000);
+  setInterval(() => { if ($("live").checked) api("/api/sessions").then((s) => { state.sessions = s; renderSessions(); if (!state.sid && state.wdir) pickFolder(); }).catch(() => {}); }, 10000);
 });

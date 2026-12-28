@@ -372,7 +372,10 @@ sandbox, context window; at the end the reply, tokens, cost and any error), ever
 the previous call, the instructions when they change, the reply, tool calls, usage and latency), every failed attempt
 (HTTP status and the API's error body) and retry, every tool call (command, description, result as the model saw it,
 state, duration, the full output file), permission answers, compaction, transcript edits and recoveries, notices,
-delegated agents' tool events, and the same timing spans as `debug_timings`. A `meta` trace keeps the structure,
+delegated agents' tool events, and the same timing spans as `debug_timings`. Nested work is recorded inside what
+started it: each subagent worker (its task, model calls, file operations and findings) inside its `subagents` call, and
+each `larik mcp call` a command runs (server, tool, arguments, result, duration) inside that command. For the latter,
+larik gives traced commands `LARIK_TRACE*` environment variables naming the trace to append to. A `meta` trace keeps the structure,
 ids, outcomes, sizes and timings and replaces every prompt, command, output and reply by its length, so it can be
 shared. At either level, the API key and header values larik was started with and the values of secret-looking
 environment variables (`*KEY*`, `*TOKEN*`, `*SECRET*`, …) are replaced by `[redacted]` before anything is written. At
@@ -388,7 +391,11 @@ task (the server streams new events as they are written). **Summary** shows the 
 size of every model call against the context window, where each task's time went (model calls, tool calls, the
 rest), the slowest calls, and every failure and failed attempt; each chart has a table view and every bar or row opens
 its call in the waterfall. The address of the selected row (`#/s/<id>/e/<span>`, or `#/s/<id>/summary`) links back to
-it. In the TUI, `/trace` starts the same inspector inside larik and opens it at the running session. The server is read-only and listens on
+it. In the TUI, `/trace` starts the same inspector inside larik and opens it at the running session. In Larik
+Desktop, **View › Open Session Trace** (also in the command palette) opens it in a Browser pane beside the focused
+pane, at the newest traced session started in that pane's folder or a folder above it; the inspector runs while
+Desktop does, and a restored Trace pane starts it again. It shows this computer's sessions only. The time axis
+above the waterfall follows the task under the pointer (each task is drawn on its own time scale) and says which. The server is read-only and listens on
 127.0.0.1 only; the address it prints carries a one-time token that the browser trades for a cookie, and requests
 for any other host name are refused. On another machine, forward the port (`ssh -L 8080:127.0.0.1:8080`, with
 `--port 8080`). Ctrl+C stops it.
@@ -497,7 +504,8 @@ as `"sandbx"`, which would otherwise leave the protection you meant to turn on s
            "price_in": 0.4, "price_out": 1.6}
         ]
       },
-      "local": {"api_base": "http://127.0.0.1:8080/v1", "models": [{"id": "qwen3-coder", "context_window": 131072}]}
+      "local": {"api_base": "http://127.0.0.1:8080/v1",
+                "models": [{"id": "qwen3-coder", "context_window": 131072, "reasoning_effort": "off"}]}
     }
   }
   ```
@@ -507,7 +515,9 @@ as `"sandbx"`, which would otherwise leave the protection you meant to turn on s
   references to the environment. `default_model` picks the model used when `model` is empty (default: the first one).
   Each model's `context_window`, `max_output_tokens` (used when the top-level `max_output_tokens` is unset), `vision`
   and prices (`price_in`, `price_cached`, `price_out`, USD per million tokens, for `max_cost_usd`) belong to that
-  model, so `/model` between them switches the window too. Zero means unknown. A model id that is not listed is still
+  model, so `/model` between them switches the window too. A model's `reasoning_effort` is sent for it instead of the
+  top-level one (`low`, `medium`, `high`, or a value the server takes); `"off"` sends no reasoning setting, for local
+  servers that reject the field. Zero means unknown. A model id that is not listed is still
   accepted, with an unknown window and prices. Ids use lowercase letters, digits, `.`, `_` and `-`, and cannot be a
   catalog provider's (`openai`, `anthropic`, …), `agy` or `claude-code`.
 - **`/model` and these settings.** `context_window` in config applies only to the model you started with: after `/model`,

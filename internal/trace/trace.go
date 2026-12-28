@@ -37,6 +37,7 @@ type Event struct {
 	Task    string         `json:"task"`
 	Type    string         `json:"type"`
 	Span    string         `json:"span,omitempty"`
+	Parent  string         `json:"parent,omitempty"` // the span this one runs inside (a worker's call inside its subagents tool)
 	Step    int            `json:"step,omitempty"`
 	Call    int            `json:"call,omitempty"`
 	Attempt int            `json:"attempt,omitempty"`
@@ -59,6 +60,8 @@ type Writer struct {
 	spans   int
 	secrets []string
 	failed  bool
+	prefix  string // span ids' prefix; another process appending to the same task uses its own
+	noRot   bool   // an appending process never rotates: the owner does
 }
 
 // ValidLevel reports whether s is a level ("" means off).
@@ -81,6 +84,43 @@ func Open(dir, level string, maxMB int, task string, secrets []string) (*Writer,
 		return nil, err
 	}
 	return w, nil
+}
+
+// The environment a traced task gives its bash commands, so a larik they run (`larik mcp call`) appends its own
+// events to the same trace, inside the command's span.
+const (
+	EnvPath   = "LARIK_TRACE"
+	EnvTask   = "LARIK_TRACE_TASK"
+	EnvLevel  = "LARIK_TRACE_LEVEL"
+	EnvParent = "LARIK_TRACE_PARENT"
+)
+
+// Env is what to add to a command's environment: the trace to append to, or empty values when w is nil, so a
+// trace inherited from an outer larik does not leak into this one's commands.
+func (w *Writer) Env(parent string) []string {
+	if w == nil {
+		return []string{EnvPath + "=", EnvTask + "=", EnvLevel + "=", EnvParent + "="}
+	}
+	return []string{EnvPath + "=" + filepath.Join(w.dir, File), EnvTask + "=" + w.task, EnvLevel + "=" + w.level,
+		EnvParent + "=" + parent}
+}
+
+// FromEnv opens the trace a parent larik handed down in the environment (see Env), for appending. It returns nil
+// when there is none. The parent span is returned too. secrets are scrubbed as in Open.
+func FromEnv(secrets []string) (*Writer, string) {
+	path, task, level := os.Getenv(EnvPath), os.Getenv(EnvTask), os.Getenv(EnvLevel)
+	if path == "" || task == "" || (level != Meta && level != Full) || filepath.Base(path) != File {
+		return nil, ""
+	}
+	if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+		return nil, "" // only ever appended to, never created: the owner made it
+	}
+	w := &Writer{dir: filepath.Dir(path), level: level, task: task, secrets: collectSecrets(secrets),
+		prefix: fmt.Sprintf("%s.p%d", task, os.Getpid()), noRot: true}
+	if w.open() != nil {
+		return nil, ""
+	}
+	return w, os.Getenv(EnvParent)
 }
 
 func (w *Writer) open() error {
@@ -124,6 +164,9 @@ func (w *Writer) NewSpan() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.spans++
+	if w.prefix != "" {
+		return fmt.Sprintf("%s.%d", w.prefix, w.spans)
+	}
 	return fmt.Sprintf("%s.%d", w.task, w.spans)
 }
 
@@ -148,7 +191,7 @@ func (w *Writer) Emit(e Event) {
 	if w.f == nil || w.failed {
 		return
 	}
-	if w.size+int64(len(b)) > w.max && w.size > 0 {
+	if !w.noRot && w.size+int64(len(b)) > w.max && w.size > 0 {
 		w.rotate()
 		if w.f == nil {
 			return
@@ -189,7 +232,8 @@ func (w *Writer) Close() error {
 var metaKeep = map[string]bool{"name": true, "state": true, "reason": true, "purpose": true, "provider": true,
 	"model": true, "api_type": true, "endpoint": true, "auth": true, "mode": true, "sandbox": true, "bash_env": true,
 	"phase": true, "id": true, "parent": true, "code": true, "level": true, "version": true, "role": true,
-	"finish": true, "kind": true, "answer": true, "workdir": true, "output_file": true, "archive": true}
+	"finish": true, "kind": true, "answer": true, "workdir": true, "output_file": true, "archive": true,
+	"server": true, "tool": true, "status": true}
 
 func (w *Writer) clean(d map[string]any) map[string]any {
 	if d == nil {

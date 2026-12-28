@@ -457,7 +457,7 @@ func (a *Agent) submit(ctx context.Context, text string) (string, error) {
 			result := "[not run: the turn was interrupted]"
 			if ctx.Err() == nil {
 				span, started := a.traceToolStart(ctx, k+1, c), time.Now()
-				result = a.runCall(ctx, k+1, c)
+				result = a.runCall(withTraceParent(ctx, span), k+1, c)
 				if ctx.Err() != nil {
 					result = "[interrupted]"
 					a.lastToolState = "interrupted"
@@ -552,7 +552,7 @@ func (a *Agent) runCall(ctx context.Context, k int, c provider.Call) string {
 	a.Sess.Meta.BashCalls++
 	state := "failed"
 	out, err := runBash(ctx, a.Confine, a.Sess.Dir, args.Command, a.Cfg.Workdir, a.Sess.OutPath(k), time.Duration(timeout)*time.Second,
-		a.Cfg.ToolOutputMaxChars, func(s string) { state = s })
+		a.Cfg.ToolOutputMaxChars, a.tr().Env(traceParent(ctx)), func(s string) { state = s })
 	if ctx.Err() != nil {
 		state = "interrupted"
 	}

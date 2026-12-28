@@ -85,7 +85,11 @@ func (a *App) addBrowserTab(p *Pane, saved savedBrowserTab, selectNew bool) *bro
 	if zoom <= 0 {
 		zoom = 1
 	}
-	tab := &browserTab{URL: saved.URL, Address: saved.URL, Zoom: zoom, DownloadFolder: saved.DownloadFolder}
+	tab := &browserTab{URL: saved.URL, Address: saved.URL, Zoom: zoom, DownloadFolder: saved.DownloadFolder, Trace: saved.Trace}
+	if tab.Trace != "" {
+		// A Trace tab loads the inspector once it runs (loadTrace); until then it is blank.
+		tab.URL, tab.Address, saved.URL, saved.State = "about:blank", "", "about:blank", nil
+	}
 	b.Tabs = append(b.Tabs, tab)
 	if len(b.Tabs) == 1 || selectNew {
 		b.SelectTab(len(b.Tabs) - 1)
@@ -114,6 +118,9 @@ func (a *App) addBrowserTab(p *Pane, saved savedBrowserTab, selectNew bool) *bro
 		return tab
 	}
 	a.bindBrowserView(p, tab, v)
+	if tab.Trace != "" {
+		a.loadTrace(p, tab)
+	}
 	return tab
 }
 

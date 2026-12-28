@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -76,6 +77,7 @@ func traceCmd(args []string) error {
 	fs := flag.NewFlagSet("trace", flag.ContinueOnError)
 	port := fs.Int("port", 0, "port on 127.0.0.1 (default: any free port)")
 	noOpen := fs.Bool("no-open", false, "print the address instead of opening the browser")
+	withStdin := fs.Bool("exit-with-stdin", false, "stop when standard input closes (Larik Desktop's Trace pane)")
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "Usage: larik trace [SESSION_ID] [--port N] [--no-open]")
 		fmt.Fprintln(fs.Output(), "Serves session traces (recorded with --trace or debug_trace) to your browser, on this machine only.")
@@ -135,6 +137,9 @@ func traceCmd(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	go func() { <-ctx.Done(); ln.Close() }()
+	if *withStdin {
+		go func() { _, _ = io.Copy(io.Discard, os.Stdin); stop() }()
+	}
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

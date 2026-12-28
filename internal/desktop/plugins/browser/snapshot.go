@@ -16,4 +16,7 @@ type SavedTab struct {
 	State          []byte  `json:"state,omitempty"`
 	Zoom           float64 `json:"zoom,omitempty"`
 	DownloadFolder string  `json:"downloadFolder,omitempty"`
+	// Trace marks a Trace tab: the session trace inspector for this folder. Its address is not kept, as the
+	// inspector's port and token change each time it starts.
+	Trace string `json:"trace,omitempty"`
 }

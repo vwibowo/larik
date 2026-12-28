@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"time"
 
 	"larik/internal/provider"
+	"larik/internal/subagents"
 	"larik/internal/telemetry"
 	"larik/internal/trace"
 )
@@ -110,7 +112,23 @@ func outcomeOf(err error) string {
 
 func scoped(ctx context.Context, e trace.Event) trace.Event {
 	e.Step, e.Call, e.Attempt, e.Worker = telemetry.IDs(ctx)
+	e.Parent = traceParent(ctx)
 	return e
+}
+
+type traceParentKey struct{}
+
+// withTraceParent marks what runs under ctx as inside span (a tool call's span, a worker's).
+func withTraceParent(ctx context.Context, span string) context.Context {
+	if span == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, traceParentKey{}, span)
+}
+
+func traceParent(ctx context.Context) string {
+	s, _ := ctx.Value(traceParentKey{}).(string)
+	return s
 }
 
 // maxRawItem bounds one transcript item copied into the trace (an inline image is megabytes).
@@ -142,7 +160,7 @@ func (a *Agent) traceModelStart(ctx context.Context, req provider.Request) strin
 	}
 	data := map[string]any{"purpose": purpose, "items": len(req.Items)}
 	from := 0
-	if purpose == "main" {
+	if purpose == "main" || purpose == "subagent" { // a worker is its own Agent, with its own count
 		if a.traceSent <= len(req.Items) {
 			from = a.traceSent
 		}
@@ -267,4 +285,67 @@ func (a *Agent) traceEvent(ctx context.Context, typ string, data map[string]any)
 		e = scoped(ctx, e)
 	}
 	w.Emit(e)
+}
+
+// traceWorkerStart opens a subagent worker's span inside the subagents tool call, and returns the context its
+// model and file calls run under.
+func (a *Agent) traceWorkerStart(ctx context.Context, id int, name, prompt string) context.Context {
+	ctx = context.WithValue(ctx, callPurposeKey{}, "subagent")
+	w := a.tr()
+	if w == nil {
+		return ctx
+	}
+	span := w.NewSpan()
+	w.Emit(scoped(ctx, trace.Event{Type: "worker_start", Span: span, Worker: id, Data: map[string]any{"id": fmt.Sprint(id), "name": name, "prompt": prompt}}))
+	return context.WithValue(withTraceParent(ctx, span), traceWorkerKey{}, workerSpan{span, time.Now()})
+}
+
+type traceWorkerKey struct{}
+type workerSpan struct {
+	span    string
+	started time.Time
+}
+
+func (a *Agent) traceWorkerEnd(ctx context.Context, r subagents.Result) {
+	w := a.tr()
+	ws, ok := ctx.Value(traceWorkerKey{}).(workerSpan)
+	if w == nil || !ok {
+		return
+	}
+	outcome := "ok"
+	switch r.Status {
+	case "ok":
+	case "cancelled":
+		outcome = "cancelled"
+	case "deadline":
+		outcome = "deadline"
+	default:
+		outcome = "error"
+	}
+	data := map[string]any{"status": r.Status, "output": r.Output, "requests": r.Requests,
+		"usage": map[string]any{"input": r.Usage.Input, "cached": r.Usage.Cached, "output": r.Usage.Output, "cost_usd": r.Usage.CostUSD}}
+	if r.PartialOutput != "" {
+		data["partial_output"] = r.PartialOutput
+	}
+	e := scoped(ctx, trace.Event{Type: "worker_end", Span: ws.span, Worker: r.ID, DurMS: ms(time.Since(ws.started)), Outcome: outcome, Data: data})
+	e.Parent = "" // the span's own id is ws.span; its parent was recorded at the start
+	w.Emit(e)
+}
+
+// traceWorkerFile records one of a worker's file operations (read_file, list_files, search_files).
+func (a *Agent) traceWorkerFile(ctx context.Context, c provider.Call) func(string) {
+	w := a.tr()
+	if w == nil {
+		return func(string) {}
+	}
+	span, started := w.NewSpan(), time.Now()
+	w.Emit(scoped(ctx, trace.Event{Type: "tool_start", Span: span, Data: map[string]any{"id": c.ID, "name": c.Name, "arguments": c.Arguments}}))
+	return func(out string) {
+		outcome := "ok"
+		if ctx.Err() != nil {
+			outcome = outcomeOf(ctx.Err())
+		}
+		w.Emit(scoped(ctx, trace.Event{Type: "tool_end", Span: span, DurMS: ms(time.Since(started)), Outcome: outcome,
+			Data: map[string]any{"id": c.ID, "name": c.Name, "result": out, "result_chars": len(out)}}))
+	}
 }

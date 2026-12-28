@@ -201,6 +201,7 @@ var (
 	cmdMachines    = command{Title: "Machines…", Accel: "CmdOrCtrl+Shift+M", Keys: "⇧⌘M", Other: ctrlShift(ui.KeyM), Run: func(a *App) { a.toggleMachines() }}
 	cmdCheatSheet  = command{Title: "Keyboard Shortcuts…", Accel: "CmdOrCtrl+/", Keys: "⌘/", Other: ctrlShift(ui.KeySlash), Run: func(a *App) { a.openCheatSheet() }}
 	cmdWorkspace   = command{Title: "Open Workspace (AI Team)", Run: func(a *App) { a.openWorkspace() }}
+	cmdTrace       = command{Title: "Open Session Trace", Run: func(a *App) { a.openTrace() }}
 	cmdEndAll      = command{Title: "Quit and End All Sessions", Accel: "CmdOrCtrl+Alt+Q", Keys: "⌥⌘Q", Run: func(a *App) { a.quitAndEnd() }}
 )
 
@@ -211,7 +212,7 @@ var paletteCommands = []*command{
 	&cmdFocusLeft, &cmdFocusRight, &cmdFocusUp, &cmdFocusDown,
 	&cmdSwapLeft, &cmdSwapRight, &cmdSwapUp, &cmdSwapDown,
 	&cmdGrowLeft, &cmdGrowRight, &cmdGrowUp, &cmdGrowDown,
-	&cmdSidebar, &cmdSearchPanes, &cmdMachines,
+	&cmdSidebar, &cmdSearchPanes, &cmdMachines, &cmdTrace,
 	&cmdBigger, &cmdSmaller, &cmdActualSize, &cmdLight, &cmdDark, &cmdSystem,
 	&cmdSettings, &cmdCheatSheet,
 	&cmdClearScroll, &cmdRestart, &cmdEndAll,
@@ -365,6 +366,7 @@ func (a *App) menu() *mygo.Menu {
 			item(&cmdSidebar),
 			item(&cmdSearchPanes),
 			item(&cmdMachines),
+			item(&cmdTrace),
 			mygo.Separator(),
 			item(&cmdZoom),
 			item(&cmdEqualize),

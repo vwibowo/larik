@@ -54,6 +54,11 @@ type Options struct {
 	NewSender     func(id int) (provider.Provider, Sender, error)
 	RemainingCost *float64
 	Cost          func(provider.Usage) float64
+	// Optional hooks for the session trace. WorkerStart returns the context the worker runs under; FileCall is told
+	// of each file operation and returns what to call with its result.
+	WorkerStart func(ctx context.Context, id int, t Task) context.Context
+	WorkerEnd   func(ctx context.Context, r Result)
+	FileCall    func(ctx context.Context, c provider.Call) func(out string)
 }
 
 func Spec(maxTasks, maxCalls int) provider.Tool {
@@ -202,12 +207,18 @@ func Run(ctx context.Context, tasks []Task, opt Options) (Batch, error) {
 				return
 			}
 			workerCtx := telemetry.Worker(ctx, id)
+			if opt.WorkerStart != nil {
+				workerCtx = opt.WorkerStart(workerCtx, id, task)
+			}
 			done := telemetry.Start(workerCtx, "subagent")
 			result = runWorker(workerCtx, task, id, opt, charge)
 			if ctx.Err() != nil && result.Status != "ok" {
 				result.Status = resultError(context.Cause(ctx))
 			}
 			batch.Results[i] = result
+			if opt.WorkerEnd != nil {
+				opt.WorkerEnd(workerCtx, result)
+			}
 			var outcome error
 			if result.Status != "ok" {
 				outcome = errors.New("worker failed")
@@ -319,8 +330,15 @@ func runWorker(ctx context.Context, task Task, id int, opt Options, charge func(
 		items = append(items, resp.Items...)
 		for _, call := range resp.Calls {
 			done := telemetry.Start(stepCtx, "subagent_file")
+			var traced func(string)
+			if opt.FileCall != nil {
+				traced = opt.FileCall(stepCtx, call)
+			}
 			out := opt.Workspace.Execute(ctx, call)
 			done(ctx.Err())
+			if traced != nil {
+				traced(out)
+			}
 			items = append(items, p.ToolResult(call.ID, out))
 		}
 	}

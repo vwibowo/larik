@@ -182,6 +182,12 @@ Agents use the board with `larik desktop control --agent team task …`; see [th
 | `larik desktop cleanup-classic --apply` | Remove verified Larik-managed hooks, skills, old `Larik.app` launcher, and an idle classic host. |
 | `larik desktop cleanup-classic --apply --force-host` | Also stop a classic host with active tabs. This ends their programs. |
 
+**View › Open Session Trace** (or **Open Session Trace** in the command palette) opens the session trace inspector
+(`larik trace`) in a Browser pane beside the focused pane, at the newest traced session started in that pane's folder
+or the nearest folder above it. Desktop runs one inspector as a child process, which ends with Desktop, and a Trace pane
+saves its folder rather than its address, so after a restart it opens on the new inspector. Trace panes show this
+computer's sessions; for another machine, run `larik trace` there. See the README's "Session traces".
+
 `larik desktop open --database [dir]` fills the focused empty pane when one is available; otherwise it splits beside the focused pane and activates the window. It returns an error asking you to start `larik desktop` when the window is closed. The control socket belongs to the current user.
 
 The separate `control` interface supports terminal, browser, Files, and Database panes after a revocable Desktop grant. Database access also requires per-profile agent access; on such a connection an agent can put SQL in a Database pane's editor for you to run (the editor says **Drafted by** the agent until you change the text), and read the results the pane shows. See [Desktop control for agents](desktop-control.md) for the command contract and integration guide.

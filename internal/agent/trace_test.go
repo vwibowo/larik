@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"larik/internal/provider"
@@ -144,5 +145,101 @@ func TestTraceOffWritesNothing(t *testing.T) {
 	}
 	if trace.Exists(a.Sess.Dir) {
 		t.Fatal("a trace was written with tracing off")
+	}
+}
+
+// fileWorker lists the workspace once, then reports.
+type fileWorker struct {
+	fake
+	n atomic.Int32
+}
+
+func (w *fileWorker) Send(_ context.Context, req provider.Request, _ func(string)) (*provider.Response, error) {
+	if w.n.Add(1) == 1 {
+		return &provider.Response{Calls: []provider.Call{{ID: "f1", Name: "list_files", Arguments: `{"path":"."}`}}, Usage: provider.Usage{Input: 5, Output: 1}}, nil
+	}
+	return &provider.Response{Reply: "worker finding", Usage: provider.Usage{Input: 9, Output: 2}}, nil
+}
+
+func TestTraceNestsSubagentWorkersUnderTheirToolCall(t *testing.T) {
+	args := `{"tasks":[{"name":"look","prompt":"list the folder"}]}`
+	p := &fake{script: []*provider.Response{{Calls: []provider.Call{{ID: "batch", Name: "subagents", Arguments: args}}}, {Reply: "done"}}}
+	a, _ := newAgent(t, p)
+	a.Cfg.Subagents.Enabled = true
+	a.Cfg.Trace.Level = trace.Full
+	a.forkWorker = func() (provider.Provider, error) { return &fileWorker{}, nil }
+	if reply, err := a.Submit(context.Background(), "go"); err != nil || reply != "done" {
+		t.Fatalf("%q %v", reply, err)
+	}
+	es := readTrace(t, a.Sess.Dir)
+	byType := map[string][]trace.Event{}
+	for _, e := range es {
+		byType[e.Type] = append(byType[e.Type], e)
+	}
+	var toolSpan string
+	for _, e := range byType["tool_start"] {
+		if e.Data["name"] == "subagents" {
+			toolSpan = e.Span
+		}
+	}
+	ws := byType["worker_start"]
+	if toolSpan == "" || len(ws) != 1 || ws[0].Parent != toolSpan || ws[0].Worker != 1 || ws[0].Data["prompt"] != "list the folder" {
+		t.Fatalf("worker start = %+v (tool span %q)", ws, toolSpan)
+	}
+	we := byType["worker_end"]
+	if len(we) != 1 || we[0].Span != ws[0].Span || we[0].Outcome != "ok" || we[0].Data["output"] != "worker finding" || we[0].Data["requests"] != float64(2) {
+		t.Fatalf("worker end = %+v", we)
+	}
+	var workerModels, workerFiles int
+	for _, e := range byType["model_start"] {
+		if e.Parent == ws[0].Span {
+			workerModels++
+			if e.Data["purpose"] != "subagent" || e.Worker != 1 {
+				t.Fatalf("worker model call = %+v", e)
+			}
+		}
+	}
+	for _, e := range byType["tool_end"] {
+		if e.Parent == ws[0].Span && e.Data["name"] == "list_files" {
+			workerFiles++
+		}
+	}
+	if workerModels != 2 || workerFiles != 1 {
+		t.Fatalf("worker calls: %d model, %d file", workerModels, workerFiles)
+	}
+}
+
+func TestTracedBashCommandsGetTheTraceToAppendTo(t *testing.T) {
+	t.Setenv(trace.EnvPath, "/somewhere/else/trace.jsonl") // an outer larik's trace must not leak through
+	call := `{"command":"echo \"[$LARIK_TRACE][$LARIK_TRACE_PARENT][$LARIK_TRACE_LEVEL]\"","description":"Show env"}`
+	run := func(level string) (string, []trace.Event, string) {
+		f := &fake{script: []*provider.Response{{Calls: []provider.Call{{ID: "c1", Name: "bash", Arguments: call}}}, {Reply: "done"}}}
+		a, _ := newAgent(t, f)
+		a.Cfg.Trace.Level = level
+		if _, err := a.Submit(context.Background(), "go"); err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		for _, it := range f.seen[1] {
+			b.Write(it)
+		}
+		out := b.String()
+		if level == trace.Off {
+			return out, nil, a.Sess.Dir
+		}
+		return out, readTrace(t, a.Sess.Dir), a.Sess.Dir
+	}
+	out, es, dir := run(trace.Full)
+	var span string
+	for _, e := range es {
+		if e.Type == "tool_start" {
+			span = e.Span
+		}
+	}
+	if want := "[" + filepath.Join(dir, trace.File) + "][" + span + "][full]"; span == "" || !strings.Contains(out, strings.ReplaceAll(want, "/", `\/`)) && !strings.Contains(out, want) {
+		t.Fatalf("command saw %s, want %s", out, want)
+	}
+	if out, _, _ := run(trace.Off); !strings.Contains(out, "[][][]") {
+		t.Fatalf("untraced command saw %s", out)
 	}
 }

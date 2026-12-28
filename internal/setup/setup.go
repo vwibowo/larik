@@ -89,6 +89,13 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	// A custom provider without api_key_env is a server that takes no key (a local llama.cpp, Ollama, vLLM).
 	noKey := cfg.Auth == "none" || (t.Custom && keyEnv == "" && cfg.Auth == "auto")
 	maxOut := cfg.MaxOutputTokens // not written back: after /model the next model's own limit applies
+	effort := cfg.ReasoningEffort // a custom model's own reasoning_effort replaces the global one; "off" sends none
+	if t.Custom && t.Model.Reasoning.DefaultEffortLevel != "" {
+		effort = t.Model.Reasoning.DefaultEffortLevel
+		if effort == config.EffortOff {
+			effort = ""
+		}
+	}
 	if t.Custom && t.Model.DefaultMaxTokens > 0 && maxOut == nil {
 		n := int(t.Model.DefaultMaxTokens)
 		maxOut = &n
@@ -146,7 +153,7 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 	switch t.APIType {
 	case catwalk.TypeResponses:
 		p := provider.NewResponses(t.BaseURL, key, t.Model.ID, extra...)
-		p.ReasoningEffort, p.MaxOutputTokens, p.Extra = cfg.ReasoningEffort, maxOut, cfg.RequestExtra
+		p.ReasoningEffort, p.MaxOutputTokens, p.Extra = effort, maxOut, cfg.RequestExtra
 		if plan {
 			p.Plan, p.Token = true, func(ctx context.Context, force bool) (string, error) {
 				return store.AccessToken(ctx, force)
@@ -155,7 +162,7 @@ func Build(cfg *config.Config, store *auth.Store) (*Result, error) {
 		r.Provider = p
 	case catwalk.TypeCompletions:
 		p := provider.NewCompletions(t.BaseURL, key, t.Model.ID, extra...)
-		p.ReasoningEffort, p.MaxOutputTokens, p.Extra = cfg.ReasoningEffort, maxOut, cfg.RequestExtra
+		p.ReasoningEffort, p.MaxOutputTokens, p.Extra = effort, maxOut, cfg.RequestExtra
 		r.Provider = p
 	case catwalk.TypeMessages:
 		var ao []option.RequestOption

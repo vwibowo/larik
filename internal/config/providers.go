@@ -35,7 +35,13 @@ type CustomModel struct {
 	PriceIn         float64 `json:"price_in"`     // USD per million input tokens
 	PriceCached     float64 `json:"price_cached"` // USD per million cached input tokens; default price_in
 	PriceOut        float64 `json:"price_out"`    // USD per million output tokens
+	// ReasoningEffort is sent for this model instead of the global reasoning_effort ("low", "medium", "high", or
+	// what the server takes); "off" sends no reasoning setting, for servers that reject it.
+	ReasoningEffort string `json:"reasoning_effort"`
 }
+
+// EffortOff is the per-model reasoning_effort that sends none.
+const EffortOff = "off"
 
 var providerID = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 
@@ -78,6 +84,9 @@ func ValidateProviders(ps map[string]CustomProvider) error {
 			seen[m.ID] = true
 			if m.ContextWindow < 0 || m.MaxOutputTokens < 0 {
 				return fmt.Errorf("custom_providers.%s.models.%s: token counts cannot be negative", id, m.ID)
+			}
+			if e := m.ReasoningEffort; len(e) > 32 || strings.ContainsAny(e, "\x00\r\n\t \"") {
+				return fmt.Errorf("custom_providers.%s.models.%s.reasoning_effort: use a short word such as low, high or off", id, m.ID)
 			}
 			for _, x := range []float64{m.PriceIn, m.PriceCached, m.PriceOut} {
 				if x < 0 || math.IsNaN(x) || math.IsInf(x, 0) {
@@ -122,7 +131,8 @@ func (c Config) CatalogProviders() []catwalk.Provider {
 		for _, m := range p.Models {
 			cm := catwalk.Model{ID: m.ID, Name: m.Name, ContextWindow: m.ContextWindow, DefaultMaxTokens: m.MaxOutputTokens,
 				Capabilities: catwalk.Capabilities{Vision: m.Vision},
-				Pricing:      catwalk.Pricing{Input: m.PriceIn, CacheHit: m.PriceCached, Output: m.PriceOut}}
+				Pricing:      catwalk.Pricing{Input: m.PriceIn, CacheHit: m.PriceCached, Output: m.PriceOut},
+				Reasoning:    catwalk.Reasoning{DefaultEffortLevel: m.ReasoningEffort}}
 			if cm.Name == "" {
 				cm.Name = m.ID
 			}

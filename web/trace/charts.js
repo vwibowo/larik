@@ -39,7 +39,7 @@ function barPath(x, y, w, h, dir) {
 function niceMax(v) {
   if (v <= 0) return 1;
   const p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p;
-  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+  return [1, 2, 3, 4, 5, 6, 8, 10].find((m) => n <= m) * p;
 }
 function short(n) {
   if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M";
@@ -121,9 +121,10 @@ function renderSummaryView() {
 
 // Prompt size per model call: the request's input tokens as the API reported them, in call order.
 function promptChart(models) {
-  const c = card("Prompt size per model call", "Input tokens each request sent, as the API reported them. Compaction calls are marked.");
+  const c = card("Prompt size per model call", "Input tokens each request sent, as the API reported them. Compaction and subagent calls are marked.");
   const data = models.map((x, i) => ({ i, x, v: (x.n.end && x.n.end.data && x.n.end.data.usage || {}).input || 0,
-    compact: (x.n.data || {}).purpose === "compaction" }));
+    purpose: (x.n.data || {}).purpose || "main" }));
+  const cls = (d) => d.purpose === "compaction" ? "s2" : d.purpose === "subagent" ? "s3" : "s1";
   if (!data.some((d) => d.v > 0)) { c.append(el("div", "muted", "No token counts reported yet.")); return c; }
   const win = Math.max(0, ...state.tasks.map((t) => (t.data || {}).context_window || 0));
   const peak = Math.max(...data.map((d) => d.v));
@@ -141,8 +142,8 @@ function promptChart(models) {
     const h = (d.v / max) * ph, x = L + j * step + (step - bw) / 2;
     const g = svg("g", { class: "hit" });
     g.append(svg("rect", { x: L + j * step, y: T, width: step, height: ph, class: "hitbox" }));
-    g.append(svg("path", { d: barPath(x, T + ph - h, bw, h, "up"), class: d.compact ? "s2" : "s1" }));
-    hover(g, [`Call ${d.x.n.call || j + 1} · task ${state.tasks.indexOf(d.x.tk) + 1}`, `${num(d.v)} input tokens`, d.compact ? "compaction" : "main"]);
+    g.append(svg("path", { d: barPath(x, T + ph - h, bw, h, "up"), class: cls(d) }));
+    hover(g, [`Call ${d.x.n.call || j + 1} · task ${state.tasks.indexOf(d.x.tk) + 1}`, `${num(d.v)} input tokens`, d.purpose]);
     g.addEventListener("click", () => select(d.x.n.id));
     s.append(g);
   });
@@ -157,10 +158,11 @@ function promptChart(models) {
   s.append(svg("line", { x1: L, x2: W - R, y1: T + ph, y2: T + ph, class: "axis" }));
   const xl = svg("text", { x: L, y: H - 6, class: "tick" }); xl.textContent = "first call"; s.append(xl);
   const xr = svg("text", { x: W - R, y: H - 6, class: "tick", "text-anchor": "end" }); xr.textContent = "latest call"; s.append(xr);
-  if (data.some((d) => d.compact)) c.append(legend([["main", "s1"], ["compaction", "s2"]]));
+  const kinds = [["main", "s1"], ["compaction", "s2"], ["subagent", "s3"]].filter(([k]) => data.some((d) => d.purpose === k));
+  if (kinds.length > 1) c.append(legend(kinds));
   c.append(s);
   if (win > 0 && !showWin) c.append(el("p", "viz-sub", `Peak ${num(peak)} of a ${num(win)}-token window (${((peak / win) * 100).toFixed(1)}%).`));
-  c.append(tableView(["Call", "Task", "Purpose", "Input tokens"], data.map((d) => [String(d.x.n.call || ""), String(state.tasks.indexOf(d.x.tk) + 1), d.compact ? "compaction" : "main", num(d.v)]),
+  c.append(tableView(["Call", "Task", "Purpose", "Input tokens"], data.map((d) => [String(d.x.n.call || ""), String(state.tasks.indexOf(d.x.tk) + 1), d.purpose, num(d.v)]),
     (i) => select(data[i].x.n.id)));
   return c;
 }
@@ -173,7 +175,7 @@ function timeChart() {
     const walk = (n) => { if (n.kind === "model") m += spanMs(n); else if (n.kind === "tool" && !n.delegated) t += spanMs(n); else n.children.forEach(walk); };
     tk.children.forEach(walk);
     const total = tk.end ? tk.end.dur_ms : Date.now() - tk.t0;
-    return { tk, i, m, t, o: Math.max(0, total - m - t), total, label: oneLine(text((tk.data || {}).text), 34) || "task " + (i + 1) };
+    return { tk, i, m, t, o: Math.max(0, total - m - t), total, label: oneLine(text((tk.data || {}).text), 26) || "task " + (i + 1) };
   });
   const max = Math.max(...rows.map((r) => r.total), 1);
   const W = 640, rowH = 26, L = 180, R = 70, T = 4, H = T + rows.length * rowH + 4, pw = W - L - R;
@@ -213,7 +215,7 @@ function slowChart(nodes) {
     const g = svg("g", { class: "hit" });
     g.append(svg("rect", { x: 0, y: y - 5, width: W, height: rowH, class: "hitbox" }));
     const lab = svg("text", { x: L - 8, y: y + 11, class: "tick", "text-anchor": "end" });
-    lab.textContent = `task ${state.tasks.indexOf(x.tk) + 1} · ` + oneLine(title(x.n), 36); g.append(lab);
+    lab.textContent = `task ${state.tasks.indexOf(x.tk) + 1} · ` + oneLine(title(x.n), 30); g.append(lab);
     g.append(svg("path", { d: barPath(L, y, w, h, "right"), class: failed(x.n) ? "sbad" : "s1" }));
     const t = svg("text", { x: L + w + 6, y: y + 11, class: "dl" }); t.textContent = dur(x.v) + (failed(x.n) ? " · failed" : ""); g.append(t);
     hover(g, [title(x.n), dur(x.v), `task ${state.tasks.indexOf(x.tk) + 1}, step ${x.n.step || ""}`]);

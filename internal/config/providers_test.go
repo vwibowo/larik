@@ -28,6 +28,7 @@ func TestValidateProviders(t *testing.T) {
 		"negative":       {"gw": {APIBase: ok.APIBase, Models: []CustomModel{{ID: "a", ContextWindow: -1}}}},
 		"price":          {"gw": {APIBase: ok.APIBase, Models: []CustomModel{{ID: "a", PriceIn: -1}}}},
 		"default model":  {"gw": {APIBase: ok.APIBase, DefaultModel: "b", Models: ok.Models}},
+		"effort":         {"gw": {APIBase: ok.APIBase, Models: []CustomModel{{ID: "a", ReasoningEffort: "very high"}}}},
 	}
 	for name, ps := range bad {
 		if err := ValidateProviders(ps); err == nil {

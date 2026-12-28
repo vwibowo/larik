@@ -92,24 +92,29 @@ func (a *Agent) runSubagents(ctx context.Context, k int, call provider.Call) str
 		}
 		return (float64(max(0, u.Input-u.Cached))*prices.In + float64(u.Cached)*prices.Cached + float64(u.Output)*prices.Out) / 1e6
 	}
-	batch, e := subagents.Run(ctx, tasks, subagents.Options{Settings: a.Cfg.Subagents, Workspace: workspace, ApprovedContext: a.FirstContext, CachePrefix: fmt.Sprintf("%s/step-%d-call-%d", a.Sess.Meta.SessionID, a.Sess.Meta.Turn, k), FirstID: firstID, RemainingCost: remainingCost, Cost: cost, NewSender: func(id int) (provider.Provider, subagents.Sender, error) {
-		fork := a.forkWorker
-		if fork == nil {
-			fork = func() (provider.Provider, error) {
-				return provider.ForkReadOnly(a.Prov, a.Cfg.Subagents.MaxOutputTokens)
+	batch, e := subagents.Run(ctx, tasks, subagents.Options{Settings: a.Cfg.Subagents, Workspace: workspace, ApprovedContext: a.FirstContext, CachePrefix: fmt.Sprintf("%s/step-%d-call-%d", a.Sess.Meta.SessionID, a.Sess.Meta.Turn, k), FirstID: firstID, RemainingCost: remainingCost, Cost: cost,
+		WorkerStart: func(ctx context.Context, id int, t subagents.Task) context.Context {
+			return a.traceWorkerStart(ctx, id, t.Name, t.Prompt)
+		},
+		WorkerEnd: a.traceWorkerEnd, FileCall: a.traceWorkerFile, NewSender: func(id int) (provider.Provider, subagents.Sender, error) {
+			fork := a.forkWorker
+			if fork == nil {
+				fork = func() (provider.Provider, error) {
+					return provider.ForkReadOnly(a.Prov, a.Cfg.Subagents.MaxOutputTokens)
+				}
 			}
-		}
-		p, e := fork()
-		if e != nil {
-			return nil, nil, e
-		}
-		child := &Agent{Cfg: a.Cfg, Prov: p, Sess: &session.Session{}} // in-memory only: no child snapshots, shell or transcript editing
-		send := func(ctx context.Context, req provider.Request) (*provider.Response, error) {
-			child.Sess.Meta.Turn++
-			return child.call(ctx, req, nil)
-		}
-		return p, send, nil
-	}})
+			p, e := fork()
+			if e != nil {
+				return nil, nil, e
+			}
+			child := &Agent{Cfg: a.Cfg, Prov: p, Sess: &session.Session{}} // in-memory only: no child snapshots, shell or transcript editing
+			child.traceW.Store(a.tr())                                     // its model calls go into the same trace
+			send := func(ctx context.Context, req provider.Request) (*provider.Response, error) {
+				child.Sess.Meta.Turn++
+				return child.call(ctx, req, nil)
+			}
+			return p, send, nil
+		}})
 	out := ""
 	if e != nil {
 		out = "subagents: " + e.Error()

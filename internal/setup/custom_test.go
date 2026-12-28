@@ -125,3 +125,27 @@ func TestCustomProviderNeedsModel(t *testing.T) {
 		t.Fatal("a custom provider with no model built")
 	}
 }
+
+func TestCustomModelReasoningEffort(t *testing.T) {
+	srv, got := gateway(t)
+	cfg := loadCustom(t, map[string]any{
+		"provider": "local", "reasoning_effort": "high",
+		"custom_providers": map[string]any{"local": map[string]any{"api_base": srv.URL + "/v1", "models": []any{
+			map[string]any{"id": "thinker", "reasoning_effort": "low"},
+			map[string]any{"id": "plain", "reasoning_effort": "off"},
+			map[string]any{"id": "default"},
+		}}},
+	})
+	for model, want := range map[string]any{"thinker": "low", "plain": nil, "default": "high"} {
+		c := cfg
+		c.Model = model
+		r, err := Build(&c, &auth.Store{Root: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = r.Provider.Send(context.Background(), provider.Request{Instructions: "test"}, func(string) {})
+		if s := <-got; s.body["reasoning_effort"] != want {
+			t.Errorf("%s: reasoning_effort = %v, want %v", model, s.body["reasoning_effort"], want)
+		}
+	}
+}

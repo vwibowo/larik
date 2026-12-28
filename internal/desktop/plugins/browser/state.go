@@ -34,6 +34,8 @@ type Tab struct {
 	ErrorText      string
 	DownloadText   string
 	DownloadPath   string
+	// Trace is the folder of a Trace tab (see SavedTab.Trace).
+	Trace string
 }
 
 func (*State) Kind() string { return "browser" }
@@ -91,6 +93,10 @@ func (b *State) Snapshot() *Saved {
 
 func (tab *Tab) Snapshot() SavedTab {
 	s := SavedTab{URL: tab.URL, Zoom: tab.Zoom, DownloadFolder: tab.DownloadFolder}
+	if tab.Trace != "" {
+		s.URL, s.Trace = "", tab.Trace // the address dies with the inspector; the history too
+		return s
+	}
 	if tab.View != nil {
 		if u := tab.View.Page().URL(); u != "" {
 			s.URL = u

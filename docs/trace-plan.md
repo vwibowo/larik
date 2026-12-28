@@ -1,9 +1,9 @@
 # Debug mode and session traces: plan
 
-Status: phases 1–3 are built: the trace file and hooks, `--trace` and the `debug_trace` config key, the `larik trace`
-web inspector (waterfall, details, Summary view with charts, live follow over Server-Sent Events) and `/trace` in the
-TUI, checked in a real browser by `scripts/test-trace-web.mjs`. Phases 4 (subagent and `larik mcp` coverage) and 5
-(Desktop pane) are open. Decisions taken: `--trace` alone
+Status: phases 1–5 are built: the trace file and hooks, `--trace` and the `debug_trace` config key, the `larik trace`
+web inspector (waterfall, details, Summary view with charts, live follow over Server-Sent Events), `/trace` in the
+TUI, checked in a real browser by `scripts/test-trace-web.mjs`, and coverage of subagent workers and `larik mcp`
+calls, and Larik Desktop's Trace pane. Decisions taken: `--trace` alone
 means `full`; every task of the session is kept (up to `max_mb`, then one rotated part); requests are recorded as the
 items new since the previous call, not as the exact wire body. The config key is `debug_trace`, because the earlier
 agent's config used `trace` and larik uses that key to recognize its old files. The secret registry is
@@ -65,7 +65,8 @@ Event types (each `*_start` has a matching `*_end` with `dur_ms` and `outcome`):
 | `compaction` | reason, tokens before/after, kept range, archive path, or the "cut" fallback and its files |
 | `transcript` | adopted model edit, recovery from `transcript.last_good.json` and why |
 | `snapshot` | undo checkpoint prepare/finish, outcome |
-| `subagent_start` / `subagent_end` | worker id, task text, files, result size |
+| `worker_start` / `worker_end` | worker id, name, assigned task; status, findings, model calls, usage. Inside the `subagents` tool call (`parent`); the worker's model calls (purpose `subagent`) and file operations (`tool_start`/`tool_end`) are inside the worker |
+| `mcp_start` / `mcp_end` | server, tool, arguments, transport; result as printed, tool error, error. Written by `larik mcp call` itself, inside the bash command that ran it |
 | `delegated_tool` | ACP / Claude Code tool events from `Observer.ToolEvent` |
 | `notice`, `error` | anything shown to the person as a warning or failure |
 
@@ -170,8 +171,18 @@ Not part of this plan; each could be proposed separately later:
 3. **Live and summary.** SSE follow of a growing `trace.jsonl`, the summary charts, `/trace` opening the running
    session. Tests: SSE tail across appends and rotation.
 4. **Coverage.** Subagents (worker scopes), delegated agents via `Observer.ToolEvent`, `larik mcp` calls (a
-   separate process: it appends to the session trace through an inherited `LARIK_TRACE` path).
-5. **Desktop Trace pane:** a browser pane on the server.
+   separate process: it appends to the session trace through an inherited `LARIK_TRACE` path). *Built:* events carry
+   an optional `parent` span, so nested work hangs under what started it. A traced task gives each bash command
+   `LARIK_TRACE`, `LARIK_TRACE_TASK`, `LARIK_TRACE_LEVEL` and `LARIK_TRACE_PARENT` (empty when it is not traced, so an
+   outer larik's trace does not leak in); `larik mcp call` appends to that file only if it already exists and is
+   named `trace.jsonl`, with span ids prefixed by its pid, never rotating it, and scrubs the server's `env` and
+   `headers` values as well.
+5. **Desktop Trace pane:** a browser pane on the server. *Built:* **Open Session Trace** (View menu, palette) starts
+   one `larik trace --no-open --exit-with-stdin` child per Desktop (it ends when Desktop does, even after a crash, as
+   its standard input closes) and opens `#/w/<folder>`, which the page resolves to the newest traced session of the
+   pane's folder or the nearest one above it, so Desktop needs no session ids. A Trace tab saves its folder, not its
+   address (port and token change each start), and loads a fresh address when restored. Remote machines are not
+   served: the pane says to run `larik trace` there.
 
 Phases 1–2 answer "what did the tool call actually run and what came back"; 3 makes it live; 4–5 are reach.
 

@@ -34,12 +34,12 @@ func BashSpec(user string) (name, desc string, params map[string]any) {
 // RunBash runs cmd as the person, with no confinement, writing output to outfile, and returns the text shown. The
 // interface's "!" command uses it: those are the person's own commands, not the model's.
 func RunBash(ctx context.Context, cmd, workdir, outfile string, timeout time.Duration, maxChars int) (string, error) {
-	return runBash(ctx, nil, "", cmd, workdir, outfile, timeout, maxChars)
+	return runBash(ctx, nil, "", cmd, workdir, outfile, timeout, maxChars, nil)
 }
 
-// runBash runs the model's command, through conf when one is on.
+// runBash runs the model's command, through conf when one is on. env is added to the command's environment.
 func runBash(ctx context.Context, conf *sandbox.Confinement, sessionDir, cmd, workdir, outfile string, timeout time.Duration,
-	maxChars int, outcome ...func(string)) (string, error) {
+	maxChars int, env []string, outcome ...func(string)) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -54,6 +54,12 @@ func runBash(ctx context.Context, conf *sandbox.Confinement, sessionDir, cmd, wo
 	}
 	w := &capWriter{f: f, limit: maxOutputFile, tailN: tailN}
 	c := conf.Command(cmd, workdir, sessionDir)
+	if len(env) > 0 {
+		if c.Env == nil {
+			c.Env = os.Environ()
+		}
+		c.Env = append(c.Env, env...) // later entries win
+	}
 	c.Dir, c.Stdout, c.Stderr = workdir, w, w
 	c.WaitDelay = 250 * time.Millisecond
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // own group so the kill reaches children

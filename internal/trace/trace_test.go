@@ -92,3 +92,48 @@ func TestRotationAndRead(t *testing.T) {
 		t.Fatal("missing trace not empty")
 	}
 }
+
+func TestEnvHandsTheTraceToAnotherProcess(t *testing.T) {
+	dir := t.TempDir()
+	if env := (*Writer)(nil).Env("x"); len(env) != 4 || env[0] != EnvPath+"=" {
+		t.Fatalf("untraced env = %v", env)
+	}
+	owner, err := Open(dir, Meta, 1, "t9", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kv := range owner.Env("t9.4") {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	child, parent := FromEnv([]string{"server-token-123456"})
+	if child == nil || parent != "t9.4" {
+		t.Fatalf("FromEnv = %v %q", child, parent)
+	}
+	span := child.NewSpan()
+	if !strings.HasPrefix(span, "t9.p") || span == owner.NewSpan() {
+		t.Fatalf("child span %q can collide with the owner's", span)
+	}
+	child.Emit(Event{Type: "mcp_start", Span: span, Parent: parent, Data: map[string]any{"server": "s", "arguments": "server-token-123456"}})
+	child.Close()
+	owner.Emit(Event{Type: "after"})
+	owner.Close()
+	p, err := Read(dir, 0)
+	if err != nil || len(p.Events) != 2 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	var e Event
+	_ = json.Unmarshal(p.Events[0], &e)
+	if e.Task != "t9" || e.Parent != "t9.4" || e.Data["server"] != "s" || strings.Contains(string(p.Events[0]), "server-token") {
+		t.Fatalf("appended event = %s", p.Events[0])
+	}
+
+	t.Setenv(EnvPath, filepath.Join(dir, "other.jsonl")) // only ever a trace file
+	if w, _ := FromEnv(nil); w != nil {
+		t.Fatal("appended to a file that is not a trace")
+	}
+	t.Setenv(EnvPath, filepath.Join(t.TempDir(), File)) // and never one it would create
+	if w, _ := FromEnv(nil); w != nil {
+		t.Fatal("created a trace")
+	}
+}

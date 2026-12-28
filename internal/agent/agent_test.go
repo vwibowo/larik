@@ -562,7 +562,7 @@ func TestModelCommandsRunConfinedButPersonsDoNot(t *testing.T) {
 	os.MkdirAll(sess, 0o755)
 	stray := filepath.Join(home, "stray.txt")
 	out, err := runBash(context.Background(), conf, sess, "echo x > "+stray+"; echo done > ok.txt", work,
-		filepath.Join(sess, "o.txt"), 5*time.Second, 1000)
+		filepath.Join(sess, "o.txt"), 5*time.Second, 1000, nil)
 	if err != nil || !strings.Contains(out, "not permitted") {
 		t.Fatalf("the model's write outside the work folder must fail: %v %q", err, out)
 	}

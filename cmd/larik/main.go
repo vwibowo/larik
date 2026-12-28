@@ -35,6 +35,7 @@ import (
 	"larik/internal/snapshots"
 	"larik/internal/telemetry"
 	"larik/internal/termproto"
+	"larik/internal/trace"
 	"larik/internal/tui"
 )
 
@@ -776,8 +777,15 @@ func mcpCmd(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	var traced func(out string, isError bool, err error)
+	if args[0] == "call" {
+		traced = mcpTrace(spec, args[1], args[2], args[3:])
+	}
 	c, err := mcp.Open(ctx, spec, mcp.Timeout)
 	if err != nil {
+		if traced != nil {
+			traced("", false, err)
+		}
 		return fmt.Errorf("%s: %w", args[1], err)
 	}
 	defer c.Close()
@@ -811,14 +819,17 @@ func mcpCmd(args []string) error {
 			}
 		}
 		if err := json.Unmarshal(raw, &in); err != nil {
+			traced("", false, err)
 			return fmt.Errorf("the arguments are not a JSON object: %v", err)
 		}
 	}
 	res, err := c.Call(ctx, args[2], in)
 	if err != nil {
+		traced("", false, err)
 		return err
 	}
 	out := res.Format(filepath.Join(home, "mcp-out"))
+	traced(out, res.IsError, nil)
 	if res.IsError {
 		fmt.Fprintln(os.Stderr, "the tool reported an error:")
 		fmt.Println(out)
@@ -826,6 +837,43 @@ func mcpCmd(args []string) error {
 	}
 	fmt.Println(out)
 	return nil
+}
+
+// mcpTrace records an `mcp call` in the session trace of the larik task that ran it, when that task is traced
+// (trace.FromEnv). It returns what to call with the outcome; it is a no-op otherwise.
+func mcpTrace(spec mcp.Server, server, tool string, rest []string) func(out string, isError bool, err error) {
+	var secrets []string
+	for _, v := range spec.Env {
+		secrets = append(secrets, mcp.Expand(v))
+	}
+	for _, v := range spec.Headers {
+		secrets = append(secrets, mcp.Expand(v))
+	}
+	w, parent := trace.FromEnv(secrets)
+	if w == nil {
+		return func(string, bool, error) {}
+	}
+	args := ""
+	if len(rest) > 0 {
+		args = rest[0]
+		if args == "-" {
+			args = "(read from stdin)"
+		}
+	}
+	span, started := w.NewSpan(), time.Now()
+	w.Emit(trace.Event{Type: "mcp_start", Span: span, Parent: parent, Data: map[string]any{"server": server, "tool": tool,
+		"arguments": args, "transport": spec.Describe()}})
+	return func(out string, isError bool, err error) {
+		data := map[string]any{"server": server, "tool": tool, "result": out, "result_chars": len(out), "is_error": isError}
+		outcome := "ok"
+		if err != nil {
+			data["error"], outcome = err.Error(), "error"
+		} else if isError {
+			outcome = "error"
+		}
+		w.Emit(trace.Event{Type: "mcp_end", Span: span, DurMS: float64(time.Since(started)) / float64(time.Millisecond), Outcome: outcome, Data: data})
+		_ = w.Close()
+	}
 }
 
 const historyMax = 500

@@ -2,12 +2,14 @@
 // Checks the trace inspector (`larik trace`) in a real browser: a loopback mock model asks for one command, a
 // traced headless task runs against it in a temporary LARIK_HOME, and headless Chrome (over the DevTools protocol)
 // loads the inspector and checks the waterfall, the details of the tool call, the Summary view, live following of a
-// second task, and that the page logged no errors. No API key, network or personal configuration is used.
+// second task, and that the page logged no errors. A written "stress" session (long text, subagent workers, an MCP
+// call that never ended, every row kind) then checks the layout at a wide and a narrow window: nothing overflows,
+// labels fit their column, bars stay in their lane. No API key, network or personal configuration is used.
 //
 //   node scripts/test-trace-web.mjs --binary ./larik [--chrome /path/to/chrome]
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, writeFileSync, mkdirSync, readdirSync, cpSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -95,10 +97,81 @@ try {
   await sleep(1500);
   check((await js(`[...document.querySelectorAll('.row.level0 .name')].map(e => e.textContent)`)).includes("second traced task"),
     "a task run while the page is open appears (live)");
+
+  // The stress session: a copy of the first session's folder with a written trace.
+  const sessions = join(home, "sessions"), first = readdirSync(sessions).sort()[0], sid = "29991231-000000-stress";
+  cpSync(join(sessions, first), join(sessions, sid), { recursive: true });
+  writeFileSync(join(sessions, sid, "trace.jsonl"), stressTrace());
+  const layout = `(() => {
+    const o = [], vw = document.documentElement.clientWidth;
+    if (document.documentElement.scrollWidth > vw + 1) o.push("the page scrolls sideways");
+    const bar = document.querySelector(".bar"); if (bar.scrollWidth > bar.clientWidth + 1) o.push("the top bar overflows");
+    const wf = document.getElementById("waterfall"); if (wf.scrollWidth > wf.clientWidth + 1) o.push("the waterfall scrolls sideways");
+    for (const r of document.querySelectorAll(".row")) {
+      const k = r.querySelector(".kind"), n = r.querySelector(".name"), l = r.querySelector(".lane"), b = l.querySelector(".b");
+      if (k.scrollWidth > k.clientWidth + 1) o.push("kind label cut: " + k.textContent);
+      if (n.getBoundingClientRect().width < 30) o.push("no room for the name of: " + n.textContent.slice(0, 30));
+      if (b && b.getBoundingClientRect().right > l.getBoundingClientRect().right + 1) o.push("bar past its lane: " + n.textContent.slice(0, 30));
+    }
+    const ticks = [...document.querySelectorAll("#axis span")].map((s) => s.getBoundingClientRect());
+    for (let i = 1; i < ticks.length; i++) if (ticks[i].left < ticks[i - 1].right) o.push("axis labels overlap");
+    if (ticks.length && ticks[ticks.length - 1].right > document.getElementById("axis").getBoundingClientRect().right + 1) o.push("the last axis label is cut");
+    return o;
+  })()`;
+  for (const [w, h] of [[1500, 900], [960, 760]]) {
+    await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+    await send("Page.navigate", { url: url.replace(/#.*$/, "") + "#/s/" + sid });
+    await sleep(1500);
+    await js(`(() => { const walk = (n) => { state.open.add(n.id); n.children.forEach(walk); }; state.tasks.forEach(walk); render(); })()`);
+    await sleep(200);
+    const problems = await js(layout);
+    check(problems.length === 0, `the stress session lays out at ${w}px` + (problems.length ? ": " + [...new Set(problems)].join("; ") : ""));
+  }
+  const rows = await js(`state.rows.map((r) => r.level + " " + r.n.kind + " " + (document.querySelector('.row:nth-child(' + (state.rows.indexOf(r) + 1) + ') .meta') || {}).textContent)`);
+  check(rows.some((r) => r.startsWith("3 mcp ") && r.includes("no end recorded")), "an MCP call that never ended is marked, inside its command");
+  check(rows.filter((r) => r.startsWith("3 worker ")).length === 3, "subagent workers sit inside their subagents call");
+  await send("Page.navigate", { url: url.replace(/#.*$/, "") + "#/w/" + encodeURIComponent(realpathSync(work) + "/some/subfolder") });
+  await sleep(1500);
+  check(await js(`state.sid !== ""`), "a folder link (#/w/, Larik Desktop's Trace pane) opens that folder's session");
   check(errors.length === 0, "no errors in the page" + (errors.length ? ": " + errors.join(" | ") : ""));
 } finally {
   chrome.kill(); server.kill(); mock.close();
 }
+// stressTrace is a session trace with what has broken the layout before: long text and commands, nested workers,
+// a failing worker, an MCP call with no end, events with long kind labels, and a second, short task.
+function stressTrace() {
+  const base = Date.parse("2030-01-01T00:00:00Z"), out = [];
+  const ev = (ms, e) => out.push(JSON.stringify({ t: new Date(base + ms).toISOString(), ...e }));
+  const long = "Investigate why the integration tests for the reconciliation service fail on CI ".repeat(3) + "x".repeat(150);
+  ev(0, { task: "T1", type: "task_start", span: "T1.1", data: { text: long, level: "full", model: "a-very-long-model-name-".repeat(3), provider: "local", context_window: 262144 } });
+  ev(5, { task: "T1", type: "model_start", span: "T1.2", step: 1, call: 1, data: { purpose: "main" } });
+  ev(30, { task: "T1", type: "attempt_error", span: "T1.2", step: 1, call: 1, outcome: "error", data: { error: "HTTP 503", status: 503 } });
+  ev(31, { task: "T1", type: "retry", step: 1, call: 1, data: { wait_ms: 500, reason: "y".repeat(200) } });
+  ev(900, { task: "T1", type: "model_end", span: "T1.2", step: 1, call: 1, dur_ms: 895, outcome: "ok", data: { usage: { input: 182345, output: 1234 } } });
+  ev(910, { task: "T1", type: "tool_start", span: "T1.3", step: 1, data: { name: "bash", command: "cd /w && " + "LONGFLAG".repeat(40) + " && larik mcp call github search" } });
+  ev(950, { task: "T1", type: "mcp_start", span: "T1.p9.1", parent: "T1.3", data: { server: "github-enterprise-mirror", tool: "search_issues", arguments: "{}" } });
+  ev(5910, { task: "T1", type: "tool_end", span: "T1.3", step: 1, dur_ms: 5000, outcome: "error", data: { name: "bash", state: "failed", result: "[killed after 5s timeout]" } });
+  ev(5920, { task: "T1", type: "tool_start", span: "T1.4", step: 1, data: { name: "subagents" } });
+  for (const w of [1, 2, 3]) {
+    const s = "T1.w" + w, ok = w !== 3 ? "ok" : "error";
+    ev(5925 + w, { task: "T1", type: "worker_start", span: s, parent: "T1.4", worker: w, step: 1, data: { id: String(w), name: "review the retry logic ".repeat(w), prompt: "p".repeat(300) } });
+    ev(5930 + w, { task: "T1", type: "model_start", span: s + ".m", parent: s, worker: w, step: 1, call: 1, data: { purpose: "subagent" } });
+    ev(6400 + w, { task: "T1", type: "model_end", span: s + ".m", parent: s, worker: w, step: 1, call: 1, dur_ms: 470, outcome: ok, data: { usage: { input: 900, output: 50 } } });
+    ev(6600 + w, { task: "T1", type: "worker_end", span: s, worker: w, dur_ms: 700, outcome: ok, data: { status: ok, output: "found", requests: 1 } });
+  }
+  ev(7000, { task: "T1", type: "tool_end", span: "T1.4", step: 1, dur_ms: 1080, outcome: "ok", data: { name: "subagents", result: "{}" } });
+  ev(7010, { task: "T1", type: "permission", step: 1, data: { answer: "allow", description: "w".repeat(200) } });
+  ev(7030, { task: "T1", type: "delegated_tool", step: 1, data: { id: "d1", name: "Edit", state: "running", command: "edit file" } });
+  ev(7300, { task: "T1", type: "delegated_tool", step: 1, data: { id: "d1", state: "completed", result: "ok" } });
+  ev(7400, { task: "T1", type: "compaction_start", span: "T1.9", step: 2, data: { reason: "context_limit" } });
+  ev(9400, { task: "T1", type: "compaction_end", span: "T1.9", step: 2, dur_ms: 2000, outcome: "ok", data: {} });
+  ev(9410, { task: "T1", type: "transcript", step: 2, data: { adopted: true } });
+  ev(9950, { task: "T1", type: "task_end", span: "T1.1", dur_ms: 9950, outcome: "ok", data: { input_tokens: 230000, output_tokens: 2000, context: 31000 } });
+  ev(20000, { task: "T2", type: "task_start", span: "T2.1", data: { text: "hi", level: "full" } });
+  ev(20500, { task: "T2", type: "task_end", span: "T2.1", dur_ms: 500, outcome: "ok", data: {} });
+  return out.join("\n") + "\n";
+}
+
 if (failures.length) { console.log(`\n${failures.length} check(s) failed; LARIK_HOME was ${home}`); process.exit(1); }
 console.log("\nall trace inspector checks passed");
 process.exit(0);
