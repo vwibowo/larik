@@ -1,5 +1,22 @@
 # Changelog
 
+## v4.4.0
+
+Released December 29, 2026.
+
+### Added
+
+- **Trace pane for another machine.** In Larik Desktop, **View › Open Session Trace** on a pane connected to another
+  machine starts the inspector there over ssh and shows that machine's sessions, at the newest traced session in the
+  pane's folder. The inspector stops when Desktop quits. The other machine needs larik 4.4 or later; a Linux machine
+  shows a note instead.
+- **`larik trace --allow-host IP`** also accepts requests addressed to that IP address, for reaching the inspector
+  through a forwarded or proxied connection. The access token is still required.
+
+### Fixed
+
+- Two inspectors on different ports no longer overwrite each other's sign-in cookie: the cookie is named after the port.
+
 ## v4.3.0
 
 Released December 28, 2026.
